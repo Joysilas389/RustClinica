@@ -1,0 +1,38 @@
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { StoreProvider } from './lib/store';
+import Landing from './pages/Landing';
+import AppShell from './app/AppShell';
+import Dashboard from './app/workspaces/Dashboard';
+import DataStudio from './app/workspaces/DataStudio';
+import Quality from './app/workspaces/Quality';
+import Experiment from './app/workspaces/Experiment';
+import Results from './app/workspaces/Results';
+import Explain from './app/workspaces/Explain';
+import GlassBox from './app/workspaces/GlassBox';
+import Experiments from './app/workspaces/Experiments';
+import Roadmap from './app/workspaces/Roadmap';
+
+// Hash routing keeps deep links working on static hosting such as GitHub Pages.
+export default function App() {
+  return (
+    <StoreProvider>
+      <HashRouter>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/app" element={<AppShell />}>
+            <Route index element={<Dashboard />} />
+            <Route path="data" element={<DataStudio />} />
+            <Route path="quality" element={<Quality />} />
+            <Route path="experiment" element={<Experiment />} />
+            <Route path="results" element={<Results />} />
+            <Route path="explain" element={<Explain />} />
+            <Route path="glassbox" element={<GlassBox />} />
+            <Route path="experiments" element={<Experiments />} />
+            <Route path="roadmap" element={<Roadmap />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </HashRouter>
+    </StoreProvider>
+  );
+}

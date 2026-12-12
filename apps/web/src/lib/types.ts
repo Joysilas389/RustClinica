@@ -1,0 +1,206 @@
+// TypeScript mirrors of the Rust engine's serde contracts (crates/rustclinica-*/src).
+// Keep in sync with docs/INTERFACES.md.
+
+export type ColumnKind = 'numeric' | 'categorical';
+export type CellValue = number | string | null;
+
+export interface ColumnProfile {
+  name: string;
+  kind: ColumnKind;
+  n: number;
+  missing: number;
+  missing_pct: number;
+  unique: number;
+  mean: number | null;
+  sd: number | null;
+  min: number | null;
+  q1: number | null;
+  median: number | null;
+  q3: number | null;
+  max: number | null;
+  top_values: [string, number][];
+  histogram: [number, number, number][];
+}
+
+export interface DatasetProfile {
+  rows: number;
+  columns: number;
+  missing_cells: number;
+  column_profiles: ColumnProfile[];
+  preview: [number, string[]][];
+}
+
+export type Severity = 'info' | 'warning' | 'error';
+export interface Issue {
+  check: string;
+  severity: Severity;
+  column: string | null;
+  message: string;
+  rows: number[];
+  affected_count: number;
+}
+export interface QualityReport {
+  rows: number;
+  columns: number;
+  issues: Issue[];
+  score: number;
+}
+
+export interface PlausibilityRule {
+  column: string;
+  min: number;
+  max: number;
+  unit: string;
+  rationale: string;
+}
+
+export type ModelConfig =
+  | { type: 'logistic_regression'; l2: number; max_iter: number; tol: number }
+  | { type: 'decision_tree'; max_depth: number; min_samples_leaf: number };
+
+export interface PipelineConfig {
+  target: string;
+  positive_label: string;
+  features: string[];
+  id_columns: string[];
+  plausibility_rules: PlausibilityRule[];
+  implausible_action: 'set_missing' | 'exclude_row' | 'keep';
+  drop_duplicates: boolean;
+  preprocess: {
+    imputation: 'median' | 'mean';
+    add_missing_indicators: boolean;
+    scaling: 'standardize' | 'none';
+  };
+  test_fraction: number;
+  seed: number;
+  model: ModelConfig;
+  threshold: number;
+  permutation_repeats: number;
+}
+
+export interface Inspection {
+  dataset_sha256: string;
+  profile: DatasetProfile;
+  quality: QualityReport;
+  suggested_config: PipelineConfig;
+}
+
+export interface Implementation {
+  function: string;
+  source_file: string;
+  source: string;
+}
+export interface ValueChange {
+  row_id: number;
+  column: string;
+  original: CellValue;
+  new: CellValue;
+  reason: string;
+}
+export interface StepRecord {
+  id: string;
+  stage: string;
+  title: string;
+  purpose: string;
+  method: string;
+  implementation: Implementation[];
+  parameters: unknown;
+  input: { rows: number; columns: number; description: string };
+  output: { rows: number; columns: number; description: string };
+  artifacts: unknown;
+  value_changes: ValueChange[];
+  value_changes_total: number;
+  excluded_rows: { row_id: number; reason: string }[];
+  warnings: string[];
+  limitations: string[];
+  duration_ms: number;
+}
+
+export interface Proportion {
+  value: number | null;
+  lower: number | null;
+  upper: number | null;
+  numerator: number;
+  denominator: number;
+}
+export interface Evaluation {
+  n: number;
+  prevalence: number;
+  threshold: number;
+  auroc: number | null;
+  auroc_ci: [number, number] | null;
+  confusion: { tp: number; fp: number; tn: number; fn_: number };
+  sensitivity: Proportion;
+  specificity: Proportion;
+  ppv: Proportion;
+  npv: Proportion;
+  accuracy: Proportion;
+  balanced_accuracy: number | null;
+  f1: number | null;
+  brier: number;
+  calibration_in_the_large: number;
+  calibration_slope: number | null;
+  calibration_intercept: number | null;
+  calibration_bins: [number, number, number][];
+  roc_curve: [number, number, number | null][];
+}
+
+export interface FeatureImportance {
+  feature: string;
+  mean_decrease: number;
+  sd_decrease: number;
+  repeats: number;
+}
+
+export type LocalExplanation =
+  | { type: 'additive'; intercept: number; contributions: [string, number][]; log_odds: number; probability: number }
+  | { type: 'path'; rules: string[]; leaf_samples: number; probability: number };
+
+export interface Prediction {
+  row_id: number;
+  outcome: number;
+  probability: number;
+  explanation: LocalExplanation;
+}
+
+export type TrainedModel =
+  | { type: 'logistic_regression'; intercept: number; coefficients: number[]; l2: number; iterations: number; converged: boolean; objective: number }
+  | { type: 'decision_tree'; root: unknown; max_depth: number; min_samples_leaf: number; n_features: number };
+
+export interface ExperimentRecord {
+  schema_version: number;
+  engine_version: string;
+  experiment_id: string;
+  dataset_sha256: string;
+  config: PipelineConfig;
+  profile: DatasetProfile;
+  quality: QualityReport;
+  preprocessor: { feature_names: string[]; transforms: unknown[]; config: unknown };
+  model: TrainedModel;
+  train_evaluation: Evaluation;
+  test_evaluation: Evaluation;
+  importance: FeatureImportance[];
+  test_predictions: Prediction[];
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}
+
+export interface ReproductionReport {
+  dataset_matches: boolean;
+  engine_version_matches: boolean;
+  original_results_sha256: string;
+  reproduced_results_sha256: string;
+  reproduced: boolean;
+}
+
+/** Lightweight entry kept in browser storage for the experiment history. */
+export interface HistoryEntry {
+  experiment_id: string;
+  results_sha256: string;
+  dataset_sha256: string;
+  dataset_name: string;
+  created_at: string;
+  model: string;
+  test_auroc: number | null;
+  config: PipelineConfig;
+}
