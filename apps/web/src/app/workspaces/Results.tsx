@@ -82,6 +82,30 @@ export default function Results() {
         </div>
       </div>
       <ModelComparison />
+      {record.tuning && (
+        <div className="card mb-4">
+          <div className="card-header fw-semibold d-flex flex-wrap justify-content-between gap-2">
+            <span>Penalty chosen by {record.tuning.folds}-fold cross-validation</span>
+            <span className="fw-normal small text-body-secondary">selected {record.tuning.parameter} = {record.tuning.selected_penalty}</span>
+          </div>
+          <div className="table-responsive">
+            <table className="table table-sm align-middle mb-0 data-table">
+              <thead><tr><th scope="col">{record.tuning.parameter}</th><th scope="col" className="text-end">CV log loss (SD)</th><th scope="col" className="text-end">CV AUROC</th><th scope="col" className="text-end">Features kept</th></tr></thead>
+              <tbody>
+                {record.tuning.results.map((r) => (
+                  <tr key={r.penalty} className={r.penalty === record.tuning!.selected_penalty ? 'table-primary' : ''}>
+                    <td>{r.penalty}{r.penalty === record.tuning!.selected_penalty && <span className="badge text-bg-primary ms-2">selected</span>}</td>
+                    <td className="text-end">{fmt(r.mean_log_loss, 4)} ({fmt(r.sd_log_loss, 4)})</td>
+                    <td className="text-end">{fmt(r.mean_auroc)}</td>
+                    <td className="text-end">{r.mean_nonzero.toFixed(1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="card-footer small text-body-secondary">Training partition only. Lowest mean held-out log loss wins; the cross-validated AUROC of the winner is slightly optimistic because the same folds chose it, so rely on the test set for the final estimate.</div>
+        </div>
+      )}
       {record.cross_validation && (
         <div className="card mb-4">
           <div className="card-header fw-semibold d-flex flex-wrap justify-content-between gap-2">

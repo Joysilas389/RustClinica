@@ -93,6 +93,11 @@ impl Experiment {
         &self.record.importance[..n.min(self.record.importance.len())]
     }
 
+    /// The penalty search, when the study tuned it by cross-validation.
+    pub fn tuning(&self) -> Option<&rustclinica_engine::cv::Tuning> {
+        self.record.tuning.as_ref()
+    }
+
     /// The fairness screen, if subgroups were configured.
     pub fn fairness(&self) -> Option<&FairnessReport> {
         self.record.fairness.as_ref()
@@ -172,6 +177,13 @@ impl Experiment {
         let _ = writeln!(s, "AUROC:             {}{ci}", f3(t.auroc));
         if let Some(cv) = self.cv_auroc() {
             let _ = writeln!(s, "CV AUROC (train):  {cv:.3}");
+        }
+        if let Some(tn) = self.tuning() {
+            let _ = writeln!(
+                s,
+                "Penalty ({}):     {} (chosen by {}-fold CV log loss)",
+                tn.parameter, tn.selected_penalty, tn.folds
+            );
         }
         let _ = writeln!(s, "Brier score:       {:.4}", t.brier);
         let _ = writeln!(s, "Calibration slope: {}", f3(t.calibration_slope));

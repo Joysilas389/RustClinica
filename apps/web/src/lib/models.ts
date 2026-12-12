@@ -11,4 +11,7 @@ export const MODEL_FAMILIES: { type: ModelType; label: string; short: string; de
   { type: 'gradient_boosting', label: 'Gradient-boosted trees (XGBoost-style)', short: 'Gradient boosting', defaults: { type: 'gradient_boosting', n_estimators: 100, learning_rate: 0.05, max_depth: 2, min_samples_leaf: 20, subsample: 0.8, seed: 20260101 } },
 ];
 
+/** Mirrors TuningConfig::default_grid in the Rust engine. */
+export const PENALTY_GRID = [0.01, 0.0251, 0.0631, 0.1585, 0.3981, 1, 2.5119, 6.3096, 15.8489, 39.8107, 100];
+
 export const modelLabel = (t: string) => MODEL_FAMILIES.find((m) => m.type === t)?.short ?? t.replace(/_/g, ' ');

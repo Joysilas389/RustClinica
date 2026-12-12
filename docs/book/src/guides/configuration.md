@@ -39,6 +39,7 @@ features: RustClinica guesses them from column names and never knows your study 
 | `threshold` | number in (0, 1) | 0.5 | `threshold` | Risk cut-off for sensitivity, specificity, PPV and NPV. AUROC, Brier and calibration do not depend on it. |
 | `permutation_repeats` | integer | 10 | (JSON only) | Shuffles per feature for permutation importance. |
 | `cv_folds` | integer | 5 | `cv_folds` | Stratified k-fold cross-validation on the training set; 0 or 1 turns it off. |
+| `tuning` | object or absent | absent | `tune_penalty(candidates)` | `{"penalties": [...]}`: choose ridge `l2` or LASSO / elastic-net `lambda` by cross-validated log loss (needs `cv_folds` ≥ 2). |
 | `subgroups` | list | sex/gender, ethnicity/race, and age in bands <40, 40–65, 65–80, ≥80 | `subgroups` | Columns for the [fairness screen](../tutorials/04-fairness.md). `cut_points` bands a numeric column. |
 
 Fields without a builder method can still be changed in Rust by editing a copy of the
@@ -88,5 +89,5 @@ values as implausible. Every rule carries a written rationale that is stored wit
 ## Compatibility
 
 Records written by earlier versions still load: `cv_folds` defaults to 0 when absent, and
-`subgroups` and random-forest `max_features` are left out of the JSON when empty, so experiments
+`subgroups`, `tuning` and random-forest `max_features` are left out of the JSON when empty, so experiments
 that do not use them keep their original ids.

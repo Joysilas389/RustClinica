@@ -4,7 +4,7 @@ import { useStore } from '../../lib/store';
 import { EmptyState, PageHeader } from '../../components/ui';
 import type { ColumnProfile, ModelConfig, PipelineConfig, SubgroupSpec } from '../../lib/types';
 import { download } from '../../lib/format';
-import { MODEL_FAMILIES } from '../../lib/models';
+import { MODEL_FAMILIES, PENALTY_GRID } from '../../lib/models';
 
 function Num({ label, value, onChange, step = 1, min, max, help, id }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; help?: string; id: string }) {
   return (
@@ -146,7 +146,8 @@ export default function Experiment() {
   }
   const cols = inspection.profile.column_profiles;
   const set = (patch: Partial<PipelineConfig>) => setConfig({ ...config, ...patch });
-  const setModel = (m: ModelConfig) => set({ model: m });
+  const penalised = (m: ModelConfig) => m.type === 'logistic_regression' || m.type === 'elastic_net_logistic';
+  const setModel = (m: ModelConfig) => set({ model: m, tuning: penalised(m) ? config.tuning : undefined });
   const toggleFeature = (name: string) =>
     set({ features: config.features.includes(name) ? config.features.filter((f) => f !== name) : [...config.features, name].sort((a, b) => cols.findIndex((c) => c.name === a) - cols.findIndex((c) => c.name === b)) });
   const targetProfile = cols.find((c) => c.name === config.target);
@@ -304,6 +305,23 @@ export default function Experiment() {
                   </select>
                 </div>
                 <ModelParams model={config.model} onChange={setModel} />
+                {penalised(config.model) && (
+                  <div className="col-12">
+                    <div className="form-check">
+                      <input
+                        id="tune"
+                        className="form-check-input"
+                        type="checkbox"
+                        checked={!!config.tuning}
+                        disabled={(config.cv_folds ?? 0) < 2}
+                        onChange={(e) => set({ tuning: e.target.checked ? { penalties: PENALTY_GRID } : undefined })}
+                      />
+                      <label className="form-check-label small" htmlFor="tune">
+                        Choose the penalty by cross-validation <span className="text-body-secondary">(11 values from 0.01 to 100, lowest held-out log loss; the value above is then ignored{(config.cv_folds ?? 0) < 2 ? '; needs 2 or more folds' : ''})</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
                 <div className="col-sm-6 col-lg-4"><Num id="thr" label="Decision threshold" value={config.threshold} step={0.05} min={0} max={1} onChange={(v) => set({ threshold: v })} help="For sensitivity, specificity, PPV, NPV" /></div>
                 <div className="col-sm-6 col-lg-4"><Num id="cv" label="Cross-validation folds" value={config.cv_folds ?? 0} min={0} max={20} onChange={(v) => set({ cv_folds: Math.max(0, Math.min(20, Math.floor(v))) })} help="On the training partition; 0 = off" /></div>
                 <div className="col-sm-6 col-lg-4"><Num id="rep" label="Permutation repeats" value={config.permutation_repeats} min={1} max={50} onChange={(v) => set({ permutation_repeats: v })} /></div>

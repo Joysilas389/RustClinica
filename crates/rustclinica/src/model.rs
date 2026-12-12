@@ -77,6 +77,12 @@ impl Model {
         ]
     }
 
+    /// Candidate penalties for [`crate::Study::tune_penalty`]: eleven values from
+    /// 0.01 to 100, evenly spaced on the log scale.
+    pub fn penalty_grid() -> Vec<f64> {
+        rustclinica_engine::TuningConfig::default_grid().penalties
+    }
+
     /// A short human-readable name for a model configuration.
     pub fn name(cfg: &ModelConfig) -> &'static str {
         match cfg {

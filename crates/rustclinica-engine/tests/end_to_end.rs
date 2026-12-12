@@ -317,3 +317,59 @@ fn every_model_family_runs_explains_and_reproduces() {
         );
     }
 }
+
+#[test]
+fn penalty_tuning_selects_by_cross_validation_and_reproduces() {
+    let csv = generate();
+    let (d, _) = rustclinica_data::read_csv(&csv, &Default::default()).unwrap();
+    let mut cfg = default_config(&d);
+    cfg.model = ModelConfig::ElasticNetLogistic {
+        lambda: 1.0,
+        alpha: 1.0,
+        max_iter: 100,
+        tol: 1e-7,
+    };
+    cfg.tuning = Some(rustclinica_engine::TuningConfig::default_grid());
+    let r = run_pipeline(&csv, &cfg).unwrap();
+    let t = r.tuning.as_ref().expect("tuning result");
+    assert_eq!(t.results.len(), 11);
+    let best = t
+        .results
+        .iter()
+        .min_by(|a, b| a.mean_log_loss.total_cmp(&b.mean_log_loss))
+        .unwrap();
+    assert_eq!(t.selected_penalty, best.penalty);
+    // The fitted model uses the selected penalty, and larger penalties keep fewer features.
+    match &r.model {
+        rustclinica_ml::TrainedModel::ElasticNetLogistic(m) => {
+            assert_eq!(m.lambda, t.selected_penalty)
+        }
+        other => panic!("unexpected model {other:?}"),
+    }
+    assert!(t.results.first().unwrap().mean_nonzero >= t.results.last().unwrap().mean_nonzero);
+    assert!(r.trace.steps.iter().any(|s| s.id == "tune_penalty"));
+    assert!(verify_reproduction(&csv, &r).unwrap().reproduced);
+}
+
+#[test]
+fn tuning_is_omitted_when_unset_and_rejected_for_trees() {
+    let csv = generate();
+    let (d, _) = rustclinica_data::read_csv(&csv, &Default::default()).unwrap();
+    let mut cfg = default_config(&d);
+    assert!(!serde_json::to_string(&cfg).unwrap().contains("tuning"));
+    let r = run_pipeline(&csv, &cfg).unwrap();
+    assert!(!serde_json::to_string(&r).unwrap().contains("\"tuning\""));
+    cfg.model = ModelConfig::DecisionTree {
+        max_depth: 3,
+        min_samples_leaf: 20,
+    };
+    cfg.tuning = Some(rustclinica_engine::TuningConfig::default_grid());
+    assert!(run_pipeline(&csv, &cfg).is_err());
+    cfg.model = ModelConfig::LogisticRegression {
+        l2: 1.0,
+        max_iter: 100,
+        tol: 1e-8,
+    };
+    cfg.cv_folds = 0;
+    assert!(run_pipeline(&csv, &cfg).is_err());
+}
