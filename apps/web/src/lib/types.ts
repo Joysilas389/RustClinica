@@ -324,4 +324,6 @@ export interface HistoryEntry {
   model: string;
   test_auroc: number | null;
   config: PipelineConfig;
+  /** The full record is kept in this browser (IndexedDB) and can be reopened. */
+  stored?: boolean;
 }

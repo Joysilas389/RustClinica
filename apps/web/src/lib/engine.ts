@@ -21,6 +21,23 @@ function parse<T>(json: string): T {
   return v as T;
 }
 
+// The exact JSON text the engine produced for each record. Re-serialising a parsed record in
+// JavaScript is not byte-identical (1.0 becomes 1, −0 becomes 0), which would break the results
+// hash check, so storage and downloads use the original text.
+const rawJson = new WeakMap<object, string>();
+
+/** The engine's own JSON for a record (falls back to JSON.stringify for records built elsewhere). */
+export function recordJson(r: ExperimentRecord): string {
+  return rawJson.get(r) ?? JSON.stringify(r);
+}
+
+/** Parse a record from JSON text and remember the text. */
+export function parseRecord(json: string): ExperimentRecord {
+  const r = parse<ExperimentRecord>(json);
+  rawJson.set(r, json);
+  return r;
+}
+
 /** A dataset as the engine reads it: CSV text or the raw bytes of an Apache Parquet file. */
 export type DataInput = { kind: 'csv'; text: string } | { kind: 'parquet'; bytes: Uint8Array };
 
@@ -32,17 +49,19 @@ export const engine = {
     parse<Inspection>(d.kind === 'csv' ? wasm.inspect_dataset(d.text) : wasm.inspect_parquet(d.bytes)),
   run: (d: DataInput, cfg: PipelineConfig) => {
     const c = JSON.stringify(cfg);
-    return parse<ExperimentRecord>(d.kind === 'csv' ? wasm.run_experiment(d.text, c) : wasm.run_experiment_parquet(d.bytes, c));
+    return parseRecord(d.kind === 'csv' ? wasm.run_experiment(d.text, c) : wasm.run_experiment_parquet(d.bytes, c));
   },
   reproduce: (d: DataInput, record: ExperimentRecord) => {
-    const r = JSON.stringify(record);
+    const r = recordJson(record);
     return parse<ReproductionReport>(
       d.kind === 'csv' ? wasm.reproduce_experiment(d.text, r) : wasm.reproduce_experiment_parquet(d.bytes, r),
     );
   },
+  /** Recompute a record's results hash in Rust to check it has not changed. */
+  checkRecord: (json: string) => parse<{ intact: boolean; results_sha256: string; recomputed: string }>(wasm.check_record(json)),
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {
-    const r = JSON.stringify(record);
+    const r = recordJson(record);
     return parse<ValidationReport>(
       d.kind === 'csv' ? wasm.validate_experiment(d.text, r) : wasm.validate_experiment_parquet(d.bytes, r),
     );

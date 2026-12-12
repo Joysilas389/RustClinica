@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { engine, loadEngine, type DataInput } from './engine';
+import { engine, loadEngine, parseRecord, type DataInput } from './engine';
+import { keepOwnData, recordStore } from './recordStore';
 import type { ExperimentRecord, HistoryEntry, Inspection, PipelineConfig, ValidationReport } from './types';
 
 interface Dataset {
@@ -27,6 +28,12 @@ interface Store {
   setRecord: (r: ExperimentRecord) => void;
   clearError: () => void;
   removeHistory: (id: string) => void;
+  /** Reopen a record kept in this browser; resolves to an error message, or null on success. */
+  openStored: (id: string) => Promise<string | null>;
+  /** Delete every record kept in this browser (the history list stays, marked not stored). */
+  clearStored: () => Promise<void>;
+  keepOwn: boolean;
+  setKeepOwn: (v: boolean) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -61,6 +68,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [keepOwn, setKeepOwnState] = useState(keepOwnData.get);
+  const setKeepOwn = useCallback((v: boolean) => {
+    keepOwnData.set(v);
+    setKeepOwnState(v);
+  }, []);
+
+  const openStored = useCallback(async (id: string) => {
+    try {
+      const json = await recordStore.load(id);
+      if (!json) return 'This record is no longer stored in this browser.';
+      const check = engine.checkRecord(json);
+      if (!check.intact) return `Integrity check failed: the stored record's results hash (${check.results_sha256.slice(0, 12)}) does not match its contents (${check.recomputed.slice(0, 12)}). It was not opened.`;
+      const r = parseRecord(json);
+      setRecord(r);
+      setConfig(r.config);
+      return null;
+    } catch (e) {
+      return `Could not open the stored record: ${e instanceof Error ? e.message : e}`;
+    }
+  }, [setRecord]);
+
   useEffect(() => {
     loadEngine()
       .then(() => setEngineState('ready'))
@@ -69,6 +97,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setEngineMessage(String(e));
       });
   }, []);
+
+  // Continue where the user left off: reopen the most recent stored record after a reload.
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    if (engineState !== 'ready' || restored) return;
+    setRestored(true);
+    const last = history.find((h) => h.stored);
+    if (last && !record) void openStored(last.experiment_id);
+  }, [engineState, restored, history, record, openStored]);
 
   useEffect(() => {
     try {
@@ -101,6 +138,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const r = engine.run(dataset.data, config);
       setRecord(r);
+      let stored = false;
+      if (dataset.name === SAMPLE_NAME || keepOwnData.get()) {
+        try {
+          await recordStore.save(r);
+          stored = true;
+        } catch {
+          /* storage unavailable or full: the record stays in memory */
+        }
+      }
       setHistory((h) => [
         {
           experiment_id: r.experiment_id,
@@ -111,6 +157,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           model: r.config.model.type,
           test_auroc: r.test_evaluation.auroc,
           config: r.config,
+          stored,
         },
         ...h.filter((e) => e.experiment_id !== r.experiment_id),
       ]);
@@ -142,9 +189,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       runExperiment,
       setRecord,
       clearError: () => setError(null),
-      removeHistory: (id) => setHistory((h) => h.filter((e) => e.experiment_id !== id)),
+      removeHistory: (id) => {
+        void recordStore.remove(id).catch(() => undefined);
+        setHistory((h) => h.filter((e) => e.experiment_id !== id));
+      },
+      openStored,
+      clearStored: async () => {
+        await recordStore.clear().catch(() => undefined);
+        setHistory((h) => h.map((e) => ({ ...e, stored: false })));
+      },
+      keepOwn,
+      setKeepOwn,
     }),
-    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadData, runExperiment, setRecord],
+    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadData, runExperiment, setRecord, openStored, keepOwn, setKeepOwn],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

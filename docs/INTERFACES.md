@@ -45,7 +45,8 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   `suggest_config(csv)`, `run_experiment(csv, config_json)`, `reproduce_experiment(csv, record_json)`,
   and the Parquet forms `inspect_parquet(bytes)`, `run_experiment_parquet(bytes, config_json)`,
   `reproduce_experiment_parquet(bytes, record_json)`, `external_sample_dataset()`,
-  `validate_experiment(csv, record_json)` and `validate_experiment_parquet(bytes, record_json)`. All return JSON; failures return `{"error": "..."}`.
+  `validate_experiment(csv, record_json)`, `validate_experiment_parquet(bytes, record_json)` and
+  `check_record(record_json)` (`{intact, results_sha256, recomputed}`). All return JSON; failures return `{"error": "..."}`.
 * **CLI** (`rustclinica`): `sample`, `inspect <data>`, `config <data>`, `run <data> [config.json]`,
   `reproduce <data> <record.json>`, `to-parquet <csv> <out.parquet>`, `version`. `<data>` is CSV, or
   Parquet when the file name ends in `.parquet`.
