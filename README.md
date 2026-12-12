@@ -15,7 +15,7 @@ validated for clinical decision-making.
 
 A complete, tested clinical ML workflow, executed by Rust:
 
-1. **Import** a CSV with explicit missing-value handling and type inference
+1. **Import** a CSV or Apache Parquet file with explicit missing-value handling and type inference
 2. **Profile** every column (distribution, missingness, summary statistics)
 3. **Assess data quality**: missingness, duplicates, physiological plausibility rules, outliers
 4. **Clean** by explicit rules, recording every changed value and excluded row
@@ -44,6 +44,10 @@ cargo test --workspace
 cargo run --release -p rustclinica-cli -- run examples/data/synthetic_deterioration.csv > record.json
 cargo run --release -p rustclinica-cli -- reproduce examples/data/synthetic_deterioration.csv record.json
 
+# Parquet works the same way (chosen by the .parquet extension)
+cargo run --release -p rustclinica-cli -- to-parquet examples/data/synthetic_deterioration.csv sample.parquet
+cargo run --release -p rustclinica-cli -- run sample.parquet > record.json
+
 # REST API (binds 127.0.0.1:8080; no authentication yet, so do not expose it publicly)
 cargo run --release -p rustclinica-api --bin rustclinica-server
 curl -s localhost:8080/api/v1/health
@@ -66,7 +70,7 @@ the landing page.
 crates/
   rustclinica-core            Dataset contract, errors, deterministic RNG, maths, linear algebra, hashing
   rustclinica-glassbox        Execution records (StepRecord, lineage, source embedding)
-  rustclinica-data            CSV ingestion, descriptive statistics, profiling
+  rustclinica-data            CSV and Parquet ingestion, descriptive statistics, profiling
   rustclinica-quality         Quality assessment and recorded cleaning
   rustclinica-features        Stratified split, imputation, encoding, scaling
   rustclinica-ml              Logistic regression, CART, evaluation metrics

@@ -232,7 +232,7 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M4 Delivery | CI green; site deployed on GitHub Pages | Pending first merge |
 | M5a Cross-validation | Stratified k-fold on the training partition with per-fold refitting | Done |
 | M5b REST API | `rustclinica-api` exposes inspect/run/reproduce with the same contracts; results identical to direct engine calls | Done |
-| M5 Phase 1 completion | Parquet/Arrow import; persisted experiment store; authentication before any network exposure | Next |
+| M5 Phase 1 completion | Parquet import (done: browser + CLI, not yet the REST API); persisted experiment store; authentication before any network exposure | In progress |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 
 Initial-release acceptance criteria from the master prompt, as of v0.1: open the app ✔, import a dataset

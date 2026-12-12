@@ -2,8 +2,33 @@
 
 use crate::config::{default_config, PipelineConfig};
 use rustclinica_core::hash::sha256_hex;
+use rustclinica_core::Dataset;
 use rustclinica_core::{Error, Result, ENGINE_VERSION};
-use rustclinica_data::{profile_dataset, read_csv, DatasetProfile, IngestOptions};
+use rustclinica_data::{profile_dataset, read_csv, read_parquet, DatasetProfile, IngestOptions};
+use rustclinica_glassbox::StepRecord;
+
+/// Raw input data. The dataset hash is always computed over these exact bytes.
+#[derive(Debug, Clone, Copy)]
+pub enum DataSource<'a> {
+    Csv(&'a str),
+    Parquet(&'a [u8]),
+}
+
+impl DataSource<'_> {
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            DataSource::Csv(s) => s.as_bytes(),
+            DataSource::Parquet(b) => b,
+        }
+    }
+    /// Parse into the original dataset (Layer 1) with its GlassBox ingestion record.
+    pub fn load(&self) -> Result<(Dataset, StepRecord)> {
+        match self {
+            DataSource::Csv(s) => read_csv(s, &IngestOptions::default()),
+            DataSource::Parquet(b) => read_parquet(b),
+        }
+    }
+}
 use rustclinica_explainability::{
     explain_instance, permutation_importance, FeatureImportance, LocalExplanation,
 };
@@ -30,11 +55,16 @@ pub struct Inspection {
 
 /// Inspect a CSV dataset: profile, quality assessment and a suggested configuration.
 pub fn inspect(csv: &str) -> Result<Inspection> {
-    let (d, _) = read_csv(csv, &IngestOptions::default())?;
+    inspect_source(DataSource::Csv(csv))
+}
+
+/// Inspect a dataset from any supported source.
+pub fn inspect_source(src: DataSource) -> Result<Inspection> {
+    let (d, _) = src.load()?;
     let cfg = default_config(&d);
     let (quality, _) = assess(&d, &cfg.plausibility_rules, &cfg.id_columns);
     Ok(Inspection {
-        dataset_sha256: sha256_hex(csv.as_bytes()),
+        dataset_sha256: sha256_hex(src.bytes()),
         profile: profile_dataset(&d),
         quality,
         suggested_config: cfg,
@@ -94,11 +124,16 @@ fn validate(cfg: &PipelineConfig) -> Result<()> {
 
 /// Run the complete Phase 1 pipeline on CSV text.
 pub fn run_pipeline(csv: &str, cfg: &PipelineConfig) -> Result<ExperimentRecord> {
+    run_pipeline_source(DataSource::Csv(csv), cfg)
+}
+
+/// Run the complete pipeline on a dataset from any supported source.
+pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<ExperimentRecord> {
     validate(cfg)?;
     let mut trace = Trace::default();
-    let dataset_sha256 = sha256_hex(csv.as_bytes());
+    let dataset_sha256 = sha256_hex(src.bytes());
 
-    let (raw, s) = read_csv(csv, &IngestOptions::default())?;
+    let (raw, s) = src.load()?;
     trace.push(s);
     for c in cfg.features.iter().chain([&cfg.target]) {
         raw.index_of(c)?;
@@ -239,7 +274,15 @@ pub struct ReproductionReport {
 
 /// Re-run `record`'s configuration on `csv` and compare result hashes.
 pub fn verify_reproduction(csv: &str, record: &ExperimentRecord) -> Result<ReproductionReport> {
-    let again = run_pipeline(csv, &record.config)?;
+    verify_reproduction_source(DataSource::Csv(csv), record)
+}
+
+/// Re-run `record`'s configuration on a dataset from any supported source.
+pub fn verify_reproduction_source(
+    src: DataSource,
+    record: &ExperimentRecord,
+) -> Result<ReproductionReport> {
+    let again = run_pipeline_source(src, &record.config)?;
     Ok(ReproductionReport {
         dataset_matches: again.dataset_sha256 == record.dataset_sha256,
         engine_version_matches: again.engine_version == record.engine_version,

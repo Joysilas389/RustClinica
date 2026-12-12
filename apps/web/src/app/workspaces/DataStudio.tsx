@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../../lib/store';
+import type { DataInput } from '../../lib/engine';
 import { EmptyState, PageHeader, Stat } from '../../components/ui';
 import { Histogram } from '../../components/charts';
 import { fmt, shortHash } from '../../lib/format';
@@ -7,7 +8,7 @@ import { fmt, shortHash } from '../../lib/format';
 const MAX_BYTES = 50 * 1024 * 1024;
 
 export default function DataStudio() {
-  const { engineState, dataset, inspection, loadSample, loadCsv } = useStore();
+  const { engineState, dataset, inspection, loadSample, loadData } = useStore();
   const input = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -20,9 +21,11 @@ export default function DataStudio() {
       return;
     }
     setLoading(true);
-    const text = await f.text();
+    const data: DataInput = /\.parquet$/i.test(f.name)
+      ? { kind: 'parquet', bytes: new Uint8Array(await f.arrayBuffer()) }
+      : { kind: 'csv', text: await f.text() };
     setTimeout(() => {
-      loadCsv(f.name, text);
+      loadData(f.name, data);
       setLoading(false);
     }, 20);
   };
@@ -35,9 +38,9 @@ export default function DataStudio() {
       </button>
       <button className="btn btn-primary" disabled={engineState !== 'ready' || loading} onClick={() => input.current?.click()}>
         {loading ? <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" /> : <i className="bi bi-upload me-1" aria-hidden="true" />}
-        Import CSV
+        Import CSV or Parquet
       </button>
-      <input ref={input} type="file" accept=".csv,text/csv" className="d-none" aria-label="CSV file" onChange={(e) => onFile(e.target.files?.[0])} />
+      <input ref={input} type="file" accept=".csv,text/csv,.parquet" className="d-none" aria-label="CSV or Parquet file" onChange={(e) => onFile(e.target.files?.[0])} />
     </>
   );
 
@@ -54,8 +57,9 @@ export default function DataStudio() {
       </div>
       {!inspection || !dataset ? (
         <EmptyState icon="bi-table" title="No dataset loaded">
-          Import a CSV with a header row, or load the synthetic deterioration sample. Cells that are empty or equal to NA, N/A, NaN,
-          NULL, ? or . are treated as missing.
+          Import a CSV with a header row or an Apache Parquet file, or load the synthetic deterioration sample. CSV cells that are empty
+          or equal to NA, N/A, NaN, NULL, ? or . are treated as missing; Parquet nulls are missing. Parquet files compressed with zstd
+          are not supported in the browser; use Snappy, gzip, LZ4, Brotli or no compression.
         </EmptyState>
       ) : (
         <>

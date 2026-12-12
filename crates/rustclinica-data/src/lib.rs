@@ -8,8 +8,10 @@
 //! ingestion modules producing the same [`rustclinica_core::Dataset`] contract.
 
 pub mod ingest;
+pub mod parquet;
 pub mod profile;
 pub mod stats;
 
 pub use ingest::{read_csv, IngestOptions};
+pub use parquet::{read_parquet, write_parquet};
 pub use profile::{profile_dataset, ColumnProfile, DatasetProfile};

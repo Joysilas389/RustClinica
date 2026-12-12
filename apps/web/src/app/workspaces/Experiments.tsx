@@ -29,7 +29,7 @@ export default function Experiments() {
     setBusy(true);
     setTimeout(() => {
       try {
-        const r = engine.run(dataset.csv, h.config);
+        const r = engine.run(dataset.data, h.config);
         const same = r.results_sha256 === h.results_sha256;
         setOutcome({
           ok: same,
@@ -64,7 +64,7 @@ export default function Experiments() {
     setBusy(true);
     setTimeout(() => {
       try {
-        const rep = engine.reproduce(dataset.csv, record);
+        const rep = engine.reproduce(dataset.data, record);
         setOutcome({
           ok: rep.reproduced,
           text: rep.reproduced
@@ -117,7 +117,7 @@ export default function Experiments() {
               <Link className="btn btn-outline-secondary btn-sm" to="/app/glassbox"><i className="bi bi-eye me-1" aria-hidden="true" />GlassBox</Link>
             </div>
             <p className="small text-body-secondary mt-3 mb-0">
-              To reproduce outside the browser: <code>cargo run -p rustclinica-cli -- reproduce data.csv record.json</code>. The engine uses
+              To reproduce outside the browser: <code>cargo run -p rustclinica-cli -- reproduce data.csv record.json</code> (or a <code>.parquet</code> file). The engine uses
               a platform-independent maths library, so native and WebAssembly runs give identical results hashes.
             </p>
           </div>

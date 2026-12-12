@@ -21,11 +21,22 @@ function parse<T>(json: string): T {
   return v as T;
 }
 
+/** A dataset as the engine reads it: CSV text or the raw bytes of an Apache Parquet file. */
+export type DataInput = { kind: 'csv'; text: string } | { kind: 'parquet'; bytes: Uint8Array };
+
 export const engine = {
   version: () => wasm.engine_version(),
   sampleDataset: () => wasm.sample_dataset(),
-  inspect: (csv: string) => parse<Inspection>(wasm.inspect_dataset(csv)),
-  run: (csv: string, cfg: PipelineConfig) => parse<ExperimentRecord>(wasm.run_experiment(csv, JSON.stringify(cfg))),
-  reproduce: (csv: string, record: ExperimentRecord) =>
-    parse<ReproductionReport>(wasm.reproduce_experiment(csv, JSON.stringify(record))),
+  inspect: (d: DataInput) =>
+    parse<Inspection>(d.kind === 'csv' ? wasm.inspect_dataset(d.text) : wasm.inspect_parquet(d.bytes)),
+  run: (d: DataInput, cfg: PipelineConfig) => {
+    const c = JSON.stringify(cfg);
+    return parse<ExperimentRecord>(d.kind === 'csv' ? wasm.run_experiment(d.text, c) : wasm.run_experiment_parquet(d.bytes, c));
+  },
+  reproduce: (d: DataInput, record: ExperimentRecord) => {
+    const r = JSON.stringify(record);
+    return parse<ReproductionReport>(
+      d.kind === 'csv' ? wasm.reproduce_experiment(d.text, r) : wasm.reproduce_experiment_parquet(d.bytes, r),
+    );
+  },
 };
