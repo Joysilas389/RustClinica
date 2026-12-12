@@ -1,0 +1,43 @@
+# Summary
+
+[Introduction](introduction.md)
+
+# Getting started
+
+- [Installation](getting-started/installation.md)
+- [Quick start in Rust](getting-started/quickstart.md)
+- [The web app](getting-started/web-app.md)
+- [The command line](getting-started/cli.md)
+
+# Concepts
+
+- [The clinical prediction workflow](concepts/workflow.md)
+- [Data layers and lineage](concepts/data-layers.md)
+- [Leakage safety](concepts/leakage.md)
+- [Evaluation and uncertainty](concepts/evaluation.md)
+- [GlassBox execution records](concepts/glassbox.md)
+- [Reproducibility](concepts/reproducibility.md)
+
+# Tutorials
+
+- [1. Your first prediction model](tutorials/01-first-model.md)
+- [2. Data quality and cleaning](tutorials/02-data-quality.md)
+- [3. Comparing model families](tutorials/03-compare-models.md)
+- [4. Subgroup fairness](tutorials/04-fairness.md)
+- [5. Explanations and GlassBox](tutorials/05-explain-glassbox.md)
+- [6. Saving and reproducing experiments](tutorials/06-reproducibility.md)
+- [7. Bringing your own data](tutorials/07-your-own-data.md)
+
+# Guides
+
+- [Choosing a model](guides/choosing-a-model.md)
+- [Configuration reference](guides/configuration.md)
+- [REST API and deployment](guides/rest-api.md)
+- [Security and data governance](guides/governance.md)
+
+# Reference
+
+- [Rust API reference](reference/api.md)
+- [CLI reference](reference/cli.md)
+- [Glossary](reference/glossary.md)
+- [Bibliography](reference/bibliography.md)

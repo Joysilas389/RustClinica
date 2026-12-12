@@ -33,6 +33,26 @@ A complete, tested clinical ML workflow, executed by Rust:
 limitations, timings, each changed value and excluded row traced back to its original row, and the
 **exact Rust source** that executed. That source is embedded at compile time, not generated.
 
+## Documentation and tutorials
+
+**[Read the documentation](https://joysilas389.github.io/RustClinica/docs/)**: installation, the
+clinical prediction workflow, seven runnable tutorials (first model, data quality, comparing model
+families, subgroup fairness, explanations and GlassBox, reproducibility, your own data), guides and
+the [Rust API reference](https://joysilas389.github.io/RustClinica/api/rustclinica/). The book's
+source is in [`docs/book`](docs/book); every tutorial runs in CI.
+
+In Rust, the `rustclinica` crate is the entry point:
+
+```rust
+use rustclinica::prelude::*;
+
+let study = Study::from_csv(&rustclinica::sample_dataset())?
+    .outcome("outcome", "1")?
+    .id_columns(["patient_id"])?;
+let experiment = study.run(Model::logistic())?;
+println!("{}", experiment.summary());
+```
+
 ## Quick start
 
 Requirements: Rust (stable). For the web app also: Node 22, the `wasm32-unknown-unknown` target and
@@ -78,6 +98,7 @@ the landing page.
 
 ```
 crates/
+  rustclinica                 The entry point: Study, Model, Experiment (re-exports every crate)
   rustclinica-core            Dataset contract, errors, deterministic RNG, maths, linear algebra, hashing
   rustclinica-glassbox        Execution records (StepRecord, lineage, source embedding)
   rustclinica-data            CSV and Parquet ingestion, descriptive statistics, profiling
@@ -93,11 +114,12 @@ crates/
   rustclinica-bias            Subgroup performance and fairness screen
 apps/web                      React + TypeScript + Bootstrap 5 frontend
 examples/data                 Synthetic sample dataset (documented, no real patients)
-docs/                         Architecture report, ADRs, interface registry
+docs/                         Documentation book (docs/book), architecture report, ADRs, interface registry
 ```
 
-## Documentation
+## Design documents
 
+* [Documentation site](https://joysilas389.github.io/RustClinica/docs/) (source in [docs/book](docs/book))
 * [Architecture report (Phase 0) and Phase 1 design](docs/ARCHITECTURE.md)
 * [Shared interface registry](docs/INTERFACES.md)
 * [Architecture decision records](docs/adr/)

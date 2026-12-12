@@ -1,0 +1,80 @@
+//! # RustClinica
+//!
+//! A Rust-native framework for **clinical prediction research**: building,
+//! evaluating, explaining and reproducing models that estimate a patient's risk
+//! of a clinical outcome (deterioration, readmission, mortality, complications)
+//! from tabular data. It is a domain framework, not a general-purpose ML library:
+//! every workflow is shaped by what clinical prediction studies need.
+//!
+//! * **Data quality first**: physiological plausibility rules, duplicates and
+//!   missingness are assessed and every change is recorded against the
+//!   original row.
+//! * **Leakage-safe by construction**: the outcome and identifiers can never be
+//!   features; imputation, encoding and scaling are fitted on training rows only.
+//! * **Uncertainty everywhere**: AUROC with confidence intervals, Wilson
+//!   intervals for sensitivity and specificity, calibration slope and intercept.
+//! * **Fairness screen**: performance by patient subgroup with gap flags.
+//! * **GlassBox**: each step records its method, parameters, limitations and the
+//!   exact Rust source that ran.
+//! * **Reproducible**: experiment and results hashes; native and WebAssembly runs
+//!   give identical results.
+//!
+//! ## Quick start
+//!
+//! ```
+//! use rustclinica::prelude::*;
+//!
+//! # fn main() -> rustclinica::Result<()> {
+//! // A synthetic deterioration dataset ships with RustClinica (no real patients).
+//! let study = Study::from_csv(&rustclinica::sample_dataset())?
+//!     .outcome("outcome", "1")?
+//!     .id_columns(["patient_id"])?
+//!     .cv_folds(5);
+//!
+//! let experiment = study.run(Model::logistic())?;
+//! println!("{}", experiment.summary());
+//! assert!(experiment.auroc().unwrap() > 0.7);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! See the [user guide and tutorials](https://joysilas389.github.io/RustClinica/docs/)
+//! for complete clinical workflows. The lower-level crates are re-exported
+//! (for example [`engine`], [`ml`], [`glassbox`]) for full control.
+//!
+//! RustClinica is research software. It is not a medical device and its output
+//! must not be used for clinical decisions without appropriate validation,
+//! governance and approval.
+
+mod experiment;
+mod model;
+mod study;
+
+pub use experiment::{Comparison, Experiment};
+pub use model::Model;
+pub use study::{Study, Subgroup};
+
+pub use rustclinica_bias as bias;
+pub use rustclinica_core as core;
+pub use rustclinica_data as data;
+pub use rustclinica_engine as engine;
+pub use rustclinica_explainability as explainability;
+pub use rustclinica_features as features;
+pub use rustclinica_glassbox as glassbox;
+pub use rustclinica_ml as ml;
+pub use rustclinica_quality as quality;
+pub use rustclinica_store as store;
+
+pub use rustclinica_core::{Error, Result};
+
+/// The synthetic sample dataset (1,208 rows; no real patients) as CSV text.
+pub fn sample_dataset() -> String {
+    rustclinica_engine::sample::generate()
+}
+
+/// Everything needed for typical studies: `use rustclinica::prelude::*;`
+pub mod prelude {
+    pub use crate::{Comparison, Experiment, Model, Study, Subgroup};
+    pub use rustclinica_quality::{ImplausibleAction, Severity};
+    pub use rustclinica_store::Store;
+}

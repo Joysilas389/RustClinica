@@ -41,7 +41,18 @@ jobs:
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
           VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          VITE_DOCS_URL: /${{ github.event.repository.name }}/docs/
         run: npm run build
+      - name: Install mdBook
+        run: |
+          curl -sSL https://github.com/rust-lang/mdBook/releases/download/v0.4.52/mdbook-v0.4.52-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C "$HOME/.cargo/bin" mdbook
+      - name: Build documentation into the site (docs/ and api/)
+        run: |
+          mdbook build docs/book -d "$PWD/apps/web/dist/docs"
+          cargo doc --no-deps --workspace --exclude rustclinica-wasm
+          cp -r target/doc apps/web/dist/api
+          printf '<!doctype html><meta http-equiv="refresh" content="0; url=rustclinica/index.html"><a href="rustclinica/index.html">RustClinica API reference</a>\n' > apps/web/dist/api/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/dist
