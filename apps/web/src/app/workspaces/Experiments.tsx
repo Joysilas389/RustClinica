@@ -5,6 +5,7 @@ import { engine } from '../../lib/engine';
 import { EmptyState, PageHeader } from '../../components/ui';
 import { download, fmt, shortHash } from '../../lib/format';
 import type { ExperimentRecord, HistoryEntry } from '../../lib/types';
+import { modelLabel } from '../../lib/models';
 
 interface Outcome {
   ok: boolean;
@@ -136,7 +137,7 @@ export default function Experiments() {
                   <tr key={h.experiment_id}>
                     <td className="small text-nowrap">{new Date(h.created_at).toLocaleString()}</td>
                     <td className="small text-truncate" style={{ maxWidth: 200 }} title={h.dataset_name}>{h.dataset_name}</td>
-                    <td className="small">{h.model.replace('_', ' ')}</td>
+                    <td className="small">{modelLabel(h.model)}</td>
                     <td className="text-end">{fmt(h.test_auroc)}</td>
                     <td><code className="small">{shortHash(h.results_sha256)}</code></td>
                     <td className="text-end text-nowrap">

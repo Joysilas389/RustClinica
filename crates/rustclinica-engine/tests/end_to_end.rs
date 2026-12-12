@@ -239,3 +239,81 @@ fn bad_subgroup_specs_are_rejected() {
     cfg.subgroups[0].column = "outcome".into();
     assert!(rustclinica_engine::run_pipeline(&csv, &cfg).is_err());
 }
+
+#[test]
+fn every_model_family_runs_explains_and_reproduces() {
+    use rustclinica_ml::ModelConfig;
+    let csv = rustclinica_engine::sample::generate();
+    let (d, _) = rustclinica_data::read_csv(&csv, &Default::default()).unwrap();
+    let mut cfg = rustclinica_engine::default_config(&d);
+    cfg.cv_folds = 0;
+    cfg.permutation_repeats = 2;
+    let models = [
+        ModelConfig::ElasticNetLogistic {
+            lambda: 5.0,
+            alpha: 1.0,
+            max_iter: 100,
+            tol: 1e-7,
+        },
+        ModelConfig::RandomForest {
+            n_trees: 50,
+            max_depth: 6,
+            min_samples_leaf: 5,
+            max_features: None,
+            seed: 7,
+        },
+        ModelConfig::GradientBoosting {
+            n_estimators: 60,
+            learning_rate: 0.1,
+            max_depth: 3,
+            min_samples_leaf: 10,
+            subsample: 0.8,
+            seed: 7,
+        },
+    ];
+    for m in models {
+        cfg.model = m.clone();
+        let r = rustclinica_engine::run_pipeline(&csv, &cfg).unwrap();
+        let auc = r.test_evaluation.auroc.unwrap();
+        assert!((0.65..0.95).contains(&auc), "{m:?}: AUROC {auc}");
+        for s in &r.trace.steps {
+            for imp in &s.implementation {
+                assert!(
+                    !imp.source.contains("not found"),
+                    "{} -> {}",
+                    s.id,
+                    imp.function
+                );
+            }
+        }
+        // Local explanations decompose each prediction exactly.
+        for p in r.test_predictions.iter().take(25) {
+            match &p.explanation {
+                rustclinica_explainability::local::LocalExplanation::PathAttribution {
+                    baseline,
+                    contributions,
+                    prediction,
+                    ..
+                } => {
+                    let s: f64 = baseline + contributions.iter().map(|c| c.1).sum::<f64>();
+                    assert!((s - prediction).abs() < 1e-9);
+                }
+                rustclinica_explainability::local::LocalExplanation::Additive {
+                    intercept,
+                    contributions,
+                    log_odds,
+                    ..
+                } => {
+                    let s: f64 = intercept + contributions.iter().map(|c| c.1).sum::<f64>();
+                    assert!((s - log_odds).abs() < 1e-9);
+                }
+                other => panic!("unexpected explanation {other:?}"),
+            }
+        }
+        assert!(
+            rustclinica_engine::verify_reproduction(&csv, &r)
+                .unwrap()
+                .reproduced
+        );
+    }
+}

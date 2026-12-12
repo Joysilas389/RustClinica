@@ -21,7 +21,9 @@ A complete, tested clinical ML workflow, executed by Rust:
 4. **Clean** by explicit rules, recording every changed value and excluded row
 5. **Split** train/test, stratified and seeded
 6. **Impute, encode and scale**, fitted on training data only
-7. **Train** L2-penalised logistic regression (Newton–Raphson) or a CART decision tree
+7. **Train** one of five widely used clinical prediction model families: ridge logistic regression,
+   LASSO / elastic-net logistic regression, a CART decision tree, a random forest or gradient-boosted
+   trees, and compare them side by side
 8. **Cross-validate** with stratified k-fold on the training partition
 9. **Evaluate** AUROC with CI, sensitivity, specificity, PPV, NPV (Wilson CIs), Brier score, calibration
 10. **Explain** with permutation importance and exact per-prediction explanations
@@ -79,7 +81,7 @@ crates/
   rustclinica-data            CSV and Parquet ingestion, descriptive statistics, profiling
   rustclinica-quality         Quality assessment and recorded cleaning
   rustclinica-features        Stratified split, imputation, encoding, scaling
-  rustclinica-ml              Logistic regression, CART, evaluation metrics
+  rustclinica-ml              Logistic (ridge, elastic net), CART, random forest, gradient boosting, metrics
   rustclinica-explainability  Permutation importance, local explanations
   rustclinica-engine          Pipeline execution, experiment records, reproducibility
   rustclinica-wasm            WebAssembly bindings

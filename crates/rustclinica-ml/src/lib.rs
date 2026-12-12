@@ -7,6 +7,8 @@
 //! * [`metrics`]: discrimination, classification and calibration metrics with
 //!   uncertainty, and [`metrics::evaluate`].
 
+pub mod elastic_net;
+pub mod ensemble;
 pub mod logistic;
 pub mod metrics;
 pub mod model;

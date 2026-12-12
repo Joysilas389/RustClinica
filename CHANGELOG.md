@@ -5,6 +5,11 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Three more model families, chosen from those most used and recommended in clinical prediction
+  research: LASSO / elastic-net logistic regression (glmnet-style coordinate descent), random forest
+  (bootstrap + feature subsampling, out-of-bag AUROC) and gradient-boosted trees (Newton leaves,
+  XGBoost-style gain). Exact Saabas path attributions for ensemble predictions, model-specific
+  summaries on the Explainability page, and a side-by-side model comparison on Model Evaluation. ADR 0010.
 * Subgroup fairness screen (`rustclinica-bias`): test-set AUROC, sensitivity, specificity, PPV,
   calibration-in-the-large and Brier per subgroup with 95% intervals; gaps between comparable groups,
   equalized-odds difference, flags above 0.10 with an interval-overlap note, and small-group warnings.

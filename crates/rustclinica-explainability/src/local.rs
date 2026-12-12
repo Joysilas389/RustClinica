@@ -1,7 +1,7 @@
 //! Local (single-prediction) explanations.
 
 use rustclinica_ml::tree::Node;
-use rustclinica_ml::TrainedModel;
+use rustclinica_ml::{Classifier, TrainedModel};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -13,6 +13,16 @@ pub enum LocalExplanation {
         intercept: f64,
         contributions: Vec<(String, f64)>,
         log_odds: f64,
+        probability: f64,
+    },
+    /// Exact decomposition of a tree-ensemble prediction along its decision
+    /// paths (Saabas attribution): prediction = baseline + Σ contribution.
+    /// `scale` is `probability` (random forest) or `log_odds` (boosting).
+    PathAttribution {
+        scale: String,
+        baseline: f64,
+        contributions: Vec<(String, f64)>,
+        prediction: f64,
         probability: f64,
     },
     /// The sequence of rules the tree applied, ending at a leaf.
@@ -44,6 +54,42 @@ pub fn explain_instance(
                 contributions,
                 log_odds,
                 probability: m.predict_proba(xi),
+            }
+        }
+        TrainedModel::ElasticNetLogistic(m) => {
+            let mut contributions: Vec<(String, f64)> = feature_names
+                .iter()
+                .zip(xi.iter().zip(&m.coefficients))
+                .filter(|(_, (_, b))| **b != 0.0)
+                .map(|(n, (x, b))| (n.clone(), x * b))
+                .collect();
+            contributions.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+            LocalExplanation::Additive {
+                intercept: m.intercept,
+                contributions,
+                log_odds: m.linear_predictor(xi),
+                probability: m.predict_proba(xi),
+            }
+        }
+        TrainedModel::RandomForest(_) | TrainedModel::GradientBoosting(_) => {
+            let (a, scale) = match model {
+                TrainedModel::RandomForest(f) => (f.attribute(xi), "probability"),
+                TrainedModel::GradientBoosting(g) => (g.attribute(xi), "log_odds"),
+                _ => unreachable!(),
+            };
+            let mut contributions: Vec<(String, f64)> = feature_names
+                .iter()
+                .cloned()
+                .zip(a.contributions)
+                .filter(|(_, c)| *c != 0.0)
+                .collect();
+            contributions.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+            LocalExplanation::PathAttribution {
+                scale: scale.to_string(),
+                baseline: a.baseline,
+                contributions,
+                prediction: a.prediction,
+                probability: model.predict_proba(xi),
             }
         }
         TrainedModel::DecisionTree(t) => {
