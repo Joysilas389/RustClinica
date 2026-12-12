@@ -125,3 +125,46 @@ fn comparison_lists_config_and_metric_differences() {
         .iter()
         .all(|m| m.difference.unwrap_or(0.0) == 0.0));
 }
+
+#[test]
+fn signatures_are_checked_kept_per_key_and_deleted_with_the_record() {
+    use rustclinica_engine::RecordSigner;
+    let dir = temp_dir("signatures");
+    let store = Store::open(&dir).unwrap();
+    let (a, b) = records();
+    store.save(a, None).unwrap();
+    assert!(store.signatures(&a.experiment_id).unwrap().is_empty());
+
+    let k1 = RecordSigner::from_bytes(&[1; 32]);
+    let s1 = k1.sign(a, "Reviewer one", "2026-12-12T10:00:00Z").unwrap();
+    assert!(store.add_signature(&s1).unwrap());
+    assert!(
+        !store.add_signature(&s1).unwrap(),
+        "same signature is a no-op"
+    );
+    let k2 = RecordSigner::from_bytes(&[2; 32]);
+    store
+        .add_signature(&k2.sign(a, "Reviewer two", "2026-12-12T11:00:00Z").unwrap())
+        .unwrap();
+    // A newer signature from the same key replaces the older one.
+    let s1b = k1.sign(a, "Reviewer one", "2026-12-12T12:00:00Z").unwrap();
+    assert!(store.add_signature(&s1b).unwrap());
+    let sigs = store.signatures(&a.experiment_id[..8]).unwrap();
+    assert_eq!(sigs.len(), 2);
+    assert!(sigs.contains(&s1b) && !sigs.contains(&s1));
+
+    // A forged signature, or one for an unsaved record, is refused.
+    let mut forged = s1b.clone();
+    forged.statement.signer = "Someone else".into();
+    assert!(store.add_signature(&forged).is_err());
+    assert!(matches!(
+        store.add_signature(&k1.sign(b, "x", "t").unwrap()),
+        Err(StoreError::NotFound(_))
+    ));
+
+    store.delete(&a.experiment_id).unwrap();
+    assert!(!dir
+        .join(format!("{}.signatures.json", a.experiment_id))
+        .exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

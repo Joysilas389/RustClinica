@@ -5,6 +5,15 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Signed experiment records: detached Ed25519 signatures over the experiment id, results and
+  dataset hashes and engine version (`rustclinica_engine::signing`). CLI `keygen`, `sign` and
+  `verify` (non-zero exit on any failed check); signatures kept per key in the store; a server
+  with `RUSTCLINICA_SIGNING_KEY_FILE` signs every experiment it saves and exposes
+  `/signing-key`, `/experiments/{id}/signatures` and `/signatures/verify`; the web app verifies
+  signature files against trusted key ids (it never signs). `Experiment::sign` and
+  `Experiment::verify_signature` in the `rustclinica` crate; tutorial 9. See ADR 0015.
+* TLS deployment guide with tested nginx, Caddy and hardened systemd configurations (`deploy/`).
+  A server running without tokens now refuses requests that arrive through a reverse proxy (403).
 * Web app redesign as a clinical intelligence console: dark sidebar with grouped workspaces and a
   live engine card, a topbar with breadcrumbs, dataset and experiment context and engine status,
   Inter and JetBrains Mono type, and a refreshed card, table and page-header system. The dashboard

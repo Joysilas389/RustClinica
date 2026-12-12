@@ -8,3 +8,6 @@ dist/
 .DS_Store
 .rustclinica/
 docs/book/book/
+
+# Signing keys and other secrets never belong in the repository
+*.key

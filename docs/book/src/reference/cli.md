@@ -13,6 +13,16 @@ rustclinica experiments list                         Saved experiments, newest f
 rustclinica experiments show <id>                    Print a saved record (integrity-checked)
 rustclinica experiments compare <id> <id>            Configuration and test-metric differences
 rustclinica experiments delete <id>                  Remove a saved experiment
+rustclinica keygen <secret.key>                      Create an Ed25519 signing key (file mode 600); prints
+                                                     the public key and key id to share with verifiers
+rustclinica sign <record.json | id> [--signer NAME]  Sign a record with the key in $RUSTCLINICA_SIGNING_KEY_FILE
+                                                     (or --key FILE); prints the detached signature (JSON) and,
+                                                     for a saved experiment, also keeps it in the store
+rustclinica verify <record.json | id> [sig.json] [--trusted-key KEY]...
+                                                     Check signatures: record intact, signature valid and for
+                                                     this record, key trusted (KEY: public key or key id).
+                                                     Without sig.json, checks the store's signatures.
+                                                     Exits non-zero unless every check passes
 rustclinica to-parquet <data.csv> <out.parquet>      Convert a CSV file to Parquet
 rustclinica version
 ```
@@ -25,12 +35,16 @@ rustclinica version
   `rustclinica config`.
 * `reproduce` prints a report; its `reproduced` field is `true` only when the results hash matches
   (`dataset_matches` and `engine_version_matches` explain a mismatch).
+* `verify` exits non-zero when any signature fails any check, including an untrusted key when
+  `--trusted-key` is given. See [tutorial 9](../tutorials/09-signed-records.md).
 
 ## Environment
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `RUSTCLINICA_STORE` | `.rustclinica/experiments` | Experiment store directory. |
+| `RUSTCLINICA_SIGNING_KEY_FILE` | – | File holding the hex secret key used by `sign` (and by the server). |
+| `RUSTCLINICA_SIGNER` | – | Signer name written into signatures, unless `--signer` is given. |
 
 ## Server
 
@@ -42,4 +56,5 @@ rustclinica-server token <name> <role>      create a client token (viewer, analy
 rustclinica-server audit-verify [file]      check the audit log's hash chain
 ```
 
-See [REST API and deployment](../guides/rest-api.md).
+See [REST API and deployment](../guides/rest-api.md) and
+[Deploying the server behind TLS](../guides/deployment-tls.md).

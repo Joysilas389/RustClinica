@@ -327,3 +327,32 @@ export interface HistoryEntry {
   /** The full record is kept in this browser (IndexedDB) and can be reopened. */
   stored?: boolean;
 }
+
+/** A detached Ed25519 signature over an experiment (made with the CLI or server, never in the browser). */
+export interface RecordSignature {
+  statement: {
+    scheme: string;
+    experiment_id: string;
+    results_sha256: string;
+    dataset_sha256: string;
+    engine_version: string;
+    signer: string;
+    signed_at: string;
+  };
+  algorithm: string;
+  public_key: string;
+  key_id: string;
+  signature: string;
+}
+
+export interface SignatureCheck {
+  record_intact: boolean;
+  statement_matches: boolean;
+  signature_valid: boolean;
+  trusted: boolean | null;
+  key_id: string;
+  signer: string;
+  signed_at: string;
+  valid: boolean;
+  problems: string[];
+}

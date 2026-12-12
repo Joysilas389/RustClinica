@@ -141,6 +141,31 @@ impl Experiment {
         &self.record.results_sha256
     }
 
+    /// Sign this experiment with an Ed25519 key, as a detached signature
+    /// (the record itself is unchanged). `signed_at` is an RFC 3339 time.
+    /// Keep the secret key out of source code: load it from a file named by
+    /// `RUSTCLINICA_SIGNING_KEY_FILE`, for example.
+    pub fn sign(
+        &self,
+        key: &rustclinica_engine::RecordSigner,
+        signer: &str,
+        signed_at: &str,
+    ) -> Result<rustclinica_engine::RecordSignature, rustclinica_engine::signing::SigningError>
+    {
+        key.sign(&self.record, signer, signed_at)
+    }
+
+    /// Check a signature against this experiment. `trusted_keys` are public
+    /// keys or key ids obtained through a separate channel; leave it empty to
+    /// check the signature without deciding trust.
+    pub fn verify_signature(
+        &self,
+        signature: &rustclinica_engine::RecordSignature,
+        trusted_keys: &[String],
+    ) -> rustclinica_engine::SignatureCheck {
+        rustclinica_engine::verify_record(&self.record, signature, trusted_keys)
+    }
+
     /// The record as pretty-printed JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(&self.record).unwrap_or_default()

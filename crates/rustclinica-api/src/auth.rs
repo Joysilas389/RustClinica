@@ -136,6 +136,10 @@ pub fn required_role(method: &axum::http::Method, path: &str) -> Option<Role> {
     if path == "/api/v1/health" {
         return None;
     }
+    // Checking a signature only reads what the caller sends.
+    if path == "/api/v1/signatures/verify" {
+        return Some(Role::Viewer);
+    }
     Some(match *method {
         Method::DELETE => Role::Admin,
         Method::GET | Method::HEAD => Role::Viewer,

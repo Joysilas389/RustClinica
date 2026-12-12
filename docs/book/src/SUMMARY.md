@@ -28,12 +28,14 @@
 - [6. Saving and reproducing experiments](tutorials/06-reproducibility.md)
 - [7. Bringing your own data](tutorials/07-your-own-data.md)
 - [8. External validation](tutorials/08-external-validation.md)
+- [9. Signed experiment records](tutorials/09-signed-records.md)
 
 # Guides
 
 - [Choosing a model](guides/choosing-a-model.md)
 - [Configuration reference](guides/configuration.md)
 - [REST API and deployment](guides/rest-api.md)
+- [Deploying the server behind TLS](guides/deployment-tls.md)
 - [Security and data governance](guides/governance.md)
 
 # Reference

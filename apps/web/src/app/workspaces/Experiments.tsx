@@ -6,6 +6,7 @@ import { EmptyState, PageHeader } from '../../components/ui';
 import { download, fmt, shortHash } from '../../lib/format';
 import type { HistoryEntry } from '../../lib/types';
 import { modelLabel } from '../../lib/models';
+import SignaturePanel from '../../components/SignaturePanel';
 
 interface Outcome {
   ok: boolean;
@@ -136,6 +137,7 @@ export default function Experiments() {
           </div>
         </div>
       )}
+      {record && <SignaturePanel record={record} />}
       {history.length === 0 ? (
         <EmptyState icon="bi-journal" title="No experiments recorded in this browser" to="/app/experiment" cta="Design an experiment" />
       ) : (

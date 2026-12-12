@@ -1,0 +1,38 @@
+# systemd unit for rustclinica-server. Secrets live in /etc/rustclinica (mode 700, owned by
+# the service account), never in this file or in the repository.
+[Unit]
+Description=RustClinica API server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rustclinica
+Group=rustclinica
+Environment=RUSTCLINICA_BIND=127.0.0.1:8080
+Environment=RUSTCLINICA_STORE=/var/lib/rustclinica/experiments
+Environment=RUSTCLINICA_AUDIT_LOG=/var/lib/rustclinica/audit.jsonl
+Environment=RUSTCLINICA_TOKENS_FILE=/etc/rustclinica/tokens
+Environment=RUSTCLINICA_SIGNING_KEY_FILE=/etc/rustclinica/signing.key
+Environment="RUSTCLINICA_SIGNER=RustClinica server (research group)"
+ExecStart=/usr/local/bin/rustclinica-server
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the server needs only its state directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+StateDirectory=rustclinica
+StateDirectoryMode=0700
+ReadOnlyPaths=/etc/rustclinica
+
+[Install]
+WantedBy=multi-user.target

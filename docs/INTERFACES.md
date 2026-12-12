@@ -30,6 +30,8 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 | `ExperimentRecord` | engine | schema_version, engine_version, experiment_id, dataset_sha256, config, profile, quality, preprocessor, model, train/test evaluation, importance, cross_validation (optional), test_predictions, trace, results_sha256 | engine → UI, files |
 | `Tuning` | engine | `{parameter: l2|lambda, criterion, folds, results[{penalty, mean_log_loss, sd_log_loss, mean_auroc, mean_nonzero}], selected_penalty}`; `ExperimentRecord.tuning` (omitted when unset) | engine → UI |
 | `ValidationReport` | engine | schema_version, engine_version, validation_id, experiment_id, model_results_sha256, model_name, dataset_sha256, profile, quality, evaluation, comparison[{metric, development, validation}], case_mix{development_prevalence, validation_prevalence, features[FeatureShift]}, recalibration{observed_expected_ratio, intercept, slope, recommended, note}, transform{imputed, unseen_categories}, fairness?, warnings, predictions, trace, results_sha256 | engine → UI/CLI/API |
+| `RecordSignature` | engine (`signing`) | statement{scheme `rustclinica.record-signature.v1`, experiment_id, results_sha256, dataset_sha256, engine_version, signer, signed_at}, algorithm `ed25519`, public_key (hex), key_id (16 hex of SHA-256 of the key), signature (hex over the statement's compact JSON). Detached: the record is unchanged | CLI/API → files, store, UI |
+| `SignatureCheck` | engine (`signing`) | record_intact, statement_matches, signature_valid, trusted (null when no trusted keys), key_id, signer, signed_at, valid, problems | engine → UI/CLI/API |
 | `ReproductionReport` | engine | dataset_matches, engine_version_matches, original/reproduced hashes, reproduced | engine → UI/CLI |
 
 ## Binding interfaces
@@ -46,7 +48,8 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   and the Parquet forms `inspect_parquet(bytes)`, `run_experiment_parquet(bytes, config_json)`,
   `reproduce_experiment_parquet(bytes, record_json)`, `external_sample_dataset()`,
   `validate_experiment(csv, record_json)`, `validate_experiment_parquet(bytes, record_json)` and
-  `check_record(record_json)` (`{intact, results_sha256, recomputed}`). All return JSON; failures return `{"error": "..."}`.
+  `check_record(record_json)` (`{intact, results_sha256, recomputed}`) and
+  `verify_signature(record_json, signature_json, trusted_json)` (`SignatureCheck`; verification only). All return JSON; failures return `{"error": "..."}`.
 * **CLI** (`rustclinica`): `sample`, `inspect <data>`, `config <data>`, `run <data> [config.json]`,
   `reproduce <data> <record.json>`, `to-parquet <csv> <out.parquet>`, `version`. `<data>` is CSV, or
   Parquet when the file name ends in `.parquet`.
