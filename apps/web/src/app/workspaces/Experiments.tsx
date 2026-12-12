@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../../lib/store';
-import { engine } from '../../lib/engine';
+import { engine, parseRecord, recordJson } from '../../lib/engine';
 import { EmptyState, PageHeader } from '../../components/ui';
 import { download, fmt, shortHash } from '../../lib/format';
-import type { ExperimentRecord, HistoryEntry } from '../../lib/types';
+import type { HistoryEntry } from '../../lib/types';
 import { modelLabel } from '../../lib/models';
 
 interface Outcome {
@@ -13,7 +13,7 @@ interface Outcome {
 }
 
 export default function Experiments() {
-  const { record, history, dataset, inspection, setRecord, setConfig, removeHistory } = useStore();
+  const { record, history, dataset, inspection, setRecord, setConfig, removeHistory, openStored, clearStored, keepOwn, setKeepOwn } = useStore();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -47,14 +47,26 @@ export default function Experiments() {
     }, 20);
   };
 
+  const open = async (h: HistoryEntry) => {
+    const problem = await openStored(h.experiment_id);
+    setOutcome(
+      problem
+        ? { ok: false, text: problem }
+        : { ok: true, text: `Opened ${modelLabel(h.model)} experiment ${shortHash(h.experiment_id)}; integrity check passed. Results, explanations, fairness and GlassBox now show this experiment.` },
+    );
+  };
+
   const importRecord = async (f?: File) => {
     if (!f) return;
     try {
-      const r = JSON.parse(await f.text()) as ExperimentRecord;
+      const text = await f.text();
+      const r = parseRecord(text);
       if (!r.trace || !r.results_sha256) throw new Error('not an experiment record');
+      const check = engine.checkRecord(text);
+      if (!check.intact) throw new Error(`its contents do not match its results hash (${shortHash(check.results_sha256)} recorded, ${shortHash(check.recomputed)} recomputed); it may have been edited`);
       setRecord(r);
       setConfig(r.config);
-      setOutcome({ ok: true, text: `Loaded record ${shortHash(r.experiment_id)} for inspection. To verify it, load its dataset and press Reproduce.` });
+      setOutcome({ ok: true, text: `Loaded record ${shortHash(r.experiment_id)} for inspection; integrity check passed. To verify the results themselves, load its dataset and press Reproduce.` });
     } catch (e) {
       setOutcome({ ok: false, text: `Could not read experiment record: ${e instanceof Error ? e.message : e}` });
     }
@@ -113,7 +125,7 @@ export default function Experiments() {
               <button className="btn btn-primary btn-sm" disabled={!dataset || busy} onClick={verifyCurrent}>
                 {busy ? <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" /> : <i className="bi bi-arrow-repeat me-1" aria-hidden="true" />}Reproduce now
               </button>
-              <button className="btn btn-outline-secondary btn-sm" onClick={() => download(`rustclinica-experiment-${shortHash(record.experiment_id)}.json`, JSON.stringify(record, null, 2))}><i className="bi bi-download me-1" aria-hidden="true" />Download full record</button>
+              <button className="btn btn-outline-secondary btn-sm" onClick={() => download(`rustclinica-experiment-${shortHash(record.experiment_id)}.json`, recordJson(record))}><i className="bi bi-download me-1" aria-hidden="true" />Download full record</button>
               <button className="btn btn-outline-secondary btn-sm" onClick={() => download(`rustclinica-config-${shortHash(record.experiment_id)}.json`, JSON.stringify(record.config, null, 2))}><i className="bi bi-filetype-json me-1" aria-hidden="true" />Download config</button>
               <Link className="btn btn-outline-secondary btn-sm" to="/app/glassbox"><i className="bi bi-eye me-1" aria-hidden="true" />GlassBox</Link>
             </div>
@@ -129,6 +141,22 @@ export default function Experiments() {
       ) : (
         <div className="card">
           <div className="card-header fw-semibold">History (stored in this browser)</div>
+          <div className="card-body small border-bottom">
+            <p className="mb-2">
+              Full records (results, explanations, GlassBox) are kept in this browser so you can reopen them after a reload, and the latest one reopens automatically. They
+              never leave this device, and each is integrity-checked in Rust when opened. Records from the synthetic sample are always kept. Records from your own data
+              include patient-level predictions and a preview of the first rows, so they are kept only if you allow it.
+            </p>
+            <div className="d-flex flex-wrap gap-3 align-items-center">
+              <div className="form-check form-switch mb-0">
+                <input id="keepOwn" className="form-check-input" type="checkbox" role="switch" checked={keepOwn} onChange={(e) => setKeepOwn(e.target.checked)} />
+                <label className="form-check-label" htmlFor="keepOwn">Keep full records for my own data on this device</label>
+              </div>
+              <button className="btn btn-sm btn-outline-danger" disabled={!history.some((h) => h.stored)} onClick={() => clearStored().then(() => setOutcome({ ok: true, text: 'All stored records were deleted from this browser.' }))}>
+                <i className="bi bi-trash me-1" aria-hidden="true" />Delete all stored records
+              </button>
+            </div>
+          </div>
           <div className="table-responsive">
             <table className="table table-sm align-middle mb-0 data-table">
               <thead><tr><th scope="col">When</th><th scope="col">Dataset</th><th scope="col">Model</th><th scope="col" className="text-end">Test AUROC</th><th scope="col">Results hash</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
@@ -141,6 +169,11 @@ export default function Experiments() {
                     <td className="text-end">{fmt(h.test_auroc)}</td>
                     <td><code className="small">{shortHash(h.results_sha256)}</code></td>
                     <td className="text-end text-nowrap">
+                      {h.stored && (
+                        <button className="btn btn-sm btn-primary me-1" disabled={busy || record?.experiment_id === h.experiment_id} onClick={() => open(h)}>
+                          {record?.experiment_id === h.experiment_id ? 'Opened' : 'Open'}
+                        </button>
+                      )}
                       <button className="btn btn-sm btn-outline-primary me-1" disabled={busy} onClick={() => reproduce(h)}>Reproduce</button>
                       <button className="btn btn-sm btn-outline-danger" aria-label="Remove from history" onClick={() => removeHistory(h.experiment_id)}><i className="bi bi-trash" aria-hidden="true" /></button>
                     </td>

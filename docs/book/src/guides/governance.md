@@ -48,6 +48,13 @@ RustClinica is built to make clinicians and researchers **more capable, not more
 | Audit log | time, client, role, method, path, status, duration | request bodies, query strings |
 | GlassBox step | inputs and outputs summarised (counts, statistics), source code | individual patient rows |
 
+In the web app, full experiment records are kept in the browser's IndexedDB so they survive a
+reload. They never leave the device. Records from the synthetic sample are kept automatically;
+records from your own data contain patient-level predictions and a preview of the first rows, so
+they are kept only after you switch on **Keep full records for my own data on this device**
+(Experiments page), and **Delete all stored records** removes them. On shared computers, leave it
+off. Every stored or imported record is integrity-checked in Rust before it is shown.
+
 Model parameters can in principle reveal information about training data (for example tree split
 thresholds). Review records before sharing them outside the approved research team.
 

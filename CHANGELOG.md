@@ -5,6 +5,11 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Browser experiments persist: full records are kept in IndexedDB and the latest reopens after a
+  reload; any stored record can be reopened from Experiments. Records from your own data are kept
+  only with explicit opt-in, and can all be deleted. Stored and imported records are
+  integrity-checked in Rust (`check_record`). Records are stored and downloaded as the engine's
+  exact JSON, so a record downloaded from the browser now passes the CLI and store integrity check.
 * Penalty tuning by cross-validation: `tuning: {penalties: [...]}` in the plan (or
   `Study::tune_penalty(Model::penalty_grid())`) chooses the ridge `l2` or LASSO / elastic-net
   `lambda` with the lowest mean held-out log loss on the training folds, refitting preprocessing in

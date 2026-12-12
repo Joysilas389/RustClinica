@@ -41,6 +41,15 @@ for (const width of widths) {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px /${r.padEnd(16)} scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-${r.replace(/\//g, '_') || 'landing'}.png`, fullPage: r === '' });
   }
+  if (width === 1280) {
+    // Records from the synthetic sample are kept in IndexedDB and reopen after a reload.
+    await page.goto(`${base}#/app/experiments`);
+    await page.reload();
+    await page.locator('.badge.text-bg-success', { hasText: 'ready' }).waitFor({ timeout: 20000 });
+    const restored = await page.getByText('Current experiment').waitFor({ timeout: 10000 }).then(() => true, () => false);
+    console.log(`${restored ? 'ok  ' : 'FAIL'} ${width}px latest experiment reopens after reload`);
+    if (!restored) failures++;
+  }
   if (width < 992) {
     await page.goto(`${base}#/app`);
     await page.getByRole('button', { name: 'Open navigation' }).click();

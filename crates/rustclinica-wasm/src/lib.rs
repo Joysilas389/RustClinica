@@ -145,3 +145,20 @@ pub fn validate_experiment_parquet(bytes: &[u8], record_json: &str) -> String {
         Err(e) => err(e),
     }
 }
+
+/// Check a stored record's integrity: recompute its results hash in Rust.
+/// Returns `{"intact": bool, "results_sha256": recorded, "recomputed": hash}`.
+#[wasm_bindgen]
+pub fn check_record(record_json: &str) -> String {
+    let rec: ExperimentRecord = match serde_json::from_str(record_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid experiment record: {e}")),
+    };
+    let recomputed = rustclinica_engine::pipeline::results_hash(&rec);
+    serde_json::json!({
+        "intact": recomputed == rec.results_sha256,
+        "results_sha256": rec.results_sha256,
+        "recomputed": recomputed,
+    })
+    .to_string()
+}
