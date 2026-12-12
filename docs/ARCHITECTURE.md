@@ -242,6 +242,7 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M5g API security and Parquet | Bearer tokens with viewer/analyst/admin roles, hash-chained audit log, loopback-only without tokens; Parquet over the REST API | Done |
 | M5h Documentation | `rustclinica` crate, seven tutorial examples run in CI, mdBook site and rustdoc on Pages | Done |
 | M5i External validation | Frozen pipeline applied to a new cohort: comparison, O/E, suggested recalibration (not applied), case-mix shift; CLI, REST, WASM, web page, tutorial | Done |
+| M5j Penalty tuning | Ridge / LASSO / elastic-net penalty chosen by cross-validated log loss on the training partition, recorded and shown | Done |
 | M5 Phase 1 completion | Remaining: λ tuning by cross-validation, TLS guidance, signed records | Next |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 

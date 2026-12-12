@@ -5,12 +5,13 @@ use rustclinica_bias::SubgroupSpec;
 use rustclinica_core::{Dataset, Error, Result};
 use rustclinica_engine::{
     default_config, inspect_source, run_pipeline_source, verify_reproduction_source, DataSource,
-    ExperimentRecord, Inspection, PipelineConfig, ReproductionReport,
+    ExperimentRecord, Inspection, PipelineConfig, ReproductionReport, TuningConfig,
 };
 use rustclinica_ml::ModelConfig;
 use rustclinica_quality::{ImplausibleAction, PlausibilityRule};
 use std::path::Path;
 
+#[derive(Clone)]
 enum Data {
     Csv(String),
     Parquet(Vec<u8>),
@@ -48,6 +49,7 @@ impl Subgroup {
 /// rules are matched to vital-sign and laboratory columns, and sex, ethnicity
 /// and age are proposed as fairness subgroups. **Always confirm the outcome
 /// and features** with [`Study::outcome`] and [`Study::features`].
+#[derive(Clone)]
 pub struct Study {
     data: Data,
     dataset: Dataset,
@@ -248,6 +250,23 @@ impl Study {
         self
     }
 
+    /// Choose the penalty of a ridge, LASSO or elastic-net model by
+    /// cross-validation on the training partition (needs `cv_folds` ≥ 2). The
+    /// candidate with the lowest mean held-out log loss is used; the model's own
+    /// penalty is ignored. See [`Model::penalty_grid`](crate::Model::penalty_grid).
+    pub fn tune_penalty(mut self, candidates: impl Into<Vec<f64>>) -> Study {
+        self.config.tuning = Some(TuningConfig {
+            penalties: candidates.into(),
+        });
+        self
+    }
+
+    /// Stop tuning; use the model's own penalty.
+    pub fn no_tuning(mut self) -> Study {
+        self.config.tuning = None;
+        self
+    }
+
     /// Profile, data-quality report and the suggested plan, without training.
     pub fn inspect(&self) -> Result<Inspection> {
         inspect_source(self.source())
@@ -264,7 +283,18 @@ impl Study {
     pub fn compare(&self, models: impl IntoIterator<Item = ModelConfig>) -> Result<Comparison> {
         let experiments = models
             .into_iter()
-            .map(|m| self.run(m))
+            .map(|m| {
+                // Penalty tuning applies only to the penalised logistic models.
+                let penalised = matches!(
+                    m,
+                    ModelConfig::LogisticRegression { .. } | ModelConfig::ElasticNetLogistic { .. }
+                );
+                if penalised || self.config.tuning.is_none() {
+                    self.run(m)
+                } else {
+                    self.clone().no_tuning().run(m)
+                }
+            })
             .collect::<Result<Vec<_>>>()?;
         Ok(Comparison::new(experiments))
     }
@@ -272,5 +302,27 @@ impl Study {
     /// Re-run a recorded experiment on this study's data and compare hashes.
     pub fn reproduce(&self, record: &ExperimentRecord) -> Result<ReproductionReport> {
         verify_reproduction_source(self.source(), record)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Model;
+
+    #[test]
+    fn compare_with_tuning_tunes_only_penalised_models() {
+        let study = Study::from_csv(&crate::sample_dataset())
+            .unwrap()
+            .outcome("outcome", "1")
+            .unwrap()
+            .id_columns(["patient_id"])
+            .unwrap()
+            .tune_penalty(vec![0.1, 1.0, 10.0]);
+        let c = study
+            .compare([Model::lasso(1.0), Model::decision_tree()])
+            .unwrap();
+        assert!(c.experiments()[0].tuning().is_some());
+        assert!(c.experiments()[1].tuning().is_none());
     }
 }

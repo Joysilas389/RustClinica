@@ -33,6 +33,32 @@ pub struct PipelineConfig {
     /// configured before this field existed keep their ids.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subgroups: Vec<SubgroupSpec>,
+    /// Choose the penalty of a penalised logistic model by cross-validation on the
+    /// training partition. Omitted when unset, so earlier experiments keep their ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuning: Option<TuningConfig>,
+}
+
+/// Penalty selection by k-fold cross-validation (uses `cv_folds`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TuningConfig {
+    /// Candidate values of the penalty: `l2` for ridge logistic regression,
+    /// `lambda` for LASSO / elastic net. The model's own value is ignored.
+    pub penalties: Vec<f64>,
+}
+
+impl TuningConfig {
+    /// Eleven values from 0.01 to 100, evenly spaced on the log scale.
+    pub fn default_grid() -> TuningConfig {
+        TuningConfig {
+            penalties: (0..=10)
+                .map(|i| {
+                    let v = rustclinica_core::math::powf(10.0, -2.0 + 0.4 * i as f64);
+                    (v * 1e4).round() / 1e4
+                })
+                .collect(),
+        }
+    }
 }
 
 fn looks_like_id(name: &str) -> bool {
@@ -126,6 +152,7 @@ pub fn default_config(d: &Dataset) -> PipelineConfig {
         permutation_repeats: 10,
         cv_folds: 5,
         subgroups,
+        tuning: None,
     }
 }
 

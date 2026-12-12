@@ -60,8 +60,11 @@ fit.
 | `max_iter` | 100 | Outer IRLS iterations. |
 | `tol` | 1e-7 | Convergence tolerance. |
 
-The experiment's GlassBox step reports how many coefficients are non-zero. Tune λ by comparing
-cross-validated AUROC across a few values with `Study::compare`; never tune on the test set.
+The experiment's GlassBox step reports how many coefficients are non-zero. To choose λ (or the
+ridge `l2`), use `Study::tune_penalty(Model::penalty_grid())`, or `"tuning": {"penalties": [...]}`
+in a JSON plan: cross-validation on the training partition picks the value with the lowest held-out
+log loss ([tutorial 3](../tutorials/03-compare-models.md#choosing-the-penalty-by-cross-validation)).
+Never tune on the test set.
 
 ### Decision tree — `"type": "decision_tree"`
 

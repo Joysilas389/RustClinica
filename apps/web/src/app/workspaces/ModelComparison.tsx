@@ -28,7 +28,7 @@ export default function ModelComparison() {
       await yieldFrame();
       const t0 = performance.now();
       try {
-        out.push({ label: m.short, record: engine.run(dataset.data, { ...config, model: m.defaults }), ms: performance.now() - t0 });
+        out.push({ label: m.short, record: engine.run(dataset.data, { ...config, model: m.defaults, tuning: m.type === 'logistic_regression' || m.type === 'elastic_net_logistic' ? config.tuning : undefined }), ms: performance.now() - t0 });
       } catch (e) {
         out.push({ label: m.short, error: e instanceof Error ? e.message : String(e) });
       }

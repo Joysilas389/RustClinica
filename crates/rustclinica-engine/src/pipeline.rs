@@ -99,6 +99,9 @@ pub struct ExperimentRecord {
     /// k-fold cross-validation on the training partition, when enabled.
     #[serde(default)]
     pub cross_validation: Option<crate::cv::CrossValidation>,
+    /// Penalty chosen by cross-validation, when tuning is configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuning: Option<crate::cv::Tuning>,
     /// Test-set performance by subgroup, when subgroups are configured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fairness: Option<rustclinica_bias::FairnessReport>,
@@ -179,11 +182,24 @@ pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<Expe
         trace.push(s);
     }
 
-    let (model, s) = train(&xtr.rows, &ytr, &xtr.feature_names, &cfg.model)?;
+    // Penalty tuning (training partition only) decides the model actually fitted.
+    let (tuning, tuned_cfg) = match &cfg.tuning {
+        Some(t) => {
+            let (tuning, model_cfg, s) =
+                crate::cv::tune_penalty(&train_ds, &ytr, cfg, &t.penalties)?;
+            trace.push(s);
+            let mut c = cfg.clone();
+            c.model = model_cfg;
+            (Some(tuning), c)
+        }
+        None => (None, cfg.clone()),
+    };
+
+    let (model, s) = train(&xtr.rows, &ytr, &xtr.feature_names, &tuned_cfg.model)?;
     trace.push(s);
 
     let cross_validation = if cfg.cv_folds >= 2 {
-        let (cv, s) = crate::cv::cross_validate(&train_ds, &ytr, cfg)?;
+        let (cv, s) = crate::cv::cross_validate(&train_ds, &ytr, &tuned_cfg)?;
         trace.push(s);
         Some(cv)
     } else {
@@ -274,6 +290,7 @@ pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<Expe
         test_evaluation,
         importance,
         cross_validation,
+        tuning,
         fairness,
         test_predictions,
         trace,

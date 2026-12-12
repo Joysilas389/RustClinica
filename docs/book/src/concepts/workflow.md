@@ -12,7 +12,8 @@ the step id shown here.
 | 5 | `impute` | Median (or mean) imputation, optional missing-value indicators. | training patients |
 | 6 | `encode` | One-hot encoding of categorical predictors, with an explicit missing level. | training patients |
 | 7 | `scale` | Standardisation of numeric predictors. | training patients |
-| 8 | `train` | Fit the chosen model. | training patients |
+| 8a | `tune_penalty` | Optional: choose the penalty by cross-validated log loss. | training folds |
+| 8b | `train` | Fit the chosen model. | training patients |
 | 9 | `cross_validate` | k-fold CV on training patients, refitting steps 5 to 8 inside each fold. | training folds |
 | 10 | `evaluate_train`, `evaluate_test` | Discrimination, classification at a threshold and calibration, with intervals. | – |
 | 11 | `subgroup_performance` | Fairness screen on test patients. | – |

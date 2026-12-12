@@ -83,6 +83,16 @@ export interface PipelineConfig {
   cv_folds: number;
   /** Columns for the subgroup fairness screen (omitted when empty). */
   subgroups?: SubgroupSpec[];
+  /** Choose the ridge / LASSO penalty by cross-validation (omitted when unset). */
+  tuning?: { penalties: number[] } | null;
+}
+
+export interface Tuning {
+  parameter: string;
+  criterion: string;
+  folds: number;
+  results: { penalty: number; mean_log_loss: number; sd_log_loss: number | null; mean_auroc: number | null; mean_nonzero: number }[];
+  selected_penalty: number;
 }
 
 export interface SubgroupSpec {
@@ -255,6 +265,7 @@ export interface ExperimentRecord {
   test_evaluation: Evaluation;
   importance: FeatureImportance[];
   cross_validation?: CrossValidation | null;
+  tuning?: Tuning | null;
   fairness?: FairnessReport | null;
   test_predictions: Prediction[];
   trace: { steps: StepRecord[] };

@@ -15,7 +15,7 @@ pub mod pipeline;
 pub mod sample;
 pub mod validation;
 
-pub use config::{default_config, PipelineConfig};
+pub use config::{default_config, PipelineConfig, TuningConfig};
 pub use pipeline::{
     inspect, inspect_source, run_pipeline, run_pipeline_source, verify_reproduction,
     verify_reproduction_source, DataSource, ExperimentRecord, Inspection, Prediction,

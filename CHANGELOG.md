@@ -5,6 +5,12 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Penalty tuning by cross-validation: `tuning: {penalties: [...]}` in the plan (or
+  `Study::tune_penalty(Model::penalty_grid())`) chooses the ridge `l2` or LASSO / elastic-net
+  `lambda` with the lowest mean held-out log loss on the training folds, refitting preprocessing in
+  each fold. The search is recorded in the experiment (`tuning`) and as a GlassBox step; the web app
+  has a toggle in Experiment Design and a tuning table on Model Evaluation. Plans without `tuning`
+  keep their ids. See ADR 0014.
 * External validation: apply a developed model, unchanged, to a new cohort (`validate_model` in the
   engine, `Experiment::validate`, `rustclinica validate`, `POST /api/v1/experiments/validate`, WASM
   `validate_experiment` and an External Validation page). The report compares development and
