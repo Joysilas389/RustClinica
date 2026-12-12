@@ -19,3 +19,4 @@ rustclinica-data.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 rustclinica-store.workspace = true
+getrandom = "0.3"

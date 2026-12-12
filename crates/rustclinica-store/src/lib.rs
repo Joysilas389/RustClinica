@@ -35,6 +35,7 @@ pub mod compare;
 pub use compare::{compare, ConfigDifference, ExperimentComparison, MetricComparison};
 
 use rustclinica_engine::pipeline::results_hash;
+use rustclinica_engine::signing::RecordSignature;
 use rustclinica_engine::ExperimentRecord;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -187,6 +188,10 @@ impl Store {
         self.root.join(format!("{id}.record.json"))
     }
 
+    fn signatures_path(&self, id: &str) -> PathBuf {
+        self.root.join(format!("{id}.signatures.json"))
+    }
+
     fn summary_path(&self, id: &str) -> PathBuf {
         self.root.join(format!("{id}.summary.json"))
     }
@@ -325,7 +330,11 @@ impl Store {
     pub fn delete(&self, id_or_prefix: &str) -> Result<String> {
         let id = self.resolve(id_or_prefix)?;
         // Summary first, so an interrupted delete never lists a missing record.
-        for path in [self.summary_path(&id), self.record_path(&id)] {
+        for path in [
+            self.summary_path(&id),
+            self.record_path(&id),
+            self.signatures_path(&id),
+        ] {
             match std::fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -333,5 +342,54 @@ impl Store {
             }
         }
         Ok(id)
+    }
+
+    /// Signatures kept for a saved experiment (possibly none), oldest first.
+    /// Each is checked on its own (valid for its key and for this record);
+    /// whether its key is trusted is for the caller to decide.
+    pub fn signatures(&self, id_or_prefix: &str) -> Result<Vec<RecordSignature>> {
+        let id = self.resolve(id_or_prefix)?;
+        let path = self.signatures_path(&id);
+        let sigs: Vec<RecordSignature> = match std::fs::read(&path) {
+            Ok(b) => serde_json::from_slice(&b)
+                .map_err(|e| StoreError::Invalid(format!("{}: {e}", path.display())))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(io(&path)(e)),
+        };
+        for s in &sigs {
+            if s.statement.experiment_id != id {
+                return Err(StoreError::Invalid(format!(
+                    "{}: holds a signature for experiment {}",
+                    path.display(),
+                    s.statement.experiment_id
+                )));
+            }
+        }
+        Ok(sigs)
+    }
+
+    /// Attach a signature to a saved experiment. The signature must verify and
+    /// name the saved record exactly; a second signature from the same key
+    /// replaces the first. Returns whether the stored set changed.
+    pub fn add_signature(&self, sig: &RecordSignature) -> Result<bool> {
+        let record = self.load(&sig.statement.experiment_id)?;
+        let check = rustclinica_engine::verify_record(&record, sig, &[]);
+        if !check.valid {
+            return Err(StoreError::Invalid(format!(
+                "signature not stored: {}",
+                check.problems.join("; ")
+            )));
+        }
+        let id = record.experiment_id;
+        let mut sigs = self.signatures(&id)?;
+        if sigs.iter().any(|s| s == sig) {
+            return Ok(false);
+        }
+        sigs.retain(|s| s.key_id != sig.key_id);
+        sigs.push(sig.clone());
+        let bytes =
+            serde_json::to_vec_pretty(&sigs).map_err(|e| StoreError::Invalid(e.to_string()))?;
+        self.write_atomic(&self.signatures_path(&id), &bytes)?;
+        Ok(true)
     }
 }

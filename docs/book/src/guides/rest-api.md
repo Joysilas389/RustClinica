@@ -39,6 +39,10 @@ All paths start with `/api/v1`.
 | DELETE | `/experiments/{id}` | admin | | `{ "deleted": "<full id>" }` |
 | GET | `/experiments/{a}/compare/{b}` | viewer | | configuration and metric differences |
 | POST | `/experiments/reproduce` | analyst | `{csv \| parquet_base64, record}` or `{…, experiment_id}` | reproduction report: hashes match or not |
+| GET | `/experiments/{id}/signatures` | viewer | | detached signatures kept with a saved experiment |
+| POST | `/experiments/{id}/signatures` | analyst | a `RecordSignature` (from `rustclinica sign`) | `{ "stored": bool }`; refused unless it verifies for this record |
+| POST | `/signatures/verify` | viewer | `{record, signature, trusted_keys?}` | `SignatureCheck` |
+| GET | `/signing-key` | viewer | | the server's `{algorithm, public_key, key_id, signer}`; 404 without a key |
 | POST | `/experiments/validate` | analyst | `{csv \| parquet_base64, record}` or `{…, experiment_id}` | external validation report for new patients ([tutorial 8](../tutorials/08-external-validation.md)) |
 
 `{id}` accepts a full experiment id or a unique prefix of at least six characters. Request bodies
@@ -111,9 +115,18 @@ rustclinica-server audit-verify
 # .rustclinica/audit.jsonl: 42 entries, hash chain intact
 ```
 
+## Signed records
+
+With `RUSTCLINICA_SIGNING_KEY_FILE` set (create the key with `rustclinica keygen`), the server signs
+every experiment it saves with a detached Ed25519 signature, named by `RUSTCLINICA_SIGNER`
+(default `rustclinica-server`). Reviewers can sign offline with their own key and upload the
+signature. See [tutorial 9](../tutorials/09-signed-records.md).
+
 ## Deployment checklist
 
 * Put the server behind a reverse proxy that terminates TLS; the server itself speaks plain HTTP.
+  [Deploying the server behind TLS](deployment-tls.md) has tested nginx, Caddy and systemd
+  configurations. Without tokens, the server refuses proxied requests (403).
 * Keep the tokens file and the store outside the repository, with file permissions limited to the
   service account.
 * Back up the store and the audit log together, and run `audit-verify` as part of routine checks.

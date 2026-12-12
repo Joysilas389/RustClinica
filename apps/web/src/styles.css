@@ -271,3 +271,8 @@ code { font-size: 0.85em; }
 }
 /* Contain absolutely positioned descendants (e.g. .visually-hidden headers) inside the scroll area. */
 .table-responsive { position: relative; }
+
+/* Signature checks */
+.sig-result { border: 1px solid var(--bs-border-color); border-left-width: 4px; border-radius: 0.6rem; padding: 0.7rem 0.9rem; background: var(--rc-surface); }
+.sig-result.ok { border-left-color: #19b37b; }
+.sig-result.bad { border-left-color: #dc3545; }

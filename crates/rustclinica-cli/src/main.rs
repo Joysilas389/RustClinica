@@ -2,6 +2,8 @@
 //!
 //! Data files ending in `.parquet` are read as Apache Parquet; anything else is read as CSV.
 
+use rustclinica_engine::signing::{self, RecordSignature, RecordSigner, SignatureCheck};
+use rustclinica_engine::verify_record;
 use rustclinica_engine::{
     default_config, inspect_source, run_pipeline_source, verify_reproduction_source, DataSource,
     ExperimentRecord, PipelineConfig,
@@ -24,12 +26,26 @@ USAGE:
   rustclinica experiments show <id>                    Print a saved record (integrity-checked)
   rustclinica experiments compare <id> <id>            Configuration and test-metric differences
   rustclinica experiments delete <id>                  Remove a saved experiment
+  rustclinica keygen <secret.key>                      Create an Ed25519 signing key (file mode 600); prints
+                                                       the public key and key id to share with verifiers
+  rustclinica sign <record.json | id> [--signer NAME]  Sign a record with the key in $RUSTCLINICA_SIGNING_KEY_FILE
+                                                       (or --key FILE); prints the detached signature (JSON) and,
+                                                       for a saved experiment, also keeps it in the store
+  rustclinica verify <record.json | id> [sig.json] [--trusted-key KEY]...
+                                                       Check signatures: record intact, signature valid and for
+                                                       this record, key trusted (KEY: public key or key id).
+                                                       Without sig.json, checks the store's signatures.
+                                                       Exits non-zero unless every check passes
   rustclinica to-parquet <data.csv> <out.parquet>      Convert a CSV file to Parquet
   rustclinica version
 
 <data> is a .csv or .parquet file (chosen by extension). <id> is a saved experiment id or a
 unique prefix of at least 6 characters. The store directory is $RUSTCLINICA_STORE, or
-.rustclinica/experiments in the working directory.";
+.rustclinica/experiments in the working directory. Keep secret keys out of repositories;
+the signer name defaults to $RUSTCLINICA_SIGNER.";
+
+/// Exit status for a command that ran but whose check failed.
+struct CheckFailed(String);
 
 /// File contents, kept in the form the engine reads.
 enum Input {
@@ -74,6 +90,174 @@ fn record_arg(arg: &str) -> Result<ExperimentRecord, String> {
         serde_json::from_str(&read(arg)?).map_err(|e| format!("invalid record: {e}"))
     } else {
         store()?.load(arg).map_err(|e| e.to_string())
+    }
+}
+
+/// `--flag value` pairs, in command-line order.
+type Opts = Vec<(String, String)>;
+
+/// Split `--flag value` options out of an argument list.
+fn take_opts(args: &[String], flags: &[&str]) -> Result<(Vec<String>, Opts), String> {
+    let mut rest = Vec::new();
+    let mut opts = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if flags.contains(&a.as_str()) {
+            let v = it.next().ok_or(format!("{a} needs a value"))?;
+            opts.push((a.clone(), v.clone()));
+        } else if a.starts_with("--") {
+            return Err(format!("unknown option {a}\n\n{USAGE}"));
+        } else {
+            rest.push(a.clone());
+        }
+    }
+    Ok((rest, opts))
+}
+
+fn opt<'a>(opts: &'a [(String, String)], flag: &str) -> Option<&'a str> {
+    opts.iter()
+        .rev()
+        .find(|(f, _)| f == flag)
+        .map(|(_, v)| v.as_str())
+}
+
+fn keygen(path: &str) -> Result<String, String> {
+    let p = std::path::Path::new(path);
+    if p.exists() {
+        return Err(format!(
+            "{path} already exists; refusing to overwrite a key"
+        ));
+    }
+    let mut secret = [0u8; 32];
+    getrandom::fill(&mut secret).map_err(|e| format!("no system randomness: {e}"))?;
+    let signer = RecordSigner::from_bytes(&secret);
+    let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o
+        .open(p)
+        .map_err(|e| format!("cannot create {path}: {e}"))?;
+    std::io::Write::write_all(&mut f, format!("{hex}\n").as_bytes())
+        .map_err(|e| format!("cannot write {path}: {e}"))?;
+    eprintln!("secret key written to {path}; keep it private and out of version control");
+    s(&serde_json::json!({
+        "algorithm": "ed25519",
+        "public_key": signer.public_key_hex(),
+        "key_id": signer.key_id(),
+    }))
+}
+
+fn now_rfc3339() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    signing::rfc3339_utc(secs)
+}
+
+fn sign(args: &[String]) -> Result<String, String> {
+    let (rest, opts) = take_opts(args, &["--key", "--signer"])?;
+    let [target] = rest.as_slice() else {
+        return Err(USAGE.to_string());
+    };
+    let key_path = opt(&opts, "--key")
+        .map(String::from)
+        .or_else(|| std::env::var(signing::SIGNING_KEY_ENV).ok())
+        .ok_or(format!(
+            "no signing key: pass --key FILE or set {}",
+            signing::SIGNING_KEY_ENV
+        ))?;
+    let signer_name = opt(&opts, "--signer")
+        .map(String::from)
+        .or_else(|| std::env::var(signing::SIGNER_ENV).ok())
+        .ok_or(format!(
+            "no signer name: pass --signer NAME or set {}",
+            signing::SIGNER_ENV
+        ))?;
+    let signer =
+        RecordSigner::from_hex(&read(&key_path)?).map_err(|e| format!("{key_path}: {e}"))?;
+    let from_file = std::path::Path::new(target).is_file();
+    let rec = record_arg(target)?;
+    let sig = signer
+        .sign(&rec, &signer_name, &now_rfc3339())
+        .map_err(|e| e.to_string())?;
+    if !from_file {
+        store()?.add_signature(&sig).map_err(|e| e.to_string())?;
+        eprintln!(
+            "signature kept in the store with experiment {}",
+            &rec.experiment_id[..12]
+        );
+    }
+    eprintln!(
+        "signed experiment {} as \"{}\" with key {}",
+        &rec.experiment_id[..12],
+        sig.statement.signer,
+        sig.key_id
+    );
+    s(&sig)
+}
+
+fn verify(args: &[String]) -> Result<String, CheckFailed> {
+    let (rest, opts) = take_opts(args, &["--trusted-key"]).map_err(CheckFailed)?;
+    let trusted: Vec<String> = opts.into_iter().map(|(_, v)| v).collect();
+    let (target, sig_file) = match rest.as_slice() {
+        [t] => (t, None),
+        [t, f] => (t, Some(f)),
+        _ => return Err(CheckFailed(USAGE.to_string())),
+    };
+    let rec = record_arg(target).map_err(CheckFailed)?;
+    let sigs: Vec<RecordSignature> = match sig_file {
+        Some(f) => {
+            let text = read(f).map_err(CheckFailed)?;
+            match serde_json::from_str::<RecordSignature>(&text) {
+                Ok(one) => vec![one],
+                Err(_) => serde_json::from_str(&text).map_err(|e| {
+                    CheckFailed(format!("{f}: not a signature or a list of signatures: {e}"))
+                })?,
+            }
+        }
+        None => store()
+            .and_then(|st| st.signatures(target).map_err(|e| e.to_string()))
+            .map_err(CheckFailed)?,
+    };
+    if sigs.is_empty() {
+        return Err(CheckFailed(format!(
+            "experiment {} has no signatures",
+            &rec.experiment_id[..12]
+        )));
+    }
+    let checks: Vec<SignatureCheck> = sigs
+        .iter()
+        .map(|sg| verify_record(&rec, sg, &trusted))
+        .collect();
+    for c in &checks {
+        eprintln!(
+            "{} key {} \"{}\" at {}{}",
+            if c.valid { "VALID  " } else { "INVALID" },
+            c.key_id,
+            c.signer,
+            c.signed_at,
+            match c.trusted {
+                Some(true) => " (trusted)",
+                Some(false) => " (not trusted)",
+                None => " (trust not checked: pass --trusted-key)",
+            }
+        );
+        for p in &c.problems {
+            eprintln!("  - {p}");
+        }
+    }
+    let out = s(&checks).map_err(CheckFailed)?;
+    if checks.iter().all(|c| c.valid) {
+        Ok(out)
+    } else {
+        println!("{out}");
+        Err(CheckFailed("signature verification failed".into()))
     }
 }
 
@@ -154,6 +338,8 @@ fn run(args: &[String]) -> Result<String, String> {
             }
             s(&v)
         }
+        Some("keygen") if args.len() == 2 => keygen(&args[1]),
+        Some("sign") => sign(&args[1..]),
         Some("version") => Ok(format!("rustclinica {}", env!("CARGO_PKG_VERSION"))),
         Some("inspect") if args.len() == 2 => {
             let input = read_data(&args[1])?;
@@ -219,6 +405,18 @@ fn run(args: &[String]) -> Result<String, String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("verify") {
+        return match verify(&args[1..]) {
+            Ok(out) => {
+                println!("{out}");
+                ExitCode::SUCCESS
+            }
+            Err(CheckFailed(e)) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match run(&args) {
         Ok(out) => {
             println!("{out}");

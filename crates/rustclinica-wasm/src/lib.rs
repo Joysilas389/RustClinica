@@ -162,3 +162,27 @@ pub fn check_record(record_json: &str) -> String {
     })
     .to_string()
 }
+
+/// Check a detached record signature in the browser (verification only: the
+/// web app never holds a secret key). `trusted_json` is a JSON array of public
+/// keys or key ids, possibly empty. Returns a `SignatureCheck`.
+#[wasm_bindgen]
+pub fn verify_signature(record_json: &str, signature_json: &str, trusted_json: &str) -> String {
+    let rec: ExperimentRecord = match serde_json::from_str(record_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid experiment record: {e}")),
+    };
+    let sig: rustclinica_engine::RecordSignature = match serde_json::from_str(signature_json) {
+        Ok(s) => s,
+        Err(e) => return err(format!("invalid signature: {e}")),
+    };
+    let trusted: Vec<String> = match serde_json::from_str(if trusted_json.trim().is_empty() {
+        "[]"
+    } else {
+        trusted_json
+    }) {
+        Ok(t) => t,
+        Err(e) => return err(format!("trusted keys must be a JSON array of strings: {e}")),
+    };
+    ok(&rustclinica_engine::verify_record(&rec, &sig, &trusted))
+}

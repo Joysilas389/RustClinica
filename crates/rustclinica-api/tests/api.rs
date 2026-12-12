@@ -289,6 +289,7 @@ async fn tokens_roles_and_audit_log() {
         store: Some(rustclinica_store::Store::open(dir.join("store")).unwrap()),
         auth: Some(reg),
         audit: Some(audit::AuditLog::open(&log_path).unwrap()),
+        signing: None,
     });
     let json = "application/json";
     // Health is public; everything else needs a token.
@@ -444,4 +445,119 @@ async fn parquet_inspect_run_and_reproduce() {
         .0,
         StatusCode::BAD_REQUEST
     );
+}
+
+#[tokio::test]
+async fn server_signs_saved_experiments_and_checks_signatures() {
+    use rustclinica_api::{ApiConfig, ServerSigner};
+    use rustclinica_engine::RecordSigner;
+    let dir = std::env::temp_dir().join(format!("rustclinica-api-sign-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let server_key = RecordSigner::from_bytes(&[5; 32]);
+    let server_key_id = server_key.key_id();
+    let app = rustclinica_api::app_with(ApiConfig {
+        store: Some(rustclinica_store::Store::open(&dir).unwrap()),
+        signing: Some(ServerSigner {
+            key: server_key,
+            name: "Test server".into(),
+        }),
+        ..Default::default()
+    });
+    let null = serde_json::Value::Null;
+
+    let (s, key) = call_app(&app, "GET", "/api/v1/signing-key", null.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(key["key_id"], server_key_id.as_str());
+
+    let (s, rec) = call_app(
+        &app,
+        "POST",
+        "/api/v1/experiments",
+        serde_json::json!({ "csv": CSV, "save": true }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let id = rec["experiment_id"].as_str().unwrap().to_string();
+    let uri = format!("/api/v1/experiments/{}/signatures", &id[..10]);
+
+    let (s, sigs) = call_app(&app, "GET", &uri, null.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(sigs.as_array().unwrap().len(), 1);
+    assert_eq!(sigs[0]["statement"]["signer"], "Test server");
+
+    // A reviewer signs offline and uploads the signature.
+    let record: rustclinica_engine::ExperimentRecord = serde_json::from_value(rec.clone()).unwrap();
+    let reviewer = RecordSigner::from_bytes(&[6; 32]);
+    let rsig = reviewer
+        .sign(&record, "Reviewer", "2026-12-12T12:00:00Z")
+        .unwrap();
+    let (s, out) = call_app(&app, "POST", &uri, serde_json::to_value(&rsig).unwrap()).await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    assert_eq!(out["stored"], true);
+    let (_, sigs) = call_app(&app, "GET", &uri, null.clone()).await;
+    assert_eq!(sigs.as_array().unwrap().len(), 2);
+
+    // A forged signature is refused.
+    let mut forged = serde_json::to_value(&rsig).unwrap();
+    forged["statement"]["signer"] = "Someone else".into();
+    let (s, _) = call_app(&app, "POST", &uri, forged).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Verification, trusted and untrusted.
+    let (s, check) = call_app(
+        &app,
+        "POST",
+        "/api/v1/signatures/verify",
+        serde_json::json!({ "record": rec, "signature": rsig, "trusted_keys": [reviewer.key_id()] }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(check["valid"], true);
+    assert_eq!(check["trusted"], true);
+    let (_, check) = call_app(
+        &app,
+        "POST",
+        "/api/v1/signatures/verify",
+        serde_json::json!({ "record": rec, "signature": rsig, "trusted_keys": [server_key_id] }),
+    )
+    .await;
+    assert_eq!(check["valid"], false);
+    assert_eq!(check["trusted"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn unauthenticated_server_refuses_proxied_requests() {
+    let app = rustclinica_api::app();
+    let req = |h: Option<&str>| {
+        let mut b = Request::builder().method("GET").uri("/api/v1/sample");
+        if let Some(h) = h {
+            b = b.header(h, "203.0.113.7");
+        }
+        b.body(Body::empty()).unwrap()
+    };
+    let res = app.clone().oneshot(req(None)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    for h in [
+        "x-forwarded-for",
+        "forwarded",
+        "x-real-ip",
+        "x-forwarded-proto",
+    ] {
+        let res = app.clone().oneshot(req(Some(h))).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{h}");
+    }
+    // Health stays open (monitoring through the proxy).
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/health")
+                .header("x-forwarded-for", "203.0.113.7")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
 }

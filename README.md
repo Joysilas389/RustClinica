@@ -82,11 +82,19 @@ cargo run --release -p rustclinica-cli -- run examples/data/synthetic_deteriorat
 cargo run --release -p rustclinica-cli -- experiments list
 cargo run --release -p rustclinica-cli -- experiments compare <id-a> <id-b>
 
+# Sign a record (Ed25519, detached) and verify it; keep the key file out of the repository
+cargo run --release -p rustclinica-cli -- keygen ~/.config/rustclinica/signing.key
+RUSTCLINICA_SIGNING_KEY_FILE=~/.config/rustclinica/signing.key \
+  cargo run --release -p rustclinica-cli -- sign record.json --signer "Your name" > record.sig.json
+cargo run --release -p rustclinica-cli -- verify record.json record.sig.json --trusted-key <key id>
+
 # REST API (binds 127.0.0.1:8080). For any other address, create tokens first:
 #   cargo run --release -p rustclinica-api --bin rustclinica-server -- token alice analyst
 # put the printed hash line in a file outside the repository, then set RUSTCLINICA_TOKENS_FILE.
 cargo run --release -p rustclinica-api --bin rustclinica-server
 curl -s localhost:8080/api/v1/health
+# For other machines, put it behind TLS: deploy/ has tested nginx, Caddy and systemd configs
+# (guide: docs/book/src/guides/deployment-tls.md)
 
 # Web app
 rustup target add wasm32-unknown-unknown

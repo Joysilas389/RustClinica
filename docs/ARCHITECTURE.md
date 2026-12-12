@@ -244,7 +244,9 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M5i External validation | Frozen pipeline applied to a new cohort: comparison, O/E, suggested recalibration (not applied), case-mix shift; CLI, REST, WASM, web page, tutorial | Done |
 | M5j Penalty tuning | Ridge / LASSO / elastic-net penalty chosen by cross-validated log loss on the training partition, recorded and shown | Done |
 | M5k Browser persistence | Full records in IndexedDB, restored after reload, Rust integrity check, opt-in for own data | Done |
-| M5 Phase 1 completion | Remaining: TLS deployment guide, signed records | Next |
+| M5l Signed records | Detached Ed25519 signatures over experiment id, results and dataset hashes and engine version; CLI keygen/sign/verify, store, server signing, browser verification | Done |
+| M5m TLS deployment | Tested nginx, Caddy and systemd configurations in `deploy/`; unauthenticated server refuses proxied requests | Done |
+| M5 Phase 1 completion | All Phase 1 milestones done | Done |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 
 Initial-release acceptance criteria from the master prompt, as of v0.1: open the app ✔, import a dataset

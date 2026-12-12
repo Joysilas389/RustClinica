@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { ExperimentRecord, Inspection, PipelineConfig, ReproductionReport, ValidationReport } from './types';
+import type { ExperimentRecord, Inspection, PipelineConfig, ReproductionReport, SignatureCheck, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -58,6 +58,8 @@ export const engine = {
     );
   },
   /** Recompute a record's results hash in Rust to check it has not changed. */
+  verifySignature: (r: ExperimentRecord, signatureJson: string, trusted: string[]) =>
+    parse<SignatureCheck>(wasm.verify_signature(recordJson(r), signatureJson, JSON.stringify(trusted))),
   checkRecord: (json: string) => parse<{ intact: boolean; results_sha256: string; recomputed: string }>(wasm.check_record(json)),
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {

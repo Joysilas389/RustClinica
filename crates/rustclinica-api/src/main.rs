@@ -13,8 +13,12 @@
 //! * `RUSTCLINICA_TOKENS_FILE`: tokens file (`name:role:sha256` per line). Without
 //!   it, authentication is off and the server only listens on a loopback address.
 //! * `RUSTCLINICA_AUDIT_LOG`: audit log path (default `.rustclinica/audit.jsonl`)
+//! * `RUSTCLINICA_SIGNING_KEY_FILE`: optional Ed25519 secret key (create it with
+//!   `rustclinica keygen`); every saved experiment is then signed by the server
+//! * `RUSTCLINICA_SIGNER`: the name written into the server's signatures
+//!   (default `rustclinica-server`)
 
-use rustclinica_api::{audit, auth, ApiConfig};
+use rustclinica_api::{audit, auth, ApiConfig, ServerSigner};
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
@@ -44,6 +48,17 @@ async fn serve() -> Result<(), String> {
              (create tokens with `rustclinica-server token <name> <role>`) or bind to 127.0.0.1"
         ));
     }
+    let signing = match std::env::var(rustclinica_engine::signing::SIGNING_KEY_ENV) {
+        Ok(path) => {
+            let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+            let key = rustclinica_engine::RecordSigner::from_hex(&text)
+                .map_err(|e| format!("{path}: {e}"))?;
+            let name = std::env::var(rustclinica_engine::signing::SIGNER_ENV)
+                .unwrap_or_else(|_| "rustclinica-server".into());
+            Some(ServerSigner { key, name })
+        }
+        Err(_) => None,
+    };
     let store = rustclinica_store::Store::open_default().map_err(|e| e.to_string())?;
     let audit = audit::AuditLog::open(audit_path())?;
     eprintln!("experiment store: {}", store.root().display());
@@ -51,6 +66,10 @@ async fn serve() -> Result<(), String> {
     match &tokens {
         Some(t) => eprintln!("authentication:   {} client token(s)", t.len()),
         None => eprintln!("authentication:   OFF (loopback only)"),
+    }
+    match &signing {
+        Some(s) => eprintln!("record signing:   key {} as \"{}\"", s.key.key_id(), s.name),
+        None => eprintln!("record signing:   off"),
     }
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -63,6 +82,7 @@ async fn serve() -> Result<(), String> {
         store: Some(store),
         auth: tokens,
         audit: Some(audit),
+        signing,
     });
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

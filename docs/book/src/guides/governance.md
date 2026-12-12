@@ -37,6 +37,9 @@ RustClinica is built to make clinicians and researchers **more capable, not more
 * Never commit data, tokens, keys or credentials to a repository. All server settings come from
   environment variables (see [REST API and deployment](rest-api.md)).
 * The server stores only SHA-256 hashes of client tokens. Treat the token itself as a secret.
+* Signing keys (`rustclinica keygen`) are secrets too: keep them in a private file named by
+  `RUSTCLINICA_SIGNING_KEY_FILE`, with a separate offline backup. The web app never handles them.
+  `*.key` files are ignored by git in this repository.
 * The experiment store contains configurations and metrics, not the dataset, but configurations
   name your columns and records include the dataset's SHA-256 hash. Protect the store accordingly.
 
@@ -46,6 +49,7 @@ RustClinica is built to make clinicians and researchers **more capable, not more
 |---|---|---|
 | Experiment record | configuration, dataset hash, metrics, GlassBox steps, model parameters | rows of patient data |
 | Audit log | time, client, role, method, path, status, duration | request bodies, query strings |
+| Record signature | experiment id, results and dataset hashes, engine version, signer name, time, public key | any record content beyond those hashes |
 | GlassBox step | inputs and outputs summarised (counts, statistics), source code | individual patient rows |
 
 In the web app, full experiment records are kept in the browser's IndexedDB so they survive a

@@ -1,0 +1,27 @@
+# RustClinica API behind Caddy, which obtains and renews the TLS certificate itself.
+# Replace rustclinica.example.org with your own name (it must resolve to this machine).
+# The API server listens on 127.0.0.1:8080 and must run with RUSTCLINICA_TOKENS_FILE set.
+
+rustclinica.example.org {
+	header {
+		Strict-Transport-Security "max-age=63072000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Cache-Control "no-store"
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 64MB
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				response_header_timeout 300s
+			}
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}

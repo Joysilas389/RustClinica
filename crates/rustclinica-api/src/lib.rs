@@ -16,6 +16,10 @@
 //! | GET | `/api/v1/experiments/{id}` | – | `ExperimentRecord` (integrity-checked) |
 //! | DELETE | `/api/v1/experiments/{id}` | – | `{deleted: id}` |
 //! | GET | `/api/v1/experiments/{a}/compare/{b}` | – | `ExperimentComparison` |
+//! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
+//! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
+//! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
+//! | GET | `/api/v1/signing-key` | – | `{algorithm, public_key, key_id, signer}`, 404 without a key |
 //!
 //! `{id}` is a full experiment id or a unique prefix of at least 6 characters.
 //! The store endpoints answer 404 `{"error"}` when the server runs without a
@@ -39,7 +43,14 @@
 //! tokens get 401, insufficient roles 403. With an audit log
 //! ([`ApiConfig::audit`]) every request is appended to a hash-chained log; if
 //! the log cannot be written the request fails (fail closed). The server binary
-//! refuses to listen on a non-loopback address without tokens. This is
+//! refuses to listen on a non-loopback address without tokens, and without
+//! tokens it refuses (403) any request carrying reverse-proxy headers
+//! (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Real-IP`), so a
+//! loopback server cannot be published through a proxy unauthenticated.
+//!
+//! With a signing key ([`ApiConfig::signing`]) every experiment the server saves
+//! is signed by the server's key, as a detached Ed25519 signature kept with the
+//! record (`rustclinica_engine::signing`); the server never sees a client's key. This is
 //! research software: transport security (TLS) must come from a reverse proxy,
 //! and identifiable patient data needs institutional approval before use.
 
@@ -57,8 +68,8 @@ use axum::{Json, Router};
 use base64::Engine as _;
 use rustclinica_engine::pipeline::RECORD_SCHEMA_VERSION;
 use rustclinica_engine::{
-    default_config, inspect_source, run_pipeline_source, verify_reproduction_source, DataSource,
-    ExperimentRecord, PipelineConfig,
+    default_config, inspect_source, run_pipeline_source, verify_record, verify_reproduction_source,
+    DataSource, ExperimentRecord, PipelineConfig, RecordSignature, RecordSigner, SignatureCheck,
 };
 use rustclinica_store::{compare, ExperimentComparison, ExperimentSummary, Store, StoreError};
 use serde::Deserialize;
@@ -99,6 +110,14 @@ pub struct ApiConfig {
     pub store: Option<Store>,
     pub auth: Option<auth::TokenRegistry>,
     pub audit: Option<audit::AuditLog>,
+    /// Server signing key and the signer name written into its signatures.
+    pub signing: Option<ServerSigner>,
+}
+
+/// The server's own signing identity.
+pub struct ServerSigner {
+    pub key: RecordSigner,
+    pub name: String,
 }
 
 /// Shared server state.
@@ -107,6 +126,7 @@ pub struct AppState {
     store: Option<Arc<Store>>,
     auth: Option<Arc<auth::TokenRegistry>>,
     audit: Option<Arc<audit::AuditLog>>,
+    signing: Option<Arc<ServerSigner>>,
 }
 
 /// A dataset received in a request.
@@ -150,7 +170,23 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
     let path = req.uri().path().to_string();
     let needed = auth::required_role(&method, &path);
     let mut who: (String, Option<String>) = ("anonymous".into(), None);
+    // Without tokens the server is meant for this machine only. A request that
+    // arrived through a reverse proxy would otherwise reach it unauthenticated.
+    let forwarded = [
+        "forwarded",
+        "x-forwarded-for",
+        "x-forwarded-proto",
+        "x-real-ip",
+    ]
+    .iter()
+    .any(|h| req.headers().contains_key(*h));
     let denied = match (&state.auth, needed) {
+        (None, Some(_)) if forwarded => Some(ApiError(
+            StatusCode::FORBIDDEN,
+            "this server runs without authentication and only answers local clients; \
+             behind a reverse proxy, set RUSTCLINICA_TOKENS_FILE"
+                .into(),
+        )),
         (Some(reg), Some(role)) => {
             let token = req
                 .headers()
@@ -277,6 +313,7 @@ async fn run_handler(
     Json(req): Json<RunRequest>,
 ) -> Result<Json<ExperimentRecord>, ApiError> {
     let store = if req.save { Some(state.store()?) } else { None };
+    let signing = state.signing.clone();
     let input = Input::from_fields(req.csv, req.parquet_base64)?;
     blocking(move || {
         let cfg = match req.config {
@@ -286,6 +323,13 @@ async fn run_handler(
         let record = run_pipeline_source(input.source(), &cfg).map_err(unprocessable)?;
         if let Some(store) = store {
             store.save(&record, req.dataset_name.as_deref())?;
+            if let Some(sv) = signing {
+                let sig = sv
+                    .key
+                    .sign(&record, &sv.name, &now_rfc3339())
+                    .map_err(unprocessable)?;
+                store.add_signature(&sig)?;
+            }
         }
         Ok(Json(record))
     })
@@ -388,6 +432,84 @@ async fn compare_handler(
     blocking(move || Ok(Json(compare(&store.load(&a)?, &store.load(&b)?)))).await
 }
 
+fn now_rfc3339() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    rustclinica_engine::signing::rfc3339_utc(secs)
+}
+
+async fn signatures_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<RecordSignature>>, ApiError> {
+    let store = state.store()?;
+    blocking(move || Ok(Json(store.signatures(&id)?))).await
+}
+
+async fn add_signature_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(sig): Json<RecordSignature>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let store = state.store()?;
+    blocking(move || {
+        let full = store.resolve(&id)?;
+        if sig.statement.experiment_id != full {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "the signature is for experiment {}, not {full}",
+                    sig.statement.experiment_id
+                ),
+            ));
+        }
+        Ok(Json(
+            serde_json::json!({ "stored": store.add_signature(&sig)? }),
+        ))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct VerifyRequest {
+    record: Box<ExperimentRecord>,
+    signature: RecordSignature,
+    #[serde(default)]
+    trusted_keys: Vec<String>,
+}
+
+async fn verify_signature_handler(
+    Json(req): Json<VerifyRequest>,
+) -> Result<Json<SignatureCheck>, ApiError> {
+    blocking(move || {
+        Ok(Json(verify_record(
+            &req.record,
+            &req.signature,
+            &req.trusted_keys,
+        )))
+    })
+    .await
+}
+
+async fn signing_key_handler(
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let sv = state.signing.clone().ok_or_else(|| {
+        ApiError(
+            StatusCode::NOT_FOUND,
+            "this server has no signing key".into(),
+        )
+    })?;
+    Ok(Json(serde_json::json!({
+        "algorithm": "ed25519",
+        "public_key": sv.key.public_key_hex(),
+        "key_id": sv.key.key_id(),
+        "signer": sv.name,
+    })))
+}
+
 /// The API router without an experiment store (store endpoints answer 404).
 pub fn app() -> Router {
     app_with_store(None)
@@ -407,6 +529,7 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         store: cfg.store.map(Arc::new),
         auth: cfg.auth.filter(|a| !a.is_empty()).map(Arc::new),
         audit: cfg.audit.map(Arc::new),
+        signing: cfg.signing.map(Arc::new),
     };
     Router::new()
         .route("/api/v1/health", get(health))
@@ -420,6 +543,12 @@ pub fn app_with(cfg: ApiConfig) -> Router {
             get(get_handler).delete(delete_handler),
         )
         .route("/api/v1/experiments/{a}/compare/{b}", get(compare_handler))
+        .route(
+            "/api/v1/experiments/{id}/signatures",
+            get(signatures_handler).post(add_signature_handler),
+        )
+        .route("/api/v1/signatures/verify", post(verify_signature_handler))
+        .route("/api/v1/signing-key", get(signing_key_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
