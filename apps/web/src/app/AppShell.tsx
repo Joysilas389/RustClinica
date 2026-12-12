@@ -3,30 +3,28 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { siteConfig } from '../config';
 import logo from '../components/logo.svg';
+import { NAV, findNav } from './nav';
+import { engine } from '../lib/engine';
+import { shortHash } from '../lib/format';
 
-const NAV: { group: string; items: { to: string; icon: string; label: string; end?: boolean }[] }[] = [
-  { group: 'Overview', items: [{ to: '/app', icon: 'bi-speedometer2', label: 'Dashboard', end: true }] },
-  {
-    group: 'Workflow',
-    items: [
-      { to: '/app/data', icon: 'bi-database', label: 'Data Studio' },
-      { to: '/app/quality', icon: 'bi-shield-check', label: 'Data Quality' },
-      { to: '/app/experiment', icon: 'bi-sliders', label: 'Experiment Design' },
-      { to: '/app/results', icon: 'bi-graph-up', label: 'Model Evaluation' },
-      { to: '/app/explain', icon: 'bi-lightbulb', label: 'Explainability' },
-      { to: '/app/fairness', icon: 'bi-people', label: 'Subgroup Fairness' },
-      { to: '/app/validation', icon: 'bi-hospital', label: 'External Validation' },
-    ],
-  },
-  {
-    group: 'Transparency',
-    items: [
-      { to: '/app/glassbox', icon: 'bi-eye', label: 'GlassBox' },
-      { to: '/app/experiments', icon: 'bi-journal-check', label: 'Experiments' },
-    ],
-  },
-  { group: 'Project', items: [{ to: '/app/roadmap', icon: 'bi-signpost-split', label: 'Roadmap' }] },
-];
+function EngineCard() {
+  const { engineState, record } = useStore();
+  return (
+    <div className="engine-card">
+      <div className="d-flex align-items-center gap-2">
+        <span className={`status-dot ${engineState}`} aria-hidden="true" />
+        <span className="fw-semibold">Rust engine</span>
+        <span className="ms-auto engine-version">{engineState === 'ready' ? `v${engine.version()}` : engineState}</span>
+      </div>
+      <div className="engine-meta">WebAssembly · deterministic · on-device</div>
+      {record && (
+        <div className="engine-meta mt-1">
+          experiment <code>{shortHash(record.experiment_id)}</code>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function SideNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
@@ -59,9 +57,10 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export default function AppShell() {
-  const { engineState, engineMessage, dataset, error, clearError } = useStore();
+  const { engineState, engineMessage, dataset, record, error, clearError } = useStore();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
+  const here = findNav(loc.pathname);
   useEffect(() => {
     setOpen(false);
     window.scrollTo(0, 0);
@@ -74,60 +73,79 @@ export default function AppShell() {
 
   return (
     <div className="app-layout">
-      <header className="navbar app-topbar border-bottom bg-body sticky-top">
-        <div className="container-fluid flex-nowrap gap-2">
-          <button className="btn btn-outline-secondary d-lg-none" type="button" aria-label="Open navigation" aria-controls="appOffcanvas" aria-expanded={open} onClick={() => setOpen(true)}>
-            <i className="bi bi-list" aria-hidden="true" />
-          </button>
-          <Link to="/" className="navbar-brand d-flex align-items-center gap-2 fw-semibold me-auto">
-            <img src={logo} width={28} height={28} alt="" />
-            <span>RustClinica</span>
-          </Link>
-          {dataset && (
-            <span className="badge text-bg-light border text-truncate d-none d-md-inline-block dataset-pill" title={dataset.name}>
-              <i className="bi bi-table me-1" aria-hidden="true" />
-              {dataset.name}
-            </span>
-          )}
-          <span
-            className={`badge ${engineState === 'ready' ? 'text-bg-success' : engineState === 'failed' ? 'text-bg-danger' : 'text-bg-secondary'} flex-shrink-0`}
-            title="Rust engine compiled to WebAssembly"
-          >
-            <i className={`bi ${engineState === 'ready' ? 'bi-cpu' : engineState === 'failed' ? 'bi-x-circle' : 'bi-hourglass-split'} me-1`} aria-hidden="true" />
-            <span className="d-none d-sm-inline">Engine </span>
-            {engineState === 'ready' ? 'ready' : engineState === 'failed' ? 'failed' : 'loading'}
-          </span>
-          {siteConfig.docsUrl && (
-            <a className="btn btn-sm btn-outline-secondary flex-shrink-0 d-none d-sm-inline-block" href={siteConfig.docsUrl} aria-label="Documentation" title="Documentation and tutorials">
-              <i className="bi bi-book" aria-hidden="true" />
-            </a>
-          )}
-          {siteConfig.repoUrl && (
-            <a className="btn btn-sm btn-outline-secondary flex-shrink-0" href={siteConfig.repoUrl} aria-label="GitHub repository">
-              <i className="bi bi-github" aria-hidden="true" />
-            </a>
-          )}
-        </div>
-      </header>
 
       <div className="app-body">
-        <aside className="app-sidebar d-none d-lg-block border-end bg-body-tertiary">
-          <SideNav />
+        <aside className="app-sidebar d-none d-lg-flex">
+          <Link to="/" className="sidebar-brand">
+            <img src={logo} width={30} height={30} alt="" />
+            <span>
+              RustClinica
+              <small>Clinical Intelligence</small>
+            </span>
+          </Link>
+          <div className="sidebar-scroll">
+            <SideNav />
+          </div>
+          <EngineCard />
         </aside>
 
         <div className={`offcanvas offcanvas-start d-lg-none ${open ? 'show' : ''}`} tabIndex={-1} id="appOffcanvas" aria-labelledby="appOffcanvasLabel" style={{ visibility: open ? 'visible' : 'hidden' }} aria-modal={open} role="dialog">
-          <div className="offcanvas-header border-bottom">
+          <div className="offcanvas-header">
             <h2 className="offcanvas-title h5" id="appOffcanvasLabel">Workspaces</h2>
             <button type="button" className="btn-close" aria-label="Close" onClick={() => setOpen(false)} />
           </div>
-          <div className="offcanvas-body">
+          <div className="offcanvas-body d-flex flex-column gap-3">
             <SideNav onNavigate={() => setOpen(false)} />
+            <EngineCard />
           </div>
         </div>
         {open && <div className="offcanvas-backdrop fade show d-lg-none" onClick={() => setOpen(false)} />}
 
-        <main className="app-main" id="main">
-          <div className="app-content">
+        <div className="app-main">
+        <header className="app-topbar">
+          <button className="btn btn-icon d-lg-none" type="button" aria-label="Open navigation" aria-controls="appOffcanvas" aria-expanded={open} onClick={() => setOpen(true)}>
+            <i className="bi bi-list" aria-hidden="true" />
+          </button>
+          <Link to="/" className="topbar-brand d-lg-none">
+            <img src={logo} width={26} height={26} alt="" />
+            <span>RustClinica</span>
+          </Link>
+          <nav aria-label="Breadcrumb" className="topbar-crumbs d-none d-lg-flex">
+            <span className="crumb-group">{here?.group ?? 'Workspace'}</span>
+            <i className="bi bi-chevron-right" aria-hidden="true" />
+            <span className="crumb-page">{here?.item.label ?? ''}</span>
+          </nav>
+          <div className="topbar-context ms-auto">
+            {dataset && (
+              <span className="context-chip d-none d-md-inline-flex" title={dataset.name}>
+                <i className="bi bi-table" aria-hidden="true" />
+                <span className="text-truncate">{dataset.name}</span>
+              </span>
+            )}
+            {record && (
+              <span className="context-chip d-none d-xl-inline-flex" title={`Experiment ${record.experiment_id}`}>
+                <i className="bi bi-fingerprint" aria-hidden="true" />
+                <code>{shortHash(record.experiment_id)}</code>
+              </span>
+            )}
+            <span className={`engine-badge ${engineState}`} title="Rust engine compiled to WebAssembly">
+              <span className={`status-dot ${engineState}`} aria-hidden="true" />
+              <span className="d-none d-sm-inline">Engine </span>
+              {engineState === 'ready' ? 'ready' : engineState === 'failed' ? 'failed' : 'loading'}
+            </span>
+            {siteConfig.docsUrl && (
+              <a className="btn btn-icon d-none d-sm-inline-flex" href={siteConfig.docsUrl} aria-label="Documentation" title="Documentation and tutorials">
+                <i className="bi bi-book" aria-hidden="true" />
+              </a>
+            )}
+            {siteConfig.repoUrl && (
+              <a className="btn btn-icon" href={siteConfig.repoUrl} aria-label="GitHub repository">
+                <i className="bi bi-github" aria-hidden="true" />
+              </a>
+            )}
+          </div>
+        </header>
+          <main className="app-content" id="main">
             {engineState === 'failed' && (
               <div className="alert alert-danger" role="alert">
                 The WebAssembly engine failed to load: {engineMessage}. Your browser may not support WebAssembly.
@@ -141,11 +159,11 @@ export default function AppShell() {
               </div>
             )}
             <Outlet />
-          </div>
-          <footer className="app-footer small text-body-secondary">
+          </main>
+          <footer className="app-footer">
             Research software preview. Not a medical device and not validated for clinical decision-making.
           </footer>
-        </main>
+        </div>
       </div>
     </div>
   );
