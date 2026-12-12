@@ -9,8 +9,9 @@
 //! display engine messages verbatim.
 
 use rustclinica_engine::{
-    default_config, inspect, inspect_source, run_pipeline, run_pipeline_source,
-    verify_reproduction, verify_reproduction_source, DataSource, ExperimentRecord, PipelineConfig,
+    default_config, inspect, inspect_source, run_pipeline, run_pipeline_source, validate_model,
+    validate_model_source, verify_reproduction, verify_reproduction_source, DataSource,
+    ExperimentRecord, PipelineConfig,
 };
 use wasm_bindgen::prelude::*;
 
@@ -108,6 +109,38 @@ pub fn reproduce_experiment_parquet(bytes: &[u8], record_json: &str) -> String {
         Err(e) => return err(format!("invalid experiment record: {e}")),
     };
     match verify_reproduction_source(DataSource::Parquet(bytes), &rec) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e),
+    }
+}
+
+/// The synthetic external validation cohort (a second simulated hospital) as CSV.
+#[wasm_bindgen]
+pub fn external_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_external()
+}
+
+/// Externally validate a recorded model, unchanged, on new CSV data.
+#[wasm_bindgen]
+pub fn validate_experiment(csv: &str, record_json: &str) -> String {
+    let rec: ExperimentRecord = match serde_json::from_str(record_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid experiment record: {e}")),
+    };
+    match validate_model(csv, &rec) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e),
+    }
+}
+
+/// Externally validate a recorded model, unchanged, on a Parquet file.
+#[wasm_bindgen]
+pub fn validate_experiment_parquet(bytes: &[u8], record_json: &str) -> String {
+    let rec: ExperimentRecord = match serde_json::from_str(record_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid experiment record: {e}")),
+    };
+    match validate_model_source(DataSource::Parquet(bytes), &rec) {
         Ok(r) => ok(&r),
         Err(e) => err(e),
     }

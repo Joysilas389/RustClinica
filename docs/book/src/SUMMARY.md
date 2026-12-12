@@ -27,6 +27,7 @@
 - [5. Explanations and GlassBox](tutorials/05-explain-glassbox.md)
 - [6. Saving and reproducing experiments](tutorials/06-reproducibility.md)
 - [7. Bringing your own data](tutorials/07-your-own-data.md)
+- [8. External validation](tutorials/08-external-validation.md)
 
 # Guides
 

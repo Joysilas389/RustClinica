@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { engine, loadEngine, type DataInput } from './engine';
-import type { ExperimentRecord, HistoryEntry, Inspection, PipelineConfig } from './types';
+import type { ExperimentRecord, HistoryEntry, Inspection, PipelineConfig, ValidationReport } from './types';
 
 interface Dataset {
   name: string;
@@ -14,6 +14,9 @@ interface Store {
   inspection: Inspection | null;
   config: PipelineConfig | null;
   record: ExperimentRecord | null;
+  /** External validation of the current experiment's model, with the cohort's name. */
+  validation: { name: string; report: ValidationReport } | null;
+  setValidation: (v: { name: string; report: ValidationReport } | null) => void;
   history: HistoryEntry[];
   busy: boolean;
   error: string | null;
@@ -47,7 +50,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [config, setConfig] = useState<PipelineConfig | null>(null);
-  const [record, setRecord] = useState<ExperimentRecord | null>(null);
+  const [record, setRecordState] = useState<ExperimentRecord | null>(null);
+  const [validation, setValidation] = useState<Store['validation']>(null);
+  // A validation belongs to one model: changing the experiment clears it.
+  const setRecord = useCallback((r: ExperimentRecord | null) => {
+    setRecordState(r);
+    setValidation((v) => (v && r && v.report.experiment_id === r.experiment_id ? v : null));
+  }, []);
   const [history, setHistory] = useState<HistoryEntry[]>(readHistory);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +131,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       inspection,
       config,
       record,
+      validation,
+      setValidation,
       history,
       busy,
       error,
@@ -133,7 +144,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       clearError: () => setError(null),
       removeHistory: (id) => setHistory((h) => h.filter((e) => e.experiment_id !== id)),
     }),
-    [engineState, engineMessage, dataset, inspection, config, record, history, busy, error, loadSample, loadData, runExperiment],
+    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadData, runExperiment, setRecord],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -39,6 +39,7 @@ All paths start with `/api/v1`.
 | DELETE | `/experiments/{id}` | admin | | `{ "deleted": "<full id>" }` |
 | GET | `/experiments/{a}/compare/{b}` | viewer | | configuration and metric differences |
 | POST | `/experiments/reproduce` | analyst | `{csv \| parquet_base64, record}` or `{…, experiment_id}` | reproduction report: hashes match or not |
+| POST | `/experiments/validate` | analyst | `{csv \| parquet_base64, record}` or `{…, experiment_id}` | external validation report for new patients ([tutorial 8](../tutorials/08-external-validation.md)) |
 
 `{id}` accepts a full experiment id or a unique prefix of at least six characters. Request bodies
 are limited to 64 MiB. Errors return `{"error": "<message>"}`: 400 for a malformed request,

@@ -9,6 +9,7 @@ import Experiment from './app/workspaces/Experiment';
 import Results from './app/workspaces/Results';
 import Explain from './app/workspaces/Explain';
 import Fairness from './app/workspaces/Fairness';
+import Validation from './app/workspaces/Validation';
 import GlassBox from './app/workspaces/GlassBox';
 import Experiments from './app/workspaces/Experiments';
 import Roadmap from './app/workspaces/Roadmap';
@@ -28,6 +29,7 @@ export default function App() {
             <Route path="results" element={<Results />} />
             <Route path="explain" element={<Explain />} />
             <Route path="fairness" element={<Fairness />} />
+            <Route path="validation" element={<Validation />} />
             <Route path="glassbox" element={<GlassBox />} />
             <Route path="experiments" element={<Experiments />} />
             <Route path="roadmap" element={<Roadmap />} />

@@ -13,6 +13,7 @@ pub mod config;
 pub mod cv;
 pub mod pipeline;
 pub mod sample;
+pub mod validation;
 
 pub use config::{default_config, PipelineConfig};
 pub use pipeline::{
@@ -20,3 +21,4 @@ pub use pipeline::{
     verify_reproduction_source, DataSource, ExperimentRecord, Inspection, Prediction,
     ReproductionReport,
 };
+pub use validation::{validate_model, validate_model_source, ValidationReport};

@@ -15,6 +15,19 @@
 * Steyerberg EW. *Clinical Prediction Models: A Practical Approach to Development, Validation, and
   Updating*. 2nd ed. Springer; 2019.
   [doi:10.1007/978-3-030-16399-0](https://doi.org/10.1007/978-3-030-16399-0)
+* Riley RD, Debray TPA, Collins GS, et al. Minimum sample size for external validation of a
+  clinical prediction model with a binary outcome. *Stat Med*. 2021;40(19):4230–4251.
+  [doi:10.1002/sim.9025](https://doi.org/10.1002/sim.9025)
+* Debray TPA, Vergouwe Y, Koffijberg H, Nieboer D, Steyerberg EW, Moons KGM. A new framework to
+  enhance the interpretation of external validation studies of clinical prediction models.
+  *J Clin Epidemiol*. 2015;68(3):279–289.
+  [doi:10.1016/j.jclinepi.2014.06.018](https://doi.org/10.1016/j.jclinepi.2014.06.018)
+* Collins GS, Ogundimu EO, Altman DG. Sample size considerations for the external validation of a
+  multivariable prognostic model: a resampling study. *Stat Med*. 2016;35(2):214–226.
+  [doi:10.1002/sim.6787](https://doi.org/10.1002/sim.6787)
+* Austin PC. Balance diagnostics for comparing the distribution of baseline covariates between
+  treatment groups in propensity-score matched samples. *Stat Med*. 2009;28(25):3083–3107.
+  [doi:10.1002/sim.3697](https://doi.org/10.1002/sim.3697)
 * Van Calster B, McLernon DJ, van Smeden M, Wynants L, Steyerberg EW. Calibration: the Achilles
   heel of predictive analytics. *BMC Med*. 2019;17:230.
   [doi:10.1186/s12916-019-1466-7](https://doi.org/10.1186/s12916-019-1466-7)

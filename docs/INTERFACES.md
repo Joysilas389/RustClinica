@@ -28,6 +28,7 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 | `PipelineConfig` | engine | target, positive_label, features, id_columns, plausibility_rules, implausible_action, drop_duplicates, preprocess, test_fraction, seed, model, threshold, permutation_repeats, cv_folds (default 0 when absent) | UI/CLI → engine |
 | `Inspection` | engine | dataset_sha256, profile, quality, suggested_config | engine → UI |
 | `ExperimentRecord` | engine | schema_version, engine_version, experiment_id, dataset_sha256, config, profile, quality, preprocessor, model, train/test evaluation, importance, cross_validation (optional), test_predictions, trace, results_sha256 | engine → UI, files |
+| `ValidationReport` | engine | schema_version, engine_version, validation_id, experiment_id, model_results_sha256, model_name, dataset_sha256, profile, quality, evaluation, comparison[{metric, development, validation}], case_mix{development_prevalence, validation_prevalence, features[FeatureShift]}, recalibration{observed_expected_ratio, intercept, slope, recommended, note}, transform{imputed, unseen_categories}, fairness?, warnings, predictions, trace, results_sha256 | engine → UI/CLI/API |
 | `ReproductionReport` | engine | dataset_matches, engine_version_matches, original/reproduced hashes, reproduced | engine → UI/CLI |
 
 ## Binding interfaces
@@ -42,7 +43,8 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 * **WebAssembly** (`rustclinica-wasm`): `engine_version()`, `sample_dataset()`, `inspect_dataset(csv)`,
   `suggest_config(csv)`, `run_experiment(csv, config_json)`, `reproduce_experiment(csv, record_json)`,
   and the Parquet forms `inspect_parquet(bytes)`, `run_experiment_parquet(bytes, config_json)`,
-  `reproduce_experiment_parquet(bytes, record_json)`. All return JSON; failures return `{"error": "..."}`.
+  `reproduce_experiment_parquet(bytes, record_json)`, `external_sample_dataset()`,
+  `validate_experiment(csv, record_json)` and `validate_experiment_parquet(bytes, record_json)`. All return JSON; failures return `{"error": "..."}`.
 * **CLI** (`rustclinica`): `sample`, `inspect <data>`, `config <data>`, `run <data> [config.json]`,
   `reproduce <data> <record.json>`, `to-parquet <csv> <out.parquet>`, `version`. `<data>` is CSV, or
   Parquet when the file name ends in `.parquet`.

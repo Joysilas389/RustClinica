@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -28,6 +28,9 @@ for (const width of widths) {
   await page.goto(`${base}#/app/experiment`);
   await page.getByRole('button', { name: /Run experiment/ }).click();
   await page.waitForURL(/#\/app\/results/, { timeout: 30000 });
+  await page.goto(`${base}#/app/validation`);
+  await page.getByRole('button', { name: /Synthetic second hospital/ }).click();
+  await page.getByText('Validation AUROC').waitFor({ timeout: 30000 });
   for (const r of routes) {
     await page.goto(`${base}#/${r}`);
     await page.waitForTimeout(r === '' ? 700 : 250);

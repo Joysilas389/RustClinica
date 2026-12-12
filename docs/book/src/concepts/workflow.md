@@ -23,6 +23,14 @@ The order is fixed on purpose. Data cannot be split after preprocessing, and the
 influence any fitted statistic. Prediction-study guidance (TRIPOD+AI) requires exactly this
 separation.
 
+## External validation
+
+After development, the same frozen pipeline can be applied to a new cohort with
+`Experiment::validate` (or `rustclinica validate`). It runs `ingest`, `quality` and `clean` with the
+development rules, then `apply_frozen_preprocessing` (the development fill values, encodings and
+scaling; nothing re-fitted), `evaluate_validation`, `case_mix` and, when subgroup columns exist,
+`subgroup_performance`. See [tutorial 8](../tutorials/08-external-validation.md).
+
 ## Analysis plan
 
 The plan is a `PipelineConfig`: plain, serialisable data. Everything that affects results is in it,

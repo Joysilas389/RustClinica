@@ -5,6 +5,13 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* External validation: apply a developed model, unchanged, to a new cohort (`validate_model` in the
+  engine, `Experiment::validate`, `rustclinica validate`, `POST /api/v1/experiments/validate`, WASM
+  `validate_experiment` and an External Validation page). The report compares development and
+  validation performance, gives the observed/expected ratio, a suggested logistic recalibration
+  (never applied), a case-mix comparison with robust standardised differences, subgroup results and
+  a GlassBox trace with its own hashes. A second synthetic hospital cohort
+  (`synthetic_deterioration_external.csv`) and tutorial 8. See ADR 0013.
 * Documentation and tutorials: the `rustclinica` crate, a domain-level entry point (`Study`,
   `Model`, `Experiment`, `Comparison`, `Subgroup`) over the engine; seven runnable tutorial
   examples; an mdBook documentation site (getting started, concepts, tutorials, guides, reference

@@ -12,12 +12,14 @@ use std::process::ExitCode;
 const USAGE: &str = "rustclinica — Rust-native clinical ML engine
 
 USAGE:
-  rustclinica sample                                   Print the synthetic sample dataset (CSV)
+  rustclinica sample [external]                        Print the synthetic sample dataset (CSV); `external`
+                                                       prints a second hospital's cohort for validation
   rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
   rustclinica config <data>                            Print a suggested pipeline config (JSON)
   rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
                                                        --save also stores it in the experiment store
   rustclinica reproduce <data> <record.json | id>      Re-run a recorded or saved experiment and compare hashes
+  rustclinica validate <data> <record.json | id>       Externally validate a developed model on new patients (JSON)
   rustclinica experiments list                         Saved experiments, newest first
   rustclinica experiments show <id>                    Print a saved record (integrity-checked)
   rustclinica experiments compare <id> <id>            Configuration and test-metric differences
@@ -122,9 +124,36 @@ fn suggested(input: &Input) -> Result<PipelineConfig, String> {
 
 fn run(args: &[String]) -> Result<String, String> {
     match args.first().map(String::as_str) {
-        Some("sample") => Ok(rustclinica_engine::sample::generate()
+        Some("sample") if args.len() == 1 => Ok(rustclinica_engine::sample::generate()
             .trim_end()
             .to_string()),
+        Some("sample") if args.len() == 2 && args[1] == "external" => {
+            Ok(rustclinica_engine::sample::generate_external()
+                .trim_end()
+                .to_string())
+        }
+        Some("validate") if args.len() == 3 => {
+            let rec = record_arg(&args[2])?;
+            let input = read_data(&args[1])?;
+            let v = rustclinica_engine::validate_model_source(input.source(), &rec)
+                .map_err(|e| e.to_string())?;
+            let f = |x: Option<f64>| x.map_or("n/a".to_string(), |v| format!("{v:.3}"));
+            eprintln!(
+                "validation AUROC: {}  calibration slope: {}  O/E: {}  recalibration suggested: {}",
+                f(v.evaluation.auroc),
+                f(v.evaluation.calibration_slope),
+                f(v.recalibration.observed_expected_ratio),
+                if v.recalibration.recommended {
+                    "yes"
+                } else {
+                    "no"
+                }
+            );
+            for w in &v.warnings {
+                eprintln!("warning: {w}");
+            }
+            s(&v)
+        }
         Some("version") => Ok(format!("rustclinica {}", env!("CARGO_PKG_VERSION"))),
         Some("inspect") if args.len() == 2 => {
             let input = read_data(&args[1])?;

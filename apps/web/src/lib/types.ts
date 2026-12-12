@@ -269,6 +269,40 @@ export interface ReproductionReport {
   reproduced: boolean;
 }
 
+export interface FeatureShift {
+  feature: string;
+  kind: ColumnKind;
+  development_missing: number;
+  validation_missing: number;
+  development_median: number | null;
+  validation_median: number | null;
+  difference: number | null;
+  flagged: boolean;
+  note: string;
+}
+
+export interface ValidationReport {
+  schema_version: number;
+  engine_version: string;
+  validation_id: string;
+  experiment_id: string;
+  model_results_sha256: string;
+  model_name: string;
+  dataset_sha256: string;
+  profile: DatasetProfile;
+  quality: QualityReport;
+  evaluation: Evaluation;
+  comparison: { metric: string; development: number | null; validation: number | null }[];
+  case_mix: { development_prevalence: number; validation_prevalence: number; features: FeatureShift[] };
+  recalibration: { observed_expected_ratio: number | null; intercept: number | null; slope: number | null; recommended: boolean; note: string };
+  transform: { imputed: Record<string, number>; unseen_categories: Record<string, [string, number][]> };
+  fairness?: FairnessReport | null;
+  warnings: string[];
+  predictions: Prediction[];
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}
+
 /** Lightweight entry kept in browser storage for the experiment history. */
 export interface HistoryEntry {
   experiment_id: string;

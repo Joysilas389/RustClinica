@@ -97,7 +97,7 @@ impl Study {
         }
     }
 
-    fn source(&self) -> DataSource<'_> {
+    pub(crate) fn source(&self) -> DataSource<'_> {
         Self::source_of(&self.data)
     }
 
