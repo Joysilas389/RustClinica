@@ -13,7 +13,7 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
 };
 
 const CAPABILITIES: { icon: string; title: string; text: string; status: Status; phase?: string }[] = [
-  { icon: 'bi-database-check', title: 'Clinical Data Intelligence', text: 'CSV import with explicit missing values, schema inference, profiling and source-row lineage.', status: 'available' },
+  { icon: 'bi-database-check', title: 'Clinical Data Intelligence', text: 'CSV and Parquet import with explicit missing values, schema inference, profiling and source-row lineage.', status: 'available' },
   { icon: 'bi-shield-check', title: 'Data Quality', text: 'Missingness, duplicates, physiological plausibility rules and outlier flags, without silently changing data.', status: 'available' },
   { icon: 'bi-diagram-3', title: 'Machine Learning', text: 'Penalised logistic regression (Newton–Raphson) and CART trees, trained on leakage-safe pipelines.', status: 'available' },
   { icon: 'bi-eye', title: 'GlassBox', text: 'Every step records inputs, method, parameters, the exact Rust source that ran, changes, exclusions and timings.', status: 'available' },
@@ -23,7 +23,7 @@ const CAPABILITIES: { icon: string; title: string; text: string; status: Status;
   { icon: 'bi-cpu', title: 'Deep Learning', text: 'Rust-native neural networks (evaluating Burn and Candle).', status: 'planned', phase: 'Phase 3' },
   { icon: 'bi-activity', title: 'Signal Intelligence', text: 'ECG, EEG, CTG and other waveforms: filtering, spectra, quality and features.', status: 'planned', phase: 'Phase 3' },
   { icon: 'bi-image', title: 'Medical Imaging', text: 'DICOM ingestion, preprocessing and imaging model evaluation.', status: 'planned', phase: 'Phase 3' },
-  { icon: 'bi-people', title: 'Bias Intelligence', text: 'Subgroup performance and fairness metrics with uncertainty and sample-size warnings.', status: 'planned', phase: 'Phase 4' },
+  { icon: 'bi-people', title: 'Bias Intelligence', text: 'Subgroup performance screen with intervals, gap flags and sample-size warnings today; intersections and interventions next.', status: 'foundation', phase: 'Phase 4' },
   { icon: 'bi-broadcast', title: 'Sentinel Monitoring', text: 'Drift, calibration decay and model assurance that separates warnings from confirmed failure.', status: 'planned', phase: 'Phase 4' },
   { icon: 'bi-clipboard2-pulse', title: 'Clinical Trials', text: 'Design, power, randomisation and analysis planning aligned with CONSORT and ICH E9(R1).', status: 'planned', phase: 'Phase 5' },
   { icon: 'bi-robot', title: 'Agentic Clinical AI', text: 'A Rust-native agent runtime with typed tools, permissions, approval gates and full traces.', status: 'planned', phase: 'Phase 5' },

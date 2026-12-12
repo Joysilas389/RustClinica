@@ -15,6 +15,7 @@ rustclinica-quality.workspace = true
 rustclinica-features.workspace = true
 rustclinica-ml.workspace = true
 rustclinica-explainability.workspace = true
+rustclinica-bias.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

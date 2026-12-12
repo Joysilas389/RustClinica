@@ -78,6 +78,54 @@ export interface PipelineConfig {
   permutation_repeats: number;
   /** Stratified k-fold cross-validation on the training partition; 0 = off. */
   cv_folds: number;
+  /** Columns for the subgroup fairness screen (omitted when empty). */
+  subgroups?: SubgroupSpec[];
+}
+
+export interface SubgroupSpec {
+  column: string;
+  /** Bands for numeric columns, e.g. [40, 65, 80]; absent for categorical columns. */
+  cut_points?: number[];
+}
+
+export interface GroupMetrics {
+  group: string;
+  n: number;
+  positives: number;
+  prevalence: number;
+  mean_predicted: number;
+  calibration_in_the_large: number;
+  auroc: number | null;
+  auroc_ci: [number, number] | null;
+  sensitivity: Proportion;
+  specificity: Proportion;
+  ppv: Proportion;
+  brier: number;
+  assessable: boolean;
+}
+
+export interface Gap {
+  metric: string;
+  gap: number;
+  lowest_group: string;
+  highest_group: string;
+  intervals_overlap: boolean | null;
+  flagged: boolean;
+}
+
+export interface SubgroupAnalysis {
+  column: string;
+  groups: GroupMetrics[];
+  gaps: Gap[];
+  equalized_odds_difference: number | null;
+  warnings: string[];
+}
+
+export interface FairnessReport {
+  threshold: number;
+  min_group_size: number;
+  flag_gap: number;
+  analyses: SubgroupAnalysis[];
 }
 
 export interface Inspection {
@@ -200,6 +248,7 @@ export interface ExperimentRecord {
   test_evaluation: Evaluation;
   importance: FeatureImportance[];
   cross_validation?: CrossValidation | null;
+  fairness?: FairnessReport | null;
   test_predictions: Prediction[];
   trace: { steps: StepRecord[] };
   results_sha256: string;

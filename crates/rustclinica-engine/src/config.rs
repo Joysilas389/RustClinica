@@ -1,5 +1,6 @@
 //! Pipeline configuration: the complete, serialisable description of an experiment.
 
+use rustclinica_bias::SubgroupSpec;
 use rustclinica_core::{Column, ColumnKind, Dataset};
 use rustclinica_features::{Imputation, PreprocessConfig, Scaling};
 use rustclinica_ml::ModelConfig;
@@ -27,6 +28,11 @@ pub struct PipelineConfig {
     /// Records written before this field existed load with cross-validation off.
     #[serde(default)]
     pub cv_folds: usize,
+    /// Columns to check model performance by group on the test set (fairness
+    /// screen). Omitted from the serialised config when empty, so experiments
+    /// configured before this field existed keep their ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subgroups: Vec<SubgroupSpec>,
 }
 
 fn looks_like_id(name: &str) -> bool {
@@ -95,6 +101,7 @@ pub fn default_config(d: &Dataset) -> PipelineConfig {
         .filter(|n| **n != target && !id_columns.contains(n))
         .cloned()
         .collect();
+    let subgroups = suggest_subgroups(d, &target);
     PipelineConfig {
         target,
         positive_label,
@@ -118,5 +125,33 @@ pub fn default_config(d: &Dataset) -> PipelineConfig {
         threshold: 0.5,
         permutation_repeats: 10,
         cv_folds: 5,
+        subgroups,
     }
+}
+
+/// Suggest subgroup columns by name: sex/gender, ethnicity/race (categorical)
+/// and age (numeric, in bands <40, 40 to <65, 65 to <80, ≥80).
+fn suggest_subgroups(d: &Dataset, target: &str) -> Vec<SubgroupSpec> {
+    let mut out = Vec::new();
+    for (name, col) in d.names().iter().zip(d.columns()) {
+        let l = name.to_lowercase();
+        if name == target {
+            continue;
+        }
+        let categorical = matches!(col.kind(), ColumnKind::Categorical);
+        if categorical
+            && ["sex", "gender", "ethnicity", "ethnic_group", "race"].contains(&l.as_str())
+        {
+            out.push(SubgroupSpec {
+                column: name.clone(),
+                cut_points: vec![],
+            });
+        } else if !categorical && (l == "age" || l == "age_years") {
+            out.push(SubgroupSpec {
+                column: name.clone(),
+                cut_points: vec![40.0, 65.0, 80.0],
+            });
+        }
+    }
+    out
 }

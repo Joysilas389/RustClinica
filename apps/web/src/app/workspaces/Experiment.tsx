@@ -1,8 +1,8 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../../lib/store';
 import { EmptyState, PageHeader } from '../../components/ui';
-import type { ModelConfig, PipelineConfig } from '../../lib/types';
+import type { ColumnProfile, ModelConfig, PipelineConfig, SubgroupSpec } from '../../lib/types';
 import { download } from '../../lib/format';
 
 function Num({ label, value, onChange, step = 1, min, max, help, id }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; help?: string; id: string }) {
@@ -11,6 +11,75 @@ function Num({ label, value, onChange, step = 1, min, max, help, id }: { label: 
       <label className="form-label small fw-semibold" htmlFor={id}>{label}</label>
       <input id={id} type="number" className="form-control form-control-sm" value={value} step={step} min={min} max={max} onChange={(e) => onChange(Number(e.target.value))} />
       {help && <div className="form-text">{help}</div>}
+    </div>
+  );
+}
+
+function CutPoints({ id, value, onChange }: { id: string; value: number[]; onChange: (v: number[]) => void }) {
+  const [text, setText] = useState(value.join(', '));
+  const parsed = text.split(',').map((t) => t.trim()).filter(Boolean).map(Number);
+  const valid = parsed.length > 0 && parsed.every((n, i) => Number.isFinite(n) && (i === 0 || n > parsed[i - 1]));
+  return (
+    <>
+      <input id={id} className={`form-control form-control-sm ${valid ? '' : 'is-invalid'}`} value={text} inputMode="decimal"
+        onChange={(e) => {
+          setText(e.target.value);
+          const p = e.target.value.split(',').map((t) => t.trim()).filter(Boolean).map(Number);
+          if (p.length > 0 && p.every((n, i) => Number.isFinite(n) && (i === 0 || n > p[i - 1]))) onChange(p);
+        }} />
+      <div className={valid ? 'form-text' : 'invalid-feedback'}>{valid ? 'Band edges, comma-separated' : 'Enter increasing numbers, e.g. 40, 65, 80'}</div>
+    </>
+  );
+}
+
+function SubgroupEditor({ cols, config, onChange }: { cols: ColumnProfile[]; config: PipelineConfig; onChange: (s: SubgroupSpec[]) => void }) {
+  const specs = config.subgroups ?? [];
+  const used = new Set(specs.map((s) => s.column));
+  const available = cols.filter((c) => c.name !== config.target && !config.id_columns.includes(c.name) && !used.has(c.name));
+  const add = (name: string) => {
+    const c = cols.find((x) => x.name === name);
+    if (!c) return;
+    onChange([...specs, c.kind === 'numeric' ? { column: name, cut_points: [c.q1 ?? 0, c.q3 ?? 1].filter((v, i, a) => i === 0 || v > a[0]) } : { column: name }]);
+  };
+  return (
+    <div className="card mb-3">
+      <div className="card-header fw-semibold">5 · Subgroup fairness screen</div>
+      <div className="card-body">
+        <p className="small text-body-secondary">
+          Test-set performance is reported per group of each column below, and large gaps between groups are flagged. Subgroup columns do not
+          need to be model features.
+        </p>
+        {specs.length === 0 && <p className="small">No subgroup columns: the fairness screen is off.</p>}
+        {specs.map((s, i) => {
+          const c = cols.find((x) => x.name === s.column);
+          return (
+            <div key={s.column} className="row g-2 align-items-start mb-2">
+              <div className="col-sm-4 col-lg-3 pt-1 fw-semibold small text-break">{s.column} <span className="text-body-secondary fw-normal">({c?.kind ?? '?'})</span></div>
+              <div className="col-sm-6 col-lg-7">
+                {c?.kind === 'numeric' ? (
+                  <CutPoints id={`cut-${i}`} value={s.cut_points ?? []} onChange={(cut_points) => onChange(specs.map((x, j) => (j === i ? { ...x, cut_points } : x)))} />
+                ) : (
+                  <div className="small text-body-secondary pt-1">One group per category; missing values form their own group.</div>
+                )}
+              </div>
+              <div className="col-sm-2 text-sm-end">
+                <button type="button" className="btn btn-sm btn-outline-secondary" aria-label={`Remove ${s.column}`} onClick={() => onChange(specs.filter((_, j) => j !== i))}>
+                  <i className="bi bi-x-lg" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        {available.length > 0 && (
+          <div className="mt-2" style={{ maxWidth: 320 }}>
+            <label className="form-label small fw-semibold" htmlFor="add-subgroup">Add subgroup column</label>
+            <select id="add-subgroup" className="form-select form-select-sm" value="" onChange={(e) => add(e.target.value)}>
+              <option value="">Choose a column…</option>
+              {available.map((c) => <option key={c.name} value={c.name}>{c.name} ({c.kind})</option>)}
+            </select>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -206,13 +275,14 @@ export default function Experiment() {
               </div>
             </div>
           </div>
+          <SubgroupEditor cols={cols} config={config} onChange={(subgroups) => set({ subgroups })} />
         </div>
         <div className="col-xl-4">
           <div className="card run-card">
             <div className="card-body">
               <h2 className="h6 fw-semibold">Run experiment</h2>
               <p className="small text-body-secondary">
-                Pipeline: clean → stratified split → impute → encode → scale → train → cross-validate → evaluate → explain. All statistics are fitted on
+                Pipeline: clean → stratified split → impute → encode → scale → train → cross-validate → evaluate → subgroup screen → explain. All statistics are fitted on
                 the training partition only.
               </p>
               <button className="btn btn-primary w-100" onClick={run} disabled={busy || engineState !== 'ready' || config.features.length === 0}>

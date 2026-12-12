@@ -5,6 +5,11 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Subgroup fairness screen (`rustclinica-bias`): test-set AUROC, sensitivity, specificity, PPV,
+  calibration-in-the-large and Brier per subgroup with 95% intervals; gaps between comparable groups,
+  equalized-odds difference, flags above 0.10 with an interval-overlap note, and small-group warnings.
+  `subgroups` in the pipeline config (sex/gender, ethnicity/race and age bands suggested), a GlassBox
+  step, a Subgroup Fairness page and a subgroup editor in Experiment Design. See ADR 0009.
 * `rustclinica-store`: a file-backed experiment store. Records are saved as JSON with summaries,
   written atomically, and integrity-checked on save and load (a record edited on disk is reported).
   CLI: `run --save`, `experiments list|show|compare|delete`, `reproduce <data> <id>`. REST: list,

@@ -177,3 +177,74 @@ export function Histogram({ bins, label }: { bins: [number, number, number][]; l
     </svg>
   );
 }
+
+export interface ForestRow {
+  name: string;
+  value: number | null;
+  lower: number | null;
+  upper: number | null;
+  detail: string;
+  /** Hollow marker for groups too small to compare. */
+  muted?: boolean;
+}
+
+/** Point estimates with 95% intervals per group on a 0–1 scale, with a reference line. */
+export function ForestPlot({ rows, reference, referenceLabel, label, metric }: { rows: ForestRow[]; reference: number | null; referenceLabel: string; label: string; metric: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const left = 92;
+  const right = 14;
+  const width = 360;
+  const rowH = 30;
+  const top = 10;
+  const height = top + rows.length * rowH + 34;
+  const x = (v: number) => left + Math.max(0, Math.min(1, v)) * (width - left - right);
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={x(t)} x2={x(t)} y1={top} y2={top + rows.length * rowH} className="viz-grid" />
+            <text x={x(t)} y={top + rows.length * rowH + 14} textAnchor="middle">{t}</text>
+          </g>
+        ))}
+        <text x={left + (width - left - right) / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">{metric} (95% interval)</text>
+      </g>
+      {reference !== null && (
+        <g>
+          <line x1={x(reference)} x2={x(reference)} y1={top - 4} y2={top + rows.length * rowH} stroke={REF} strokeDasharray="4 4" strokeWidth={1} />
+          <title>{referenceLabel}</title>
+        </g>
+      )}
+      {rows.map((r, i) => {
+        const cy = top + i * rowH + rowH / 2;
+        const name = r.name.length > 14 ? r.name.slice(0, 13) + '…' : r.name;
+        return (
+          <g key={r.name} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+            {hover === i && <rect x={0} y={cy - rowH / 2} width={width} height={rowH} fill="var(--viz-hover)" />}
+            <text x={left - 8} y={cy + 4} textAnchor="end" className="viz-label">{name}</text>
+            {r.value === null ? (
+              <text x={left + 4} y={cy + 4} className="viz-axis">not estimable</text>
+            ) : (
+              <>
+                {r.lower !== null && r.upper !== null && (
+                  <line x1={x(r.lower)} x2={x(r.upper)} y1={cy} y2={cy} stroke={SERIES} strokeWidth={2} strokeLinecap="round" />
+                )}
+                <circle cx={x(r.value)} cy={cy} r={5} fill={r.muted ? 'var(--viz-surface)' : SERIES} stroke={r.muted ? SERIES : 'var(--viz-surface)'} strokeWidth={2} />
+              </>
+            )}
+            <rect x={0} y={cy - rowH / 2} width={width} height={rowH} fill="transparent" />
+          </g>
+        );
+      })}
+      {hover !== null && rows[hover].value !== null && (
+        <foreignObject x={Math.max(0, Math.min(x(rows[hover].value!) + 10, width - 164))} y={Math.max(0, top + hover * rowH - 50)} width={160} height={56} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div><b>{rows[hover].name}</b></div>
+            <div>{metric} {fmt(rows[hover].value)} [{fmt(rows[hover].lower)}, {fmt(rows[hover].upper)}]</div>
+            <div>{rows[hover].detail}</div>
+          </div>
+        </foreignObject>
+      )}
+    </svg>
+  );
+}

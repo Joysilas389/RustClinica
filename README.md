@@ -86,6 +86,7 @@ crates/
   rustclinica-cli             Command-line interface
   rustclinica-api             Versioned REST API (Axum) over the same engine
   rustclinica-store           Persisted, integrity-checked experiment records
+  rustclinica-bias            Subgroup performance and fairness screen
 apps/web                      React + TypeScript + Bootstrap 5 frontend
 examples/data                 Synthetic sample dataset (documented, no real patients)
 docs/                         Architecture report, ADRs, interface registry

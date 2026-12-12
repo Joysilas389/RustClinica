@@ -42,6 +42,12 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   `run_pipeline_source` and `verify_reproduction_source`; the CSV functions delegate to these. The
   dataset hash is over the file bytes, so the same table as CSV and as Parquet has different
   `dataset_sha256` and `results_sha256` (the ingestion step differs) but trains the same model.
+* **Subgroup fairness** (`rustclinica-bias`): `PipelineConfig.subgroups: [SubgroupSpec {column, cut_points?}]`
+  (numeric columns need increasing `cut_points`; omitted from the serialised config when empty, so
+  older configs keep their experiment ids). `ExperimentRecord.fairness: FairnessReport {threshold,
+  min_group_size, flag_gap, analyses: [SubgroupAnalysis {column, groups: [GroupMetrics], gaps: [Gap
+  {metric, gap, lowest_group, highest_group, intervals_overlap, flagged}], equalized_odds_difference,
+  warnings}]}`, present only when subgroups are configured. GlassBox step id `subgroup_performance`.
 * **Experiment store** (`rustclinica-store`): `Store::{open, open_default, save, list, load, delete,
   resolve}` and `compare(a, b)`. One directory (`$RUSTCLINICA_STORE`, default
   `.rustclinica/experiments`) holding `<id>.record.json` and `<id>.summary.json`. Ids are 64-char hex;
