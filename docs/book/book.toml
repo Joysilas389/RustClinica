@@ -1,0 +1,20 @@
+[book]
+title = "RustClinica Documentation"
+description = "User guide, tutorials and reference for RustClinica, a Rust-native framework for clinical prediction research."
+authors = ["RustClinica contributors"]
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/Joysilas389/RustClinica"
+edit-url-template = "https://github.com/Joysilas389/RustClinica/edit/main/docs/book/{path}"
+site-url = "/RustClinica/docs/"
+default-theme = "light"
+preferred-dark-theme = "navy"
+no-section-label = false
+
+[output.html.playground]
+runnable = false
+
+[output.html.search]
+enable = true

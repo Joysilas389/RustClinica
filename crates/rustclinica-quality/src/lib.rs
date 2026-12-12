@@ -1,8 +1,8 @@
 //! # rustclinica-quality
 //!
 //! * [`rules`]: configurable clinical plausibility rules.
-//! * [`assess`]: a read-only data-quality assessment. It never changes data.
-//! * [`clean`]: explicit, configured cleaning (duplicate removal, handling of
+//! * [`mod@assess`]: a read-only data-quality assessment. It never changes data.
+//! * [`mod@clean`]: explicit, configured cleaning (duplicate removal, handling of
 //!   implausible values, exclusion of rows without an outcome). Every changed
 //!   value and excluded row is recorded in GlassBox with its reason.
 

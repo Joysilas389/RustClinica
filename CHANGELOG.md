@@ -5,6 +5,11 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Documentation and tutorials: the `rustclinica` crate, a domain-level entry point (`Study`,
+  `Model`, `Experiment`, `Comparison`, `Subgroup`) over the engine; seven runnable tutorial
+  examples; an mdBook documentation site (getting started, concepts, tutorials, guides, reference
+  and bibliography) published at `/docs/` on GitHub Pages with the rustdoc API reference at
+  `/api/`; CI runs every example and builds the book and API docs. See ADR 0012.
 * REST API security: bearer tokens (stored only as SHA-256 hashes) with viewer, analyst and admin
   roles; a hash-chained, append-only audit log of every request (no bodies), checked with
   `rustclinica-server audit-verify`; `rustclinica-server token` to create tokens; and a refusal to

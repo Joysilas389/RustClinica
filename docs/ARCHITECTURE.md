@@ -122,6 +122,7 @@ working feature lands (no empty crates).
 | `rustclinica-features` | Leakage-safe preparation | `binary_target`, `stratified_split`, `fit_transform` |
 | `rustclinica-ml` | Models and evaluation | `train`, `Classifier`, `ModelConfig`, `evaluate`, `metrics::{auroc, wilson, calibration}` |
 | `rustclinica-explainability` | Explanations | `permutation_importance`, `explain_instance` |
+| `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `prelude` |
 | `rustclinica-engine` | Orchestration and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord` |
 | `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset` |
 | `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce` |
@@ -239,6 +240,7 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M5e Subgroup fairness screen | `rustclinica-bias`: test-set metrics per subgroup with intervals, gaps, equalized-odds difference, flags; GlassBox step and web page (brought forward from Phase 4) | Done |
 | M5f Model families | Elastic-net logistic, random forest, gradient boosting; path attributions; side-by-side comparison | Done |
 | M5g API security and Parquet | Bearer tokens with viewer/analyst/admin roles, hash-chained audit log, loopback-only without tokens; Parquet over the REST API | Done |
+| M5h Documentation | `rustclinica` crate, seven tutorial examples run in CI, mdBook site and rustdoc on Pages | Done |
 | M5 Phase 1 completion | Remaining: λ tuning by cross-validation, TLS guidance, signed records | Next |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 

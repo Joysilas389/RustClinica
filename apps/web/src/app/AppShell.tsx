@@ -42,6 +42,14 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
                 </NavLink>
               </li>
             ))}
+            {g.group === 'Project' && siteConfig.docsUrl && (
+              <li className="nav-item">
+                <a href={siteConfig.docsUrl} className="nav-link sidenav-link">
+                  <i className="bi bi-book" aria-hidden="true" />
+                  <span>Documentation</span>
+                </a>
+              </li>
+            )}
           </ul>
         </div>
       ))}
@@ -88,6 +96,11 @@ export default function AppShell() {
             <span className="d-none d-sm-inline">Engine </span>
             {engineState === 'ready' ? 'ready' : engineState === 'failed' ? 'failed' : 'loading'}
           </span>
+          {siteConfig.docsUrl && (
+            <a className="btn btn-sm btn-outline-secondary flex-shrink-0 d-none d-sm-inline-block" href={siteConfig.docsUrl} aria-label="Documentation" title="Documentation and tutorials">
+              <i className="bi bi-book" aria-hidden="true" />
+            </a>
+          )}
           {siteConfig.repoUrl && (
             <a className="btn btn-sm btn-outline-secondary flex-shrink-0" href={siteConfig.repoUrl} aria-label="GitHub repository">
               <i className="bi bi-github" aria-hidden="true" />

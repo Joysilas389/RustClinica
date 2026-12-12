@@ -32,6 +32,13 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 
 ## Binding interfaces
 
+* **Rust** (`rustclinica`): `Study::from_csv | from_parquet | from_path`, builder methods that edit
+  the `PipelineConfig` (`outcome`, `id_columns`, `features`, `drop_features`, `plausibility_rule`,
+  `on_implausible`, `test_fraction`, `seed`, `cv_folds`, `threshold`, `subgroups`), then `inspect`,
+  `run(ModelConfig)`, `compare(Vec<ModelConfig>)`, `reproduce(&ExperimentRecord)`. `Experiment` wraps
+  an `ExperimentRecord` without changing it, so records from Rust, the CLI, the API and the browser
+  are interchangeable.
+
 * **WebAssembly** (`rustclinica-wasm`): `engine_version()`, `sample_dataset()`, `inspect_dataset(csv)`,
   `suggest_config(csv)`, `run_experiment(csv, config_json)`, `reproduce_experiment(csv, record_json)`,
   and the Parquet forms `inspect_parquet(bytes)`, `run_experiment_parquet(bytes, config_json)`,
