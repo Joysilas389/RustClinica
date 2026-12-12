@@ -56,7 +56,9 @@ cargo run --release -p rustclinica-cli -- run examples/data/synthetic_deteriorat
 cargo run --release -p rustclinica-cli -- experiments list
 cargo run --release -p rustclinica-cli -- experiments compare <id-a> <id-b>
 
-# REST API (binds 127.0.0.1:8080; no authentication yet, so do not expose it publicly)
+# REST API (binds 127.0.0.1:8080). For any other address, create tokens first:
+#   cargo run --release -p rustclinica-api --bin rustclinica-server -- token alice analyst
+# put the printed hash line in a file outside the repository, then set RUSTCLINICA_TOKENS_FILE.
 cargo run --release -p rustclinica-api --bin rustclinica-server
 curl -s localhost:8080/api/v1/health
 

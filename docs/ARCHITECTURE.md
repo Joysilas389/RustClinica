@@ -238,7 +238,8 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M5d Experiment store | `rustclinica-store`: save, list, load, compare, delete, with integrity checks; CLI and REST | Done |
 | M5e Subgroup fairness screen | `rustclinica-bias`: test-set metrics per subgroup with intervals, gaps, equalized-odds difference, flags; GlassBox step and web page (brought forward from Phase 4) | Done |
 | M5f Model families | Elastic-net logistic, random forest, gradient boosting; path attributions; side-by-side comparison | Done |
-| M5 Phase 1 completion | Authentication and audit logging before any network exposure; Parquet over the REST API | In progress |
+| M5g API security and Parquet | Bearer tokens with viewer/analyst/admin roles, hash-chained audit log, loopback-only without tokens; Parquet over the REST API | Done |
+| M5 Phase 1 completion | Remaining: λ tuning by cross-validation, TLS guidance, signed records | Next |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 
 Initial-release acceptance criteria from the master prompt, as of v0.1: open the app ✔, import a dataset

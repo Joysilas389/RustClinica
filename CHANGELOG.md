@@ -5,6 +5,11 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* REST API security: bearer tokens (stored only as SHA-256 hashes) with viewer, analyst and admin
+  roles; a hash-chained, append-only audit log of every request (no bodies), checked with
+  `rustclinica-server audit-verify`; `rustclinica-server token` to create tokens; and a refusal to
+  listen on non-loopback addresses without tokens. Parquet over the API (`parquet_base64`, or Parquet
+  bytes to `/inspect`). See ADR 0011.
 * Three more model families, chosen from those most used and recommended in clinical prediction
   research: LASSO / elastic-net logistic regression (glmnet-style coordinate descent), random forest
   (bootstrap + feature subsampling, out-of-bag AUROC) and gradient-boosted trees (Newton leaves,

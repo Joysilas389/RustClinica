@@ -62,4 +62,8 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   (`{csv, record}` or `{csv, experiment_id}` → `ReproductionReport`), and, with a store,
   `GET /api/v1/experiments` (`[ExperimentSummary]`), `GET|DELETE /api/v1/experiments/{id}` and
   `GET /api/v1/experiments/{a}/compare/{b}` (`ExperimentComparison`). Store errors: 404 not found or no
-  store, 400 bad id, 409 integrity failure. CSV only for now. Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.
+  store, 400 bad id, 409 integrity failure. Data: `csv` or `parquet_base64` in JSON bodies; `/inspect` takes CSV text or Parquet bytes
+  (`Content-Type: application/vnd.apache.parquet`). Auth: `Authorization: Bearer <token>` on everything
+  but `/health` when a tokens file is configured (401 missing/unknown, 403 role too low; GET = viewer,
+  POST = analyst, DELETE = admin). Audit entries: `{seq, time_unix_ms, principal, role, method, path,
+  status, duration_ms, prev_sha256, entry_sha256}`, one JSON object per line. Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.
