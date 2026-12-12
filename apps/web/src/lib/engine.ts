@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { ExperimentRecord, Inspection, PipelineConfig, ReproductionReport } from './types';
+import type { ExperimentRecord, Inspection, PipelineConfig, ReproductionReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -27,6 +27,7 @@ export type DataInput = { kind: 'csv'; text: string } | { kind: 'parquet'; bytes
 export const engine = {
   version: () => wasm.engine_version(),
   sampleDataset: () => wasm.sample_dataset(),
+  externalSampleDataset: () => wasm.external_sample_dataset(),
   inspect: (d: DataInput) =>
     parse<Inspection>(d.kind === 'csv' ? wasm.inspect_dataset(d.text) : wasm.inspect_parquet(d.bytes)),
   run: (d: DataInput, cfg: PipelineConfig) => {
@@ -37,6 +38,13 @@ export const engine = {
     const r = JSON.stringify(record);
     return parse<ReproductionReport>(
       d.kind === 'csv' ? wasm.reproduce_experiment(d.text, r) : wasm.reproduce_experiment_parquet(d.bytes, r),
+    );
+  },
+  /** External validation: the recorded model, unchanged, on new patients. */
+  validate: (d: DataInput, record: ExperimentRecord) => {
+    const r = JSON.stringify(record);
+    return parse<ValidationReport>(
+      d.kind === 'csv' ? wasm.validate_experiment(d.text, r) : wasm.validate_experiment_parquet(d.bytes, r),
     );
   },
 };

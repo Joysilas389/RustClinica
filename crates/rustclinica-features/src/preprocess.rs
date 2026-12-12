@@ -6,7 +6,8 @@ use rustclinica_glassbox::{Implementation, StepBuilder, StepRecord, ValueChange}
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const SOURCE: &str = include_str!("preprocess.rs");
+/// This file's source, for GlassBox records.
+pub const SOURCE: &str = include_str!("preprocess.rs");
 const FILE: &str = "crates/rustclinica-features/src/preprocess.rs";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,6 +299,87 @@ pub fn fit_transform(
     ))
 }
 
+/// What happened when a frozen preprocessor was applied to new data.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TransformSummary {
+    /// Missing values filled with the development fill value, per numeric column.
+    pub imputed: BTreeMap<String, usize>,
+    /// Categories not seen in development, per column: (value, count). They are
+    /// mapped to the reference level, as during development.
+    pub unseen_categories: BTreeMap<String, Vec<(String, usize)>>,
+}
+
+impl FittedPreprocessor {
+    /// Apply the frozen transformation to a new dataset (for example an external
+    /// validation cohort). Nothing is re-fitted: fill values, reference levels,
+    /// indicator columns, means and standard deviations all come from development.
+    // @glassbox:begin transform
+    pub fn transform(&self, d: &Dataset) -> Result<(DesignMatrix, TransformSummary)> {
+        let mut rows = vec![Vec::with_capacity(self.feature_names.len()); d.n_rows()];
+        let mut summary = TransformSummary::default();
+        for t in &self.transforms {
+            match t {
+                FeatureTransform::Numeric {
+                    column,
+                    fill,
+                    indicator,
+                    center,
+                    scale,
+                } => {
+                    let v = d.column(column)?.as_numeric().ok_or_else(|| {
+                        Error::Config(format!(
+                            "'{column}' was numeric in development but is not numeric in the new data"
+                        ))
+                    })?;
+                    let mut filled = 0;
+                    for (i, x) in v.iter().enumerate() {
+                        filled += usize::from(x.is_none());
+                        rows[i].push((x.unwrap_or(*fill) - center) / scale);
+                        if *indicator {
+                            rows[i].push(if x.is_none() { 1.0 } else { 0.0 });
+                        }
+                    }
+                    if filled > 0 {
+                        summary.imputed.insert(column.clone(), filled);
+                    }
+                }
+                FeatureTransform::Categorical {
+                    column,
+                    reference,
+                    levels,
+                } => {
+                    let v = d.column(column)?;
+                    let mut unseen: BTreeMap<String, usize> = BTreeMap::new();
+                    for (i, row) in rows.iter_mut().enumerate() {
+                        let val = match v.value(i) {
+                            Value::Missing => MISSING_LEVEL.to_string(),
+                            other => other.to_string(),
+                        };
+                        if !levels.contains(&val) && *reference != val {
+                            *unseen.entry(val.clone()).or_default() += 1;
+                        }
+                        for l in levels {
+                            row.push(if *l == val { 1.0 } else { 0.0 });
+                        }
+                    }
+                    if !unseen.is_empty() {
+                        summary
+                            .unseen_categories
+                            .insert(column.clone(), unseen.into_iter().collect());
+                    }
+                }
+            }
+        }
+        let x = DesignMatrix {
+            feature_names: self.feature_names.clone(),
+            rows,
+            row_ids: d.row_ids().to_vec(),
+        };
+        Ok((x, summary))
+    }
+    // @glassbox:end transform
+}
+
 fn t_reference(t: &FeatureTransform) -> String {
     match t {
         FeatureTransform::Categorical { reference, .. } => reference.clone(),
@@ -317,6 +399,22 @@ mod tests {
         )
         .unwrap();
         (d.take_rows(&[0, 1, 2, 3]), d.take_rows(&[4, 5]))
+    }
+
+    #[test]
+    fn frozen_transform_matches_fit_and_reports_unseen() {
+        let (tr, te) = parts();
+        let cfg = PreprocessConfig {
+            imputation: Imputation::Median,
+            add_missing_indicators: true,
+            scaling: Scaling::Standardize,
+        };
+        let names = vec!["x".to_string(), "c".to_string()];
+        let (_, xte, fitted, _) = fit_transform(&tr, &te, &names, &cfg).unwrap();
+        let (again, summary) = fitted.transform(&te).unwrap();
+        assert_eq!(again, xte);
+        assert_eq!(summary.imputed.get("x"), Some(&1));
+        assert_eq!(summary.unseen_categories["c"], vec![("z".to_string(), 1)]);
     }
 
     #[test]

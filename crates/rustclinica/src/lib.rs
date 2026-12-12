@@ -49,10 +49,12 @@
 mod experiment;
 mod model;
 mod study;
+mod validation;
 
 pub use experiment::{Comparison, Experiment};
 pub use model::Model;
 pub use study::{Study, Subgroup};
+pub use validation::Validation;
 
 pub use rustclinica_bias as bias;
 pub use rustclinica_core as core;
@@ -72,9 +74,15 @@ pub fn sample_dataset() -> String {
     rustclinica_engine::sample::generate()
 }
 
+/// A synthetic external validation cohort from a second simulated hospital
+/// (800 patients; older, more emergency admissions, higher risk; no real patients).
+pub fn external_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_external()
+}
+
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
-    pub use crate::{Comparison, Experiment, Model, Study, Subgroup};
+    pub use crate::{Comparison, Experiment, Model, Study, Subgroup, Validation};
     pub use rustclinica_quality::{ImplausibleAction, Severity};
     pub use rustclinica_store::Store;
 }

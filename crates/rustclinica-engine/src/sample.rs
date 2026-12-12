@@ -25,17 +25,80 @@ fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
-/// Generate the synthetic deterioration dataset as CSV text.
+pub const EXTERNAL_SEED: u64 = 2027;
+pub const EXTERNAL_ROWS: usize = 800;
+
+/// How a simulated hospital differs from the development hospital.
+struct Cohort {
+    seed: u64,
+    rows: usize,
+    id_prefix: &'static str,
+    /// Added to every age (older population), before clamping to 18–100.
+    age_shift: f64,
+    /// Cumulative probabilities for emergency and elective admission.
+    emergency_p: f64,
+    elective_p: f64,
+    lactate_missing: f64,
+    /// Differences in the true outcome model (case mix and care differ by site).
+    intercept: f64,
+    lactate_coef: f64,
+    /// Inject duplicates, implausible values and missing outcomes.
+    inject_problems: bool,
+}
+
+const DEVELOPMENT: Cohort = Cohort {
+    seed: SAMPLE_SEED,
+    rows: SAMPLE_ROWS,
+    id_prefix: "SYN",
+    age_shift: 0.0,
+    emergency_p: 0.55,
+    elective_p: 0.85,
+    lactate_missing: 0.18,
+    intercept: -2.6,
+    lactate_coef: 0.55,
+    inject_problems: true,
+};
+
+/// A second, smaller simulated hospital for external validation: older patients,
+/// more emergency admissions, lactate measured more often, a higher baseline risk
+/// and a stronger lactate effect. A model developed on [`generate`] should keep
+/// most of its discrimination here but be miscalibrated, as is typical when a
+/// model moves between hospitals.
+const EXTERNAL: Cohort = Cohort {
+    seed: EXTERNAL_SEED,
+    rows: EXTERNAL_ROWS,
+    id_prefix: "EXT",
+    age_shift: 7.0,
+    emergency_p: 0.70,
+    elective_p: 0.88,
+    lactate_missing: 0.05,
+    intercept: -2.2,
+    lactate_coef: 0.75,
+    inject_problems: false,
+};
+
+/// Generate the synthetic deterioration dataset (development hospital) as CSV text.
 pub fn generate() -> String {
-    let mut rng = Rng::new(SAMPLE_SEED);
-    let mut rows: Vec<Vec<String>> = Vec::with_capacity(SAMPLE_ROWS + 10);
-    for i in 0..SAMPLE_ROWS {
-        let age = (18.0 + 70.0 * math::powf(rng.next_f64(), 0.8)).round();
+    generate_cohort(&DEVELOPMENT)
+}
+
+/// Generate the synthetic external validation cohort (a second hospital) as CSV text.
+pub fn generate_external() -> String {
+    generate_cohort(&EXTERNAL)
+}
+
+fn generate_cohort(c: &Cohort) -> String {
+    let mut rng = Rng::new(c.seed);
+    let mut rows: Vec<Vec<String>> = Vec::with_capacity(c.rows + 10);
+    for i in 0..c.rows {
+        let age = (18.0 + 70.0 * math::powf(rng.next_f64(), 0.8) + c.age_shift)
+            .round()
+            .min(100.0);
         let female = rng.next_f64() < 0.52;
         let emergency_draw = rng.next_f64();
-        let admission = if emergency_draw < 0.55 {
+        let admission = if emergency_draw < c.emergency_p {
             "emergency"
-        } else if emergency_draw < 0.85 {
+        } else if emergency_draw < c.elective_p {
             "elective"
         } else {
             "transfer"
@@ -59,9 +122,10 @@ pub fn generate() -> String {
             + 0.25 * rng.normal().abs()
             + if diabetes { 0.2 } else { 0.0 })
         .max(0.3));
-        let logit = -2.6 + 0.030 * (age - 55.0) + 0.020 * (hr - 85.0) - 0.018 * (sbp - 125.0)
+        let logit = c.intercept + 0.030 * (age - 55.0) + 0.020 * (hr - 85.0)
+            - 0.018 * (sbp - 125.0)
             + 0.10 * (rr - 18.0)
-            + 0.55 * (lactate - 1.5)
+            + c.lactate_coef * (lactate - 1.5)
             + 0.35 * (creat - 1.0)
             - 0.06 * (spo2 - 96.0)
             + if diabetes { 0.35 } else { 0.0 }
@@ -69,7 +133,7 @@ pub fn generate() -> String {
             + if female { -0.1 } else { 0.0 };
         let outcome = rng.next_f64() < sigmoid(logit);
         let mut row = vec![
-            format!("SYN-{:05}", i + 1),
+            format!("{}-{:05}", c.id_prefix, i + 1),
             format!("{age}"),
             if female { "F".into() } else { "M".into() },
             admission.to_string(),
@@ -85,7 +149,7 @@ pub fn generate() -> String {
             if outcome { "1".into() } else { "0".into() },
         ];
         // missingness (MCAR, documented)
-        if rng.next_f64() < 0.18 {
+        if rng.next_f64() < c.lactate_missing {
             row[11] = String::new();
         }
         if rng.next_f64() < 0.06 {
@@ -96,6 +160,17 @@ pub fn generate() -> String {
         }
         rows.push(row);
     }
+    if c.inject_problems {
+        inject_problems(&mut rows);
+    }
+    let mut out = String::from("patient_id,age,sex,admission_type,diabetes,heart_rate,systolic_bp,resp_rate,temperature,spo2,wbc,lactate,creatinine,outcome\n");
+    for row in rows {
+        let _ = writeln!(out, "{}", row.join(","));
+    }
+    out
+}
+
+fn inject_problems(rows: &mut Vec<Vec<String>>) {
     // injected implausible values (row index, column, value)
     for (r, c, v) in [
         (14, 5, "999"),
@@ -120,9 +195,4 @@ pub fn generate() -> String {
         d[0] = format!("SYN-D{:04}", k + 1);
         rows.push(d);
     }
-    let mut out = String::from("patient_id,age,sex,admission_type,diabetes,heart_rate,systolic_bp,resp_rate,temperature,spo2,wbc,lactate,creatinine,outcome\n");
-    for row in rows {
-        let _ = writeln!(out, "{}", row.join(","));
-    }
-    out
 }

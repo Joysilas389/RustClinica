@@ -36,6 +36,6 @@ from code, the CLI or the API.
 
 RustClinica is research software in early development (version 0.1). **It is not a medical device and
 is not validated for clinical decision-making.** A model developed with RustClinica needs external
-validation, a clinical impact assessment and the approvals your institution requires before it can
+validation ([tutorial 8](tutorials/08-external-validation.md) shows how to run one), a clinical impact assessment and the approvals your institution requires before it can
 influence patient care. Use clinical data only with appropriate legal, ethical and institutional
 authorisation. The sample dataset used throughout this documentation is synthetic.

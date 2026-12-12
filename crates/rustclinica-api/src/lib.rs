@@ -11,6 +11,7 @@
 //! | POST | `/api/v1/inspect` | CSV text | `Inspection` |
 //! | POST | `/api/v1/experiments` | `{csv, config?, save?, dataset_name?}` | `ExperimentRecord` (suggested config when omitted; `save: true` stores it) |
 //! | POST | `/api/v1/experiments/reproduce` | `{csv, record}` or `{csv, experiment_id}` | `ReproductionReport` |
+//! | POST | `/api/v1/experiments/validate` | `{csv, record}` or `{csv, experiment_id}` | `ValidationReport` (external validation on new data) |
 //! | GET | `/api/v1/experiments` | – | `[ExperimentSummary]`, newest first |
 //! | GET | `/api/v1/experiments/{id}` | – | `ExperimentRecord` (integrity-checked) |
 //! | DELETE | `/api/v1/experiments/{id}` | – | `{deleted: id}` |
@@ -327,6 +328,35 @@ async fn reproduce_handler(
     .await
 }
 
+/// Externally validate a developed model (given inline or by saved id) on new data.
+async fn validate_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ReproduceRequest>,
+) -> Result<Json<rustclinica_engine::ValidationReport>, ApiError> {
+    let store = match (&req.record, &req.experiment_id) {
+        (None, Some(_)) => Some(state.store()?),
+        (None, None) => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "give either `record` or `experiment_id`".into(),
+            ))
+        }
+        _ => None,
+    };
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    blocking(move || {
+        let record = match (req.record, store, req.experiment_id) {
+            (Some(r), _, _) => *r,
+            (None, Some(st), Some(id)) => st.load(&id)?,
+            _ => unreachable!("checked above"),
+        };
+        rustclinica_engine::validate_model_source(input.source(), &record)
+            .map(Json)
+            .map_err(unprocessable)
+    })
+    .await
+}
+
 async fn list_handler(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<ExperimentSummary>>, ApiError> {
@@ -384,6 +414,7 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/inspect", post(inspect_handler))
         .route("/api/v1/experiments", post(run_handler).get(list_handler))
         .route("/api/v1/experiments/reproduce", post(reproduce_handler))
+        .route("/api/v1/experiments/validate", post(validate_handler))
         .route(
             "/api/v1/experiments/{id}",
             get(get_handler).delete(delete_handler),

@@ -21,12 +21,19 @@ without touching the test set.
 **Data layers.** Raw, cleaned, and model-ready (preprocessed) versions of the data, each with its
 own lineage in the GlassBox record.
 
+**Case mix.** The characteristics of the patients in a cohort (age, severity, comorbidity, how often
+tests are done). Differences in case mix are the main reason performance changes between settings.
+
 **Events per variable (EPV).** Number of outcome events divided by the number of candidate
 predictor parameters; a rough guide to overfitting risk. See Riley et al. (2019) for formal sample
 size calculations.
 
 **Experiment id.** SHA-256 of the dataset, the configuration and the engine version. Same inputs,
 same id.
+
+**External validation.** Testing a developed model, unchanged, on patients from another setting or
+period. Distinct from internal validation (a held-out test set or cross-validation from the same
+data).
 
 **Fairness screen.** Test-set performance per subgroup with intervals, flagging gaps of 0.10 or more
 in AUROC, sensitivity, specificity, PPV or NPV. Groups under 30 patients, or proportions with fewer
@@ -43,6 +50,9 @@ training rows only.
 **Missing indicator.** A 0/1 feature recording that a value was missing before imputation, since
 missingness itself can carry clinical information.
 
+**Observed/expected (O/E) ratio.** Number of observed events divided by the sum of predicted risks.
+Above 1 the model under-predicts, below 1 it over-predicts.
+
 **Out-of-bag (OOB) AUROC.** For a random forest, AUROC computed for each training patient using only
 the trees that did not see that patient in their bootstrap sample.
 
@@ -54,6 +64,10 @@ rationale. Values outside it are set missing, excluded or kept, as configured.
 
 **PPV / NPV.** Positive and negative predictive value at the chosen threshold: the share of
 patients flagged (or not flagged) whose outcome was positive (or negative). Depend on prevalence.
+
+**Recalibration.** Updating a model's risk level (intercept) and spread (slope) for a new setting with
+`logit(p_new) = a + b·logit(p)`. RustClinica suggests it during external validation but never
+applies it.
 
 **Results hash.** SHA-256 of all deterministic results of an experiment. Reproduction succeeds when
 a re-run produces the same results hash.

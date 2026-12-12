@@ -1,12 +1,14 @@
 # CLI reference
 
 ```text
-rustclinica sample                                   Print the synthetic sample dataset (CSV)
+rustclinica sample [external]                        Print the synthetic sample dataset (CSV); `external`
+                                                     prints a second hospital's cohort for validation
 rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
 rustclinica config <data>                            Print a suggested pipeline config (JSON)
 rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
                                                      --save also stores it in the experiment store
 rustclinica reproduce <data> <record.json | id>      Re-run a recorded or saved experiment and compare hashes
+rustclinica validate <data> <record.json | id>       Externally validate a developed model on new patients (JSON)
 rustclinica experiments list                         Saved experiments, newest first
 rustclinica experiments show <id>                    Print a saved record (integrity-checked)
 rustclinica experiments compare <id> <id>            Configuration and test-metric differences

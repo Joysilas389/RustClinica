@@ -9,7 +9,7 @@ Most users only need the `rustclinica` crate. Its `prelude` brings in everything
 
 ```rust,ignore
 use rustclinica::prelude::*;
-// Study, Model, Experiment, Comparison, Subgroup, Store, ImplausibleAction, Severity
+// Study, Model, Experiment, Comparison, Validation, Subgroup, Store, ImplausibleAction, Severity
 ```
 
 | Item | What it does |
@@ -18,9 +18,11 @@ use rustclinica::prelude::*;
 | `Model` | Constructors for each supported model family with literature-based defaults. |
 | `Experiment` | One run: metrics with intervals, explanations, fairness, GlassBox steps, hashes. |
 | `Comparison` | Several experiments on the same split: `best()` and a printable `table()`. |
+| `Validation` | `experiment.validate(&cohort)`: external validation of the unchanged model on new patients. |
 | `Subgroup` | `Subgroup::category(col)` and `Subgroup::bands(col, cuts)` for the fairness screen. |
 | `Store` | The on-disk experiment store, shared with the CLI and REST server. |
 | `sample_dataset()` | The synthetic sample cohort as CSV text. |
+| `external_sample_dataset()` | A second synthetic hospital, for practising external validation. |
 
 Lower-level crates are re-exported under `rustclinica::core`, `data`, `quality`, `features`, `ml`,
 `explainability`, `bias`, `glassbox`, `engine` and `store`, for when you need a single step on its

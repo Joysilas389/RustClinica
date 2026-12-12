@@ -28,6 +28,8 @@ A complete, tested clinical ML workflow, executed by Rust:
 9. **Evaluate** AUROC with CI, sensitivity, specificity, PPV, NPV (Wilson CIs), Brier score, calibration
 10. **Explain** with permutation importance and exact per-prediction explanations
 11. **Record** a reproducible experiment with a GlassBox trace and a results hash
+12. **Validate externally**: test the unchanged model on another hospital's patients, with case-mix
+    shift, observed/expected ratio and a suggested recalibration that is never applied automatically
 
 **GlassBox** shows, for every step, why it ran, the mathematics, parameters, fitted values, warnings,
 limitations, timings, each changed value and excluded row traced back to its original row, and the
@@ -36,8 +38,9 @@ limitations, timings, each changed value and excluded row traced back to its ori
 ## Documentation and tutorials
 
 **[Read the documentation](https://joysilas389.github.io/RustClinica/docs/)**: installation, the
-clinical prediction workflow, seven runnable tutorials (first model, data quality, comparing model
-families, subgroup fairness, explanations and GlassBox, reproducibility, your own data), guides and
+clinical prediction workflow, eight runnable tutorials (first model, data quality, comparing model
+families, subgroup fairness, explanations and GlassBox, reproducibility, your own data, external
+validation), guides and
 the [Rust API reference](https://joysilas389.github.io/RustClinica/api/rustclinica/). The book's
 source is in [`docs/book`](docs/book); every tutorial runs in CI.
 
@@ -65,6 +68,9 @@ cargo test --workspace
 # Command line: run the full workflow on the synthetic sample
 cargo run --release -p rustclinica-cli -- run examples/data/synthetic_deterioration.csv > record.json
 cargo run --release -p rustclinica-cli -- reproduce examples/data/synthetic_deterioration.csv record.json
+
+# External validation on a second (synthetic) hospital
+cargo run --release -p rustclinica-cli -- validate examples/data/synthetic_deterioration_external.csv record.json > validation.json
 
 # Parquet works the same way (chosen by the .parquet extension)
 cargo run --release -p rustclinica-cli -- to-parquet examples/data/synthetic_deterioration.csv sample.parquet

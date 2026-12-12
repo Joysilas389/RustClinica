@@ -175,6 +175,26 @@ async fn experiment_store_endpoints() {
     assert_eq!(s, StatusCode::OK, "{rep}");
     assert_eq!(rep["reproduced"], true);
 
+    let ext = rustclinica_engine::sample::generate_external();
+    let (s, val) = call_app(
+        &app,
+        "POST",
+        "/api/v1/experiments/validate",
+        serde_json::json!({ "csv": ext, "experiment_id": &id[..8] }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{val}");
+    assert_eq!(val["experiment_id"], id.as_str());
+    assert!(val["evaluation"]["auroc"].as_f64().unwrap() > 0.7);
+    let (s, err) = call_app(
+        &app,
+        "POST",
+        "/api/v1/experiments/validate",
+        serde_json::json!({ "csv": ext }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{err}");
+
     let (s, cmp) = call_app(
         &app,
         "GET",

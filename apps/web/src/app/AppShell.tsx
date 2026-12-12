@@ -15,6 +15,7 @@ const NAV: { group: string; items: { to: string; icon: string; label: string; en
       { to: '/app/results', icon: 'bi-graph-up', label: 'Model Evaluation' },
       { to: '/app/explain', icon: 'bi-lightbulb', label: 'Explainability' },
       { to: '/app/fairness', icon: 'bi-people', label: 'Subgroup Fairness' },
+      { to: '/app/validation', icon: 'bi-hospital', label: 'External Validation' },
     ],
   },
   {
