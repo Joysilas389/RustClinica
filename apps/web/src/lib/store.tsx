@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { engine, loadEngine } from './engine';
+import { engine, loadEngine, type DataInput } from './engine';
 import type { ExperimentRecord, HistoryEntry, Inspection, PipelineConfig } from './types';
 
 interface Dataset {
   name: string;
-  csv: string;
+  data: DataInput;
 }
 
 interface Store {
@@ -18,7 +18,7 @@ interface Store {
   busy: boolean;
   error: string | null;
   loadSample: () => void;
-  loadCsv: (name: string, csv: string) => void;
+  loadData: (name: string, data: DataInput) => void;
   setConfig: (c: PipelineConfig) => void;
   runExperiment: () => Promise<ExperimentRecord | null>;
   setRecord: (r: ExperimentRecord) => void;
@@ -69,11 +69,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [history]);
 
-  const loadCsv = useCallback((name: string, csv: string) => {
+  const loadData = useCallback((name: string, data: DataInput) => {
     setError(null);
     try {
-      const ins = engine.inspect(csv);
-      setDataset({ name, csv });
+      const ins = engine.inspect(data);
+      setDataset({ name, data });
       setInspection(ins);
       setConfig(ins.suggested_config);
       setRecord(null);
@@ -82,7 +82,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loadSample = useCallback(() => loadCsv(SAMPLE_NAME, engine.sampleDataset()), [loadCsv]);
+  const loadSample = useCallback(() => loadData(SAMPLE_NAME, { kind: 'csv', text: engine.sampleDataset() }), [loadData]);
 
   const runExperiment = useCallback(async () => {
     if (!dataset || !config) return null;
@@ -90,7 +90,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setError(null);
     await nextFrame();
     try {
-      const r = engine.run(dataset.csv, config);
+      const r = engine.run(dataset.data, config);
       setRecord(r);
       setHistory((h) => [
         {
@@ -126,14 +126,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       busy,
       error,
       loadSample,
-      loadCsv,
+      loadData,
       setConfig,
       runExperiment,
       setRecord,
       clearError: () => setError(null),
       removeHistory: (id) => setHistory((h) => h.filter((e) => e.experiment_id !== id)),
     }),
-    [engineState, engineMessage, dataset, inspection, config, record, history, busy, error, loadSample, loadCsv, runExperiment],
+    [engineState, engineMessage, dataset, inspection, config, record, history, busy, error, loadSample, loadData, runExperiment],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

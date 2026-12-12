@@ -9,7 +9,8 @@
 //! display engine messages verbatim.
 
 use rustclinica_engine::{
-    default_config, inspect, run_pipeline, verify_reproduction, ExperimentRecord, PipelineConfig,
+    default_config, inspect, inspect_source, run_pipeline, run_pipeline_source,
+    verify_reproduction, verify_reproduction_source, DataSource, ExperimentRecord, PipelineConfig,
 };
 use wasm_bindgen::prelude::*;
 
@@ -72,6 +73,41 @@ pub fn reproduce_experiment(csv: &str, record_json: &str) -> String {
         Err(e) => return err(format!("invalid experiment record: {e}")),
     };
     match verify_reproduction(csv, &rec) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e),
+    }
+}
+
+/// Profile, quality report and suggested configuration for a Parquet file.
+#[wasm_bindgen]
+pub fn inspect_parquet(bytes: &[u8]) -> String {
+    match inspect_source(DataSource::Parquet(bytes)) {
+        Ok(i) => ok(&i),
+        Err(e) => err(e),
+    }
+}
+
+/// Run the full pipeline on a Parquet file.
+#[wasm_bindgen]
+pub fn run_experiment_parquet(bytes: &[u8], config_json: &str) -> String {
+    let cfg: PipelineConfig = match serde_json::from_str(config_json) {
+        Ok(c) => c,
+        Err(e) => return err(format!("invalid configuration: {e}")),
+    };
+    match run_pipeline_source(DataSource::Parquet(bytes), &cfg) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e),
+    }
+}
+
+/// Re-run a recorded experiment on a Parquet file and compare result hashes.
+#[wasm_bindgen]
+pub fn reproduce_experiment_parquet(bytes: &[u8], record_json: &str) -> String {
+    let rec: ExperimentRecord = match serde_json::from_str(record_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid experiment record: {e}")),
+    };
+    match verify_reproduction_source(DataSource::Parquet(bytes), &rec) {
         Ok(r) => ok(&r),
         Err(e) => err(e),
     }

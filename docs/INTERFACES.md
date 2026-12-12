@@ -32,11 +32,17 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 ## Binding interfaces
 
 * **WebAssembly** (`rustclinica-wasm`): `engine_version()`, `sample_dataset()`, `inspect_dataset(csv)`,
-  `suggest_config(csv)`, `run_experiment(csv, config_json)`, `reproduce_experiment(csv, record_json)`.
-  All return JSON; failures return `{"error": "..."}`.
-* **CLI** (`rustclinica`): `sample`, `inspect <csv>`, `config <csv>`, `run <csv> [config.json]`,
-  `reproduce <csv> <record.json>`, `version`.
+  `suggest_config(csv)`, `run_experiment(csv, config_json)`, `reproduce_experiment(csv, record_json)`,
+  and the Parquet forms `inspect_parquet(bytes)`, `run_experiment_parquet(bytes, config_json)`,
+  `reproduce_experiment_parquet(bytes, record_json)`. All return JSON; failures return `{"error": "..."}`.
+* **CLI** (`rustclinica`): `sample`, `inspect <data>`, `config <data>`, `run <data> [config.json]`,
+  `reproduce <data> <record.json>`, `to-parquet <csv> <out.parquet>`, `version`. `<data>` is CSV, or
+  Parquet when the file name ends in `.parquet`.
+* **Engine** (`rustclinica_engine`): `DataSource::{Csv(&str), Parquet(&[u8])}` with `inspect_source`,
+  `run_pipeline_source` and `verify_reproduction_source`; the CSV functions delegate to these. The
+  dataset hash is over the file bytes, so the same table as CSV and as Parquet has different
+  `dataset_sha256` and `results_sha256` (the ingestion step differs) but trains the same model.
 * **REST** (`rustclinica-api`, binary `rustclinica-server`): `GET /api/v1/health`, `GET /api/v1/sample`,
   `POST /api/v1/inspect` (CSV body → `Inspection`), `POST /api/v1/experiments` (`{csv, config?}` →
   `ExperimentRecord`), `POST /api/v1/experiments/reproduce` (`{csv, record}` → `ReproductionReport`).
-  Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.
+  CSV only for now. Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.

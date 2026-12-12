@@ -16,6 +16,7 @@ pub mod sample;
 
 pub use config::{default_config, PipelineConfig};
 pub use pipeline::{
-    inspect, run_pipeline, verify_reproduction, ExperimentRecord, Inspection, Prediction,
+    inspect, inspect_source, run_pipeline, run_pipeline_source, verify_reproduction,
+    verify_reproduction_source, DataSource, ExperimentRecord, Inspection, Prediction,
     ReproductionReport,
 };

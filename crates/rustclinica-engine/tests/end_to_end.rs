@@ -182,3 +182,20 @@ fn record_round_trips_through_json() {
         r.results_sha256
     );
 }
+
+#[test]
+fn parquet_input_gives_the_same_model_as_csv() {
+    use rustclinica_engine::{run_pipeline_source, DataSource};
+    let (d, _) = rustclinica_data::read_csv(COMMITTED, &Default::default()).unwrap();
+    let pq = rustclinica_data::write_parquet(&d).unwrap();
+    let cfg = default_config(&d);
+    let a = run_pipeline(COMMITTED, &cfg).unwrap();
+    let b = run_pipeline_source(DataSource::Parquet(&pq), &cfg).unwrap();
+    // different bytes, so different dataset hash; identical data, so identical results
+    assert_ne!(a.dataset_sha256, b.dataset_sha256);
+    assert_eq!(a.test_evaluation, b.test_evaluation);
+    assert_eq!(a.model, b.model);
+    assert_eq!(b.trace.steps[0].title, "Import Parquet dataset");
+    let rep = rustclinica_engine::verify_reproduction_source(DataSource::Parquet(&pq), &b).unwrap();
+    assert!(rep.reproduced);
+}
