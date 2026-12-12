@@ -1,0 +1,14 @@
+[package]
+name = "rustclinica-ml"
+description = "Classical ML models (penalised logistic regression, CART decision tree) and clinical model evaluation for RustClinica."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustclinica-core.workspace = true
+rustclinica-glassbox.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "rustclinica-engine"
+description = "RustClinica workflow engine: runs the end-to-end clinical ML pipeline and produces reproducible, GlassBox-traced experiment records."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustclinica-core.workspace = true
+rustclinica-glassbox.workspace = true
+rustclinica-data.workspace = true
+rustclinica-quality.workspace = true
+rustclinica-features.workspace = true
+rustclinica-ml.workspace = true
+rustclinica-explainability.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

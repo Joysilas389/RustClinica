@@ -1,0 +1,18 @@
+[package]
+name = "rustclinica-wasm"
+description = "WebAssembly bindings exposing the RustClinica engine to the browser."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rustclinica-engine.workspace = true
+rustclinica-data.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+wasm-bindgen.workspace = true

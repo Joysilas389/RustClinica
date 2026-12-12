@@ -1,0 +1,20 @@
+//! # rustclinica-engine
+//!
+//! The single execution path for RustClinica workflows. The web app (through
+//! WebAssembly), the CLI and future server/API all call [`run_pipeline`] with a
+//! serialisable [`PipelineConfig`]; there is no second implementation.
+//!
+//! Pipeline (Phase 1):
+//! ingest → quality assessment → cleaning → outcome extraction → stratified split
+//! → imputation → encoding → scaling → training → evaluation (train & test)
+//! → permutation importance → local explanations → experiment record.
+
+pub mod config;
+pub mod pipeline;
+pub mod sample;
+
+pub use config::{default_config, PipelineConfig};
+pub use pipeline::{
+    inspect, run_pipeline, verify_reproduction, ExperimentRecord, Inspection, Prediction,
+    ReproductionReport,
+};
