@@ -663,6 +663,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustclinica-bias"
+version = "0.1.0"
+dependencies = [
+ "rustclinica-core",
+ "rustclinica-glassbox",
+ "rustclinica-ml",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rustclinica-cli"
 version = "0.1.0"
 dependencies = [
@@ -701,6 +712,7 @@ dependencies = [
 name = "rustclinica-engine"
 version = "0.1.0"
 dependencies = [
+ "rustclinica-bias",
  "rustclinica-core",
  "rustclinica-data",
  "rustclinica-explainability",

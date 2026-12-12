@@ -127,10 +127,11 @@ working feature lands (no empty crates).
 | `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce` |
 | `rustclinica-api` | Versioned REST API (Axum, Tokio) | `app() -> Router`, `app_with_store`; binary `rustclinica-server` |
 | `rustclinica-store` | Persisted, integrity-checked experiment records | `Store`, `ExperimentSummary`, `compare` |
+| `rustclinica-bias` | Subgroup performance (fairness screen) | `SubgroupSpec`, `subgroup_analysis`, `FairnessReport` |
 
 Planned next, in order: `rustclinica-statistics` (inferential suite),
 `rustclinica-workflows` (graph representation shared with the visual editor), a database backend
-for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-bias`, `rustclinica-sentinel`,
+for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-sentinel`,
 `rustclinica-agents`.
 
 Dependency policy (ADR 0003): small, mature, permissively licensed crates only (`serde`, `serde_json`,
@@ -178,7 +179,7 @@ change and exclusion is reported against the user's original file.
 **Reproducibility (level 5).** `ExperimentRecord` carries `experiment_id` = SHA-256(dataset hash, canonical
 config, engine version) and `results_sha256` over all deterministic content (timings zeroed).
 `verify_reproduction` re-runs and compares hashes. Native and WebAssembly runs produce identical hashes
-(verified for the sample with the default configuration: `138ef5fd…`).
+(verified for the sample with the default configuration, which includes the subgroup screen: `6911f5ee…`).
 
 ## 8. Rust-native agentic AI architecture (design for Phase 5)
 
@@ -235,6 +236,7 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M5b REST API | `rustclinica-api` exposes inspect/run/reproduce with the same contracts; results identical to direct engine calls | Done |
 | M5c Parquet import | Browser and CLI read Parquet through the same engine path | Done |
 | M5d Experiment store | `rustclinica-store`: save, list, load, compare, delete, with integrity checks; CLI and REST | Done |
+| M5e Subgroup fairness screen | `rustclinica-bias`: test-set metrics per subgroup with intervals, gaps, equalized-odds difference, flags; GlassBox step and web page (brought forward from Phase 4) | Done |
 | M5 Phase 1 completion | Authentication and audit logging before any network exposure; Parquet over the REST API | In progress |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 

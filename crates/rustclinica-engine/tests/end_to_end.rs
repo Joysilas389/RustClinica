@@ -77,10 +77,20 @@ fn full_workflow_runs_and_is_traced() {
             "cross_validate",
             "evaluate_train",
             "evaluate_test",
+            "subgroup_performance",
             "permutation_importance",
             "local_explanations"
         ]
     );
+    // the fairness screen covers the suggested subgroups (sex, age bands)
+    let f = r
+        .fairness
+        .as_ref()
+        .expect("subgroups are suggested for the sample");
+    let cols: Vec<&str> = f.analyses.iter().map(|a| a.column.as_str()).collect();
+    assert_eq!(cols, ["age", "sex"]);
+    let n: usize = f.analyses[1].groups.iter().map(|g| g.n).sum();
+    assert_eq!(n, r.test_evaluation.n);
     // coefficient signs must agree with the documented generating model
     if let rustclinica_ml::TrainedModel::LogisticRegression(m) = &r.model {
         let beta = |name: &str| {
@@ -198,4 +208,34 @@ fn parquet_input_gives_the_same_model_as_csv() {
     assert_eq!(b.trace.steps[0].title, "Import Parquet dataset");
     let rep = rustclinica_engine::verify_reproduction_source(DataSource::Parquet(&pq), &b).unwrap();
     assert!(rep.reproduced);
+}
+
+#[test]
+fn configs_without_subgroups_keep_their_serialised_form() {
+    let csv = rustclinica_engine::sample::generate();
+    let (d, _) = rustclinica_data::read_csv(&csv, &Default::default()).unwrap();
+    let mut cfg = rustclinica_engine::default_config(&d);
+    cfg.subgroups.clear();
+    let json = serde_json::to_string(&cfg).unwrap();
+    assert!(!json.contains("subgroups"));
+    let r = rustclinica_engine::run_pipeline(&csv, &cfg).unwrap();
+    assert!(r.fairness.is_none());
+    assert!(!serde_json::to_string(&r).unwrap().contains("\"fairness\""));
+}
+
+#[test]
+fn bad_subgroup_specs_are_rejected() {
+    let csv = rustclinica_engine::sample::generate();
+    let (d, _) = rustclinica_data::read_csv(&csv, &Default::default()).unwrap();
+    let mut cfg = rustclinica_engine::default_config(&d);
+    cfg.subgroups = vec![rustclinica_bias::SubgroupSpec {
+        column: "heart_rate".into(),
+        cut_points: vec![],
+    }];
+    let e = rustclinica_engine::run_pipeline(&csv, &cfg)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("cut_points"), "{e}");
+    cfg.subgroups[0].column = "outcome".into();
+    assert!(rustclinica_engine::run_pipeline(&csv, &cfg).is_err());
 }

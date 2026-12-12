@@ -99,6 +99,9 @@ pub struct ExperimentRecord {
     /// k-fold cross-validation on the training partition, when enabled.
     #[serde(default)]
     pub cross_validation: Option<crate::cv::CrossValidation>,
+    /// Test-set performance by subgroup, when subgroups are configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fairness: Option<rustclinica_bias::FairnessReport>,
     pub test_predictions: Vec<Prediction>,
     pub trace: Trace,
     /// SHA-256 of every deterministic field (all of the above with timings zeroed).
@@ -137,6 +140,14 @@ pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<Expe
     trace.push(s);
     for c in cfg.features.iter().chain([&cfg.target]) {
         raw.index_of(c)?;
+    }
+    for s in &cfg.subgroups {
+        if s.column == cfg.target {
+            return Err(Error::Config(
+                "the outcome column cannot be a subgroup column".into(),
+            ));
+        }
+        rustclinica_bias::validate_spec(s, &raw)?;
     }
     let profile = profile_dataset(&raw);
     let (quality, s) = assess(&raw, &cfg.plausibility_rules, &cfg.id_columns);
@@ -190,6 +201,20 @@ pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<Expe
         }
     }
     trace.push(s);
+
+    let fairness = if cfg.subgroups.is_empty() {
+        None
+    } else {
+        let (f, s) = rustclinica_bias::subgroup_analysis(
+            &test_ds,
+            &pte,
+            &yte,
+            cfg.threshold,
+            &cfg.subgroups,
+        )?;
+        trace.push(s);
+        Some(f)
+    };
 
     let (importance, s) = permutation_importance(
         &model,
@@ -246,6 +271,7 @@ pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<Expe
         test_evaluation,
         importance,
         cross_validation,
+        fairness,
         test_predictions,
         trace,
         results_sha256: String::new(),

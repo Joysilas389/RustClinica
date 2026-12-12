@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useStore } from '../../lib/store';
 import { EmptyState, PageHeader, PropCell, Stat } from '../../components/ui';
 import { CalibrationChart, RocChart } from '../../components/charts';
@@ -125,7 +126,7 @@ export default function Results() {
             <ul className="list-group list-group-flush small">
               <li className="list-group-item">Good discrimination does not imply good calibration, and neither implies clinical usefulness.</li>
               <li className="list-group-item">One internal split from one source: external validation is needed before any clinical use.</li>
-              <li className="list-group-item">Subgroup performance and fairness are not yet assessed (Bias Intelligence, Phase 4).</li>
+              <li className="list-group-item">{record.fairness ? <>Performance by subgroup is on the <Link to="/app/fairness">Subgroup Fairness</Link> page.</> : 'No subgroup analysis was configured for this experiment.'}</li>
             </ul>
           </div>
         </div>
