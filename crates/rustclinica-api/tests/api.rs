@@ -107,3 +107,114 @@ async fn errors_are_json() {
     .await;
     assert!(s.is_client_error());
 }
+
+async fn call_app(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json")
+        .body(if body.is_null() {
+            Body::empty()
+        } else {
+            Body::from(body.to_string())
+        })
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn experiment_store_endpoints() {
+    let dir = std::env::temp_dir().join(format!("rustclinica-api-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let app = rustclinica_api::app_with_store(Some(rustclinica_store::Store::open(&dir).unwrap()));
+    let null = serde_json::Value::Null;
+
+    let (s, rec) = call_app(
+        &app,
+        "POST",
+        "/api/v1/experiments",
+        serde_json::json!({ "csv": CSV, "save": true, "dataset_name": "sample.csv" }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{rec}");
+    let id = rec["experiment_id"].as_str().unwrap().to_string();
+
+    let (s, list) = call_app(&app, "GET", "/api/v1/experiments", null.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(list[0]["experiment_id"], id.as_str());
+    assert_eq!(list[0]["dataset_name"], "sample.csv");
+
+    let (s, got) = call_app(
+        &app,
+        "GET",
+        &format!("/api/v1/experiments/{}", &id[..10]),
+        null.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(got["results_sha256"], rec["results_sha256"]);
+
+    let (s, rep) = call_app(
+        &app,
+        "POST",
+        "/api/v1/experiments/reproduce",
+        serde_json::json!({ "csv": CSV, "experiment_id": &id[..8] }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{rep}");
+    assert_eq!(rep["reproduced"], true);
+
+    let (s, cmp) = call_app(
+        &app,
+        "GET",
+        &format!("/api/v1/experiments/{id}/compare/{id}"),
+        null.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(cmp["config_differences"], serde_json::json!([]));
+
+    let (s, _) = call_app(&app, "GET", "/api/v1/experiments/..%2Fetc", null.clone()).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    let (s, del) = call_app(
+        &app,
+        "DELETE",
+        &format!("/api/v1/experiments/{id}"),
+        null.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(del["deleted"], id.as_str());
+    let (s, _) = call_app(
+        &app,
+        "GET",
+        &format!("/api/v1/experiments/{id}"),
+        null.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn store_endpoints_without_store_are_404() {
+    let app = rustclinica_api::app();
+    let (s, v) = call_app(&app, "GET", "/api/v1/experiments", serde_json::Value::Null).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert!(v["error"]
+        .as_str()
+        .unwrap()
+        .contains("without an experiment store"));
+}

@@ -1,0 +1,18 @@
+[package]
+name = "rustclinica-store"
+description = "File-backed, tamper-evident store for RustClinica experiment records."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustclinica-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rustclinica-data.workspace = true
+rustclinica-ml.workspace = true

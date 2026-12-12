@@ -655,6 +655,7 @@ dependencies = [
  "http-body-util",
  "rustclinica-data",
  "rustclinica-engine",
+ "rustclinica-store",
  "serde",
  "serde_json",
  "tokio",
@@ -667,6 +668,7 @@ version = "0.1.0"
 dependencies = [
  "rustclinica-data",
  "rustclinica-engine",
+ "rustclinica-store",
  "serde",
  "serde_json",
 ]
@@ -761,6 +763,18 @@ dependencies = [
  "rustclinica-glassbox",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "rustclinica-store"
+version = "0.1.0"
+dependencies = [
+ "rustclinica-data",
+ "rustclinica-engine",
+ "rustclinica-ml",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

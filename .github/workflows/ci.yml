@@ -33,6 +33,13 @@ jobs:
           cargo run -q --release -p rustclinica-cli -- run examples/data/synthetic_deterioration.csv > /tmp/record.json
           cargo run -q --release -p rustclinica-cli -- reproduce examples/data/synthetic_deterioration.csv /tmp/record.json | tee /tmp/repro.json
           grep -q '"reproduced": true' /tmp/repro.json
+      - name: CLI experiment store (save, list, reproduce by id)
+        run: |
+          export RUSTCLINICA_STORE=/tmp/store
+          cargo run -q --release -p rustclinica-cli -- run examples/data/synthetic_deterioration.csv --save > /dev/null
+          cargo run -q --release -p rustclinica-cli -- experiments list
+          ID=$(ls /tmp/store | head -1 | cut -c1-12)
+          cargo run -q --release -p rustclinica-cli -- reproduce examples/data/synthetic_deterioration.csv "$ID" | grep -q '"reproduced": true'
 
   web:
     name: Web (WASM build, typecheck, responsive layout)

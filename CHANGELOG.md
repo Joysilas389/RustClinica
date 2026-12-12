@@ -5,6 +5,10 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* `rustclinica-store`: a file-backed experiment store. Records are saved as JSON with summaries,
+  written atomically, and integrity-checked on save and load (a record edited on disk is reported).
+  CLI: `run --save`, `experiments list|show|compare|delete`, `reproduce <data> <id>`. REST: list,
+  get, delete and compare endpoints, `save` on run and `experiment_id` on reproduce. See ADR 0008.
 * Apache Parquet import (flat schemas; uncompressed, Snappy, gzip, LZ4 or Brotli) in the engine,
   the browser Data Studio and the CLI, plus `rustclinica to-parquet`. Zstandard and the REST API
   are not covered yet. See ADR 0007.

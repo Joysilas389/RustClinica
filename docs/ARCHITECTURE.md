@@ -125,11 +125,12 @@ working feature lands (no empty crates).
 | `rustclinica-engine` | Orchestration and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord` |
 | `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset` |
 | `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce` |
-| `rustclinica-api` | Versioned REST API (Axum, Tokio) | `app() -> Router`; binary `rustclinica-server` |
+| `rustclinica-api` | Versioned REST API (Axum, Tokio) | `app() -> Router`, `app_with_store`; binary `rustclinica-server` |
+| `rustclinica-store` | Persisted, integrity-checked experiment records | `Store`, `ExperimentSummary`, `compare` |
 
 Planned next, in order: `rustclinica-statistics` (inferential suite),
-`rustclinica-workflows` (graph representation shared with the visual editor), `rustclinica-storage`
-(SQLite/PostgreSQL metadata, Parquet artifacts), `rustclinica-bias`, `rustclinica-sentinel`,
+`rustclinica-workflows` (graph representation shared with the visual editor), a database backend
+for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-bias`, `rustclinica-sentinel`,
 `rustclinica-agents`.
 
 Dependency policy (ADR 0003): small, mature, permissively licensed crates only (`serde`, `serde_json`,
@@ -232,7 +233,9 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M4 Delivery | CI green; site deployed on GitHub Pages | Pending first merge |
 | M5a Cross-validation | Stratified k-fold on the training partition with per-fold refitting | Done |
 | M5b REST API | `rustclinica-api` exposes inspect/run/reproduce with the same contracts; results identical to direct engine calls | Done |
-| M5 Phase 1 completion | Parquet import (done: browser + CLI, not yet the REST API); persisted experiment store; authentication before any network exposure | In progress |
+| M5c Parquet import | Browser and CLI read Parquet through the same engine path | Done |
+| M5d Experiment store | `rustclinica-store`: save, list, load, compare, delete, with integrity checks; CLI and REST | Done |
+| M5 Phase 1 completion | Authentication and audit logging before any network exposure; Parquet over the REST API | In progress |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 
 Initial-release acceptance criteria from the master prompt, as of v0.1: open the app ✔, import a dataset
