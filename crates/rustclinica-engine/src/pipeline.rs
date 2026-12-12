@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 /// Version of the [`ExperimentRecord`] JSON schema.
 pub const RECORD_SCHEMA_VERSION: u32 = 1;
 
+/// Engine version string recorded in experiment records.
+pub const ENGINE_VERSION_STR: &str = ENGINE_VERSION;
+
 /// Result of inspecting a dataset before configuring a run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Inspection {
