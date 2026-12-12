@@ -23,9 +23,10 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 | `Evaluation` | ml | n, prevalence, threshold, auroc(+ci), confusion, sensitivity/specificity/ppv/npv/accuracy (Wilson), balanced_accuracy, f1, brier, calibration slope/intercept/in-the-large, calibration_bins, roc_curve | evaluate → UI |
 | `FeatureImportance` | explainability | `{feature, mean_decrease, sd_decrease, repeats}` | permutation → UI |
 | `LocalExplanation` | explainability | `{type: additive, intercept, contributions, log_odds, probability}` or `{type: path, rules, leaf_samples, probability}` | explain_instance → UI |
-| `PipelineConfig` | engine | target, positive_label, features, id_columns, plausibility_rules, implausible_action, drop_duplicates, preprocess, test_fraction, seed, model, threshold, permutation_repeats | UI/CLI → engine |
+| `CrossValidation` | engine | `{folds, results[{fold, train_rows, validation_rows, validation_positives, auroc, brier}], mean_auroc, sd_auroc, mean_brier, sd_brier}` | cv → record → UI |
+| `PipelineConfig` | engine | target, positive_label, features, id_columns, plausibility_rules, implausible_action, drop_duplicates, preprocess, test_fraction, seed, model, threshold, permutation_repeats, cv_folds (default 0 when absent) | UI/CLI → engine |
 | `Inspection` | engine | dataset_sha256, profile, quality, suggested_config | engine → UI |
-| `ExperimentRecord` | engine | schema_version, engine_version, experiment_id, dataset_sha256, config, profile, quality, preprocessor, model, train/test evaluation, importance, test_predictions, trace, results_sha256 | engine → UI, files |
+| `ExperimentRecord` | engine | schema_version, engine_version, experiment_id, dataset_sha256, config, profile, quality, preprocessor, model, train/test evaluation, importance, cross_validation (optional), test_predictions, trace, results_sha256 | engine → UI, files |
 | `ReproductionReport` | engine | dataset_matches, engine_version_matches, original/reproduced hashes, reproduced | engine → UI/CLI |
 
 ## Binding interfaces

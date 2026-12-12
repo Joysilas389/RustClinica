@@ -74,6 +74,7 @@ fn full_workflow_runs_and_is_traced() {
             "encode",
             "scale",
             "train",
+            "cross_validate",
             "evaluate_train",
             "evaluate_test",
             "permutation_importance",
@@ -112,6 +113,39 @@ fn experiments_reproduce_exactly() {
         run_pipeline(COMMITTED, &other).unwrap().results_sha256,
         r.results_sha256
     );
+}
+
+#[test]
+fn cross_validation_reports_every_fold() {
+    let (d, _) = rustclinica_data::read_csv(COMMITTED, &Default::default()).unwrap();
+    let cfg = default_config(&d);
+    assert_eq!(cfg.cv_folds, 5);
+    let r = run_pipeline(COMMITTED, &cfg).unwrap();
+    let cv = r.cross_validation.as_ref().unwrap();
+    assert_eq!(cv.results.len(), 5);
+    let train_rows = r
+        .trace
+        .steps
+        .iter()
+        .find(|s| s.id == "split")
+        .unwrap()
+        .artifacts["train_rows"]
+        .as_u64()
+        .unwrap() as usize;
+    assert_eq!(
+        cv.results.iter().map(|f| f.validation_rows).sum::<usize>(),
+        train_rows
+    );
+    let m = cv.mean_auroc.unwrap();
+    assert!(m > 0.65 && m < 0.95, "cv AUROC {m}");
+    let mut off = cfg.clone();
+    off.cv_folds = 0;
+    let r2 = run_pipeline(COMMITTED, &off).unwrap();
+    assert!(r2.cross_validation.is_none());
+    assert!(r2.trace.steps.iter().all(|s| s.id != "cross_validate"));
+    let mut bad = cfg.clone();
+    bad.cv_folds = 50;
+    assert!(run_pipeline(COMMITTED, &bad).is_err());
 }
 
 #[test]

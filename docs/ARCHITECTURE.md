@@ -176,7 +176,7 @@ change and exclusion is reported against the user's original file.
 **Reproducibility (level 5).** `ExperimentRecord` carries `experiment_id` = SHA-256(dataset hash, canonical
 config, engine version) and `results_sha256` over all deterministic content (timings zeroed).
 `verify_reproduction` re-runs and compares hashes. Native and WebAssembly runs produce identical hashes
-(verified for the sample: `2cd9d4db…`).
+(verified for the sample with the default configuration: `138ef5fd…`).
 
 ## 8. Rust-native agentic AI architecture (design for Phase 5)
 
@@ -208,6 +208,7 @@ Not implemented in v0.1. Design intent, so Phase 1 contracts do not block it:
 | 6 | Encode (`encode`) | `preprocess::fit_encoding` (one-hot, most frequent = reference, explicit missing level) |
 | 7 | Scale (`scale`) | `preprocess::fit_standardizer` (training mean/SD) |
 | 8 | Train (`train`) | `logistic::fit_logistic` (L2, Newton–Raphson/IRLS) or `tree::build` (CART) |
+| 8b | Cross-validate (`cross_validate`) | `split::stratified_kfold` + `cv::cross_validate_folds`: whole pipeline refitted per fold on the training partition |
 | 9–10 | Evaluate train/test | `metrics::{auroc, wilson, calibration}` |
 | 11 | Permutation importance | `permutation::importance_for_feature` |
 | 12 | Local explanations | `local::explain_instance` |
@@ -217,7 +218,7 @@ identifier columns rejected as features; unseen test categories mapped to the re
 
 On the synthetic sample with the default configuration: 1208 rows → 1196 after cleaning (8 duplicates,
 4 missing outcomes; 6 implausible values set to missing), test AUROC 0.794 (95% CI 0.712–0.876),
-calibration slope 0.97. These are results on simulated data and say nothing about clinical validity.
+calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0.762 ± 0.048 (SD). These are results on simulated data and say nothing about clinical validity.
 
 ## 10. Milestones and acceptance criteria
 
@@ -228,7 +229,8 @@ calibration slope 0.97. These are results on simulated data and say nothing abou
 | M2 Browser | Same engine in WebAssembly; identical results hash to native | Done |
 | M3 Interface | Landing page + workspaces; responsive check passes at 6 widths | Done |
 | M4 Delivery | CI green; site deployed on GitHub Pages | Pending first merge |
-| M5 Phase 1 completion | k-fold cross-validation; Parquet/Arrow import; REST API (`rustclinica-api`) with the same contracts; persisted experiment store | Next |
+| M5a Cross-validation | Stratified k-fold on the training partition with per-fold refitting | Done |
+| M5 Phase 1 completion | Parquet/Arrow import; REST API (`rustclinica-api`) with the same contracts; persisted experiment store | Next |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 
 Initial-release acceptance criteria from the master prompt, as of v0.1: open the app ✔, import a dataset
@@ -243,7 +245,7 @@ reproduce it ✔, GlassBox ✔, responsive ✔.
 | Browser memory and speed for large datasets | v0.1 targets datasets up to ~50 MB; the REST API path handles larger data. |
 | Cross-platform numeric drift | `libm` for transcendental functions; IEEE arithmetic elsewhere; hashes verified native vs WASM. Future SIMD or GPU code must preserve this or be flagged non-reproducible. |
 | Misinterpretation of results as clinical evidence | Limitations recorded on each step and shown in the UI; "not a medical device" notices; no causal language. |
-| Single train/test split variance | Warning when fewer than 10 test positives; cross-validation next. |
+| Single train/test split variance | Warning when fewer than 10 test positives; k-fold cross-validation reports the spread across resamples. |
 | Repeated patients across partitions | Documented limitation; group-aware splitting planned. |
 | Hanley–McNeil CI is approximate | Documented; DeLong/bootstrap planned. |
 | Default plausibility rules are heuristic | Shown, editable, and labelled as non-validated. |

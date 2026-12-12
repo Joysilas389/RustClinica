@@ -78,6 +78,27 @@ export default function Results() {
           </div>
         </div>
       </div>
+      {record.cross_validation && (
+        <div className="card mb-4">
+          <div className="card-header fw-semibold d-flex flex-wrap justify-content-between gap-2">
+            <span>{record.cross_validation.folds}-fold cross-validation · training partition</span>
+            <span className="fw-normal small text-body-secondary">
+              AUROC {fmt(record.cross_validation.mean_auroc)} ± {fmt(record.cross_validation.sd_auroc)} (SD) · Brier {fmt(record.cross_validation.mean_brier, 4)} ± {fmt(record.cross_validation.sd_brier, 4)}
+            </span>
+          </div>
+          <div className="table-responsive">
+            <table className="table table-sm align-middle mb-0 data-table">
+              <thead><tr><th scope="col">Fold</th><th scope="col" className="text-end">Fit rows</th><th scope="col" className="text-end">Validation rows (positives)</th><th scope="col" className="text-end">AUROC</th><th scope="col" className="text-end">Brier</th></tr></thead>
+              <tbody>
+                {record.cross_validation.results.map((f) => (
+                  <tr key={f.fold}><td>{f.fold}</td><td className="text-end">{f.train_rows}</td><td className="text-end">{f.validation_rows} ({f.validation_positives})</td><td className="text-end">{fmt(f.auroc)}</td><td className="text-end">{fmt(f.brier, 4)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="card-footer small text-body-secondary">Preprocessing and the model are refitted inside every fold. The spread shows how sensitive performance is to which patients are used for training; the test partition is untouched.</div>
+        </div>
+      )}
       <div className="row g-3">
         <div className="col-lg-8">
           <div className="card">

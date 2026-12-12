@@ -4,6 +4,13 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 
 ## [0.1.0] - Unreleased
 
+### Added (after initial merge)
+* Stratified k-fold cross-validation on the training partition (`cv_folds`, default 5), refitting
+  preprocessing and the model inside each fold, with a GlassBox step and a Results-page table.
+
+### Fixed
+* Plausibility-rule cleaning is linear-time, and several rules on one column now compose.
+
 ### Added
 * Phase 0 architecture report, ADRs 0001–0005 and the shared interface registry.
 * Rust workspace: `core`, `glassbox`, `data`, `quality`, `features`, `ml`, `explainability`, `engine`,
