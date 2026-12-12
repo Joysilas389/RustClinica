@@ -10,6 +10,7 @@
 //! → permutation importance → local explanations → experiment record.
 
 pub mod config;
+pub mod cv;
 pub mod pipeline;
 pub mod sample;
 

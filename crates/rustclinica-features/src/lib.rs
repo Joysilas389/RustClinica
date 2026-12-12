@@ -15,5 +15,5 @@ pub mod target;
 pub use preprocess::{
     fit_transform, DesignMatrix, FittedPreprocessor, Imputation, PreprocessConfig, Scaling,
 };
-pub use split::{stratified_split, Split};
+pub use split::{stratified_kfold, stratified_split, Split};
 pub use target::binary_target;

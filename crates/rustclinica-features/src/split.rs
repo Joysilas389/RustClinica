@@ -77,6 +77,29 @@ fn stratify(y: &[f64], test_fraction: f64, seed: u64) -> Split {
 }
 // @glassbox:end stratify
 
+// @glassbox:begin stratified_kfold
+/// Assign each position to one of `k` folds, stratified by the binary outcome:
+/// within each class, positions are shuffled with a seeded generator and dealt
+/// round-robin, so every fold keeps (almost exactly) the outcome prevalence.
+pub fn stratified_kfold(y: &[f64], k: usize, seed: u64) -> Vec<usize> {
+    let mut rng = Rng::new(seed);
+    let mut fold = vec![0usize; y.len()];
+    let mut next = 0usize;
+    for class in [0.0, 1.0] {
+        let mut idx: Vec<usize> = (0..y.len()).filter(|&i| y[i] == class).collect();
+        rng.shuffle(&mut idx);
+        for i in idx {
+            fold[i] = next % k;
+            next += 1;
+        }
+    }
+    fold
+}
+// @glassbox:end stratified_kfold
+
+/// Source of this module, for GlassBox records created elsewhere.
+pub const SPLIT_SOURCE: &str = SOURCE;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +115,20 @@ mod tests {
         assert_eq!(s.test.iter().filter(|&&i| y[i] == 1.0).count(), 5);
         assert!(s.train.iter().all(|i| !s.test.contains(i)));
         assert_eq!(s.train.len() + s.test.len(), 100);
+    }
+
+    #[test]
+    fn kfold_is_balanced_and_stratified() {
+        let y: Vec<f64> = (0..100)
+            .map(|i| if i % 5 == 0 { 1.0 } else { 0.0 })
+            .collect();
+        let f = stratified_kfold(&y, 5, 3);
+        for k in 0..5 {
+            let members: Vec<usize> = (0..100).filter(|&i| f[i] == k).collect();
+            assert_eq!(members.len(), 20);
+            assert_eq!(members.iter().filter(|&&i| y[i] == 1.0).count(), 4);
+        }
+        assert_eq!(f, stratified_kfold(&y, 5, 3));
     }
 
     #[test]

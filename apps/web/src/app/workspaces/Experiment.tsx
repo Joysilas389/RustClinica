@@ -201,6 +201,7 @@ export default function Experiment() {
                   </>
                 )}
                 <div className="col-sm-6 col-lg-4"><Num id="thr" label="Decision threshold" value={config.threshold} step={0.05} min={0} max={1} onChange={(v) => set({ threshold: v })} help="For sensitivity, specificity, PPV, NPV" /></div>
+                <div className="col-sm-6 col-lg-4"><Num id="cv" label="Cross-validation folds" value={config.cv_folds ?? 0} min={0} max={20} onChange={(v) => set({ cv_folds: Math.max(0, Math.min(20, Math.floor(v))) })} help="On the training partition; 0 = off" /></div>
                 <div className="col-sm-6 col-lg-4"><Num id="rep" label="Permutation repeats" value={config.permutation_repeats} min={1} max={50} onChange={(v) => set({ permutation_repeats: v })} /></div>
               </div>
             </div>
@@ -211,7 +212,7 @@ export default function Experiment() {
             <div className="card-body">
               <h2 className="h6 fw-semibold">Run experiment</h2>
               <p className="small text-body-secondary">
-                Pipeline: clean → stratified split → impute → encode → scale → train → evaluate → explain. All statistics are fitted on
+                Pipeline: clean → stratified split → impute → encode → scale → train → cross-validate → evaluate → explain. All statistics are fitted on
                 the training partition only.
               </p>
               <button className="btn btn-primary w-100" onClick={run} disabled={busy || engineState !== 'ready' || config.features.length === 0}>

@@ -22,9 +22,10 @@ A complete, tested clinical ML workflow, executed by Rust:
 5. **Split** train/test, stratified and seeded
 6. **Impute, encode and scale**, fitted on training data only
 7. **Train** L2-penalised logistic regression (Newton–Raphson) or a CART decision tree
-8. **Evaluate** AUROC with CI, sensitivity, specificity, PPV, NPV (Wilson CIs), Brier score, calibration
-9. **Explain** with permutation importance and exact per-prediction explanations
-10. **Record** a reproducible experiment with a GlassBox trace and a results hash
+8. **Cross-validate** with stratified k-fold on the training partition
+9. **Evaluate** AUROC with CI, sensitivity, specificity, PPV, NPV (Wilson CIs), Brier score, calibration
+10. **Explain** with permutation importance and exact per-prediction explanations
+11. **Record** a reproducible experiment with a GlassBox trace and a results hash
 
 **GlassBox** shows, for every step, why it ran, the mathematics, parameters, fitted values, warnings,
 limitations, timings, each changed value and excluded row traced back to its original row, and the

@@ -23,6 +23,10 @@ pub struct PipelineConfig {
     pub model: ModelConfig,
     pub threshold: f64,
     pub permutation_repeats: usize,
+    /// Stratified k-fold cross-validation on the training partition (0 or 1 = off).
+    /// Records written before this field existed load with cross-validation off.
+    #[serde(default)]
+    pub cv_folds: usize,
 }
 
 fn looks_like_id(name: &str) -> bool {
@@ -113,5 +117,6 @@ pub fn default_config(d: &Dataset) -> PipelineConfig {
         },
         threshold: 0.5,
         permutation_repeats: 10,
+        cv_folds: 5,
     }
 }

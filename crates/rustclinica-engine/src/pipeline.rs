@@ -63,6 +63,9 @@ pub struct ExperimentRecord {
     pub train_evaluation: Evaluation,
     pub test_evaluation: Evaluation,
     pub importance: Vec<FeatureImportance>,
+    /// k-fold cross-validation on the training partition, when enabled.
+    #[serde(default)]
+    pub cross_validation: Option<crate::cv::CrossValidation>,
     pub test_predictions: Vec<Prediction>,
     pub trace: Trace,
     /// SHA-256 of every deterministic field (all of the above with timings zeroed).
@@ -130,6 +133,14 @@ pub fn run_pipeline(csv: &str, cfg: &PipelineConfig) -> Result<ExperimentRecord>
     let (model, s) = train(&xtr.rows, &ytr, &xtr.feature_names, &cfg.model)?;
     trace.push(s);
 
+    let cross_validation = if cfg.cv_folds >= 2 {
+        let (cv, s) = crate::cv::cross_validate(&train_ds, &ytr, cfg)?;
+        trace.push(s);
+        Some(cv)
+    } else {
+        None
+    };
+
     let ptr = model.predict_proba_batch(&xtr.rows);
     let pte = model.predict_proba_batch(&xte.rows);
     let (train_evaluation, s) = evaluate(&ptr, &ytr, cfg.threshold, "train");
@@ -196,6 +207,7 @@ pub fn run_pipeline(csv: &str, cfg: &PipelineConfig) -> Result<ExperimentRecord>
         train_evaluation,
         test_evaluation,
         importance,
+        cross_validation,
         test_predictions,
         trace,
         results_sha256: String::new(),

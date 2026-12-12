@@ -76,6 +76,8 @@ export interface PipelineConfig {
   model: ModelConfig;
   threshold: number;
   permutation_repeats: number;
+  /** Stratified k-fold cross-validation on the training partition; 0 = off. */
+  cv_folds: number;
 }
 
 export interface Inspection {
@@ -145,6 +147,23 @@ export interface Evaluation {
   roc_curve: [number, number, number | null][];
 }
 
+export interface FoldResult {
+  fold: number;
+  train_rows: number;
+  validation_rows: number;
+  validation_positives: number;
+  auroc: number | null;
+  brier: number;
+}
+export interface CrossValidation {
+  folds: number;
+  results: FoldResult[];
+  mean_auroc: number | null;
+  sd_auroc: number | null;
+  mean_brier: number;
+  sd_brier: number | null;
+}
+
 export interface FeatureImportance {
   feature: string;
   mean_decrease: number;
@@ -180,6 +199,7 @@ export interface ExperimentRecord {
   train_evaluation: Evaluation;
   test_evaluation: Evaluation;
   importance: FeatureImportance[];
+  cross_validation?: CrossValidation | null;
   test_predictions: Prediction[];
   trace: { steps: StepRecord[] };
   results_sha256: string;
