@@ -1,0 +1,39 @@
+// Workspace navigation, shared by the shell (sidebar, breadcrumbs) and page headers.
+export interface NavItem {
+  to: string;
+  icon: string;
+  label: string;
+  end?: boolean;
+  /** One-line description shown in the command palette and on the dashboard. */
+  hint: string;
+}
+
+export const NAV: { group: string; items: NavItem[] }[] = [
+  { group: 'Overview', items: [{ to: '/app', icon: 'bi-grid-1x2', label: 'Mission Control', end: true, hint: 'Pipeline status, key metrics and next steps' }] },
+  {
+    group: 'Workflow',
+    items: [
+      { to: '/app/data', icon: 'bi-database', label: 'Data Studio', hint: 'Import, profile and explore a cohort' },
+      { to: '/app/quality', icon: 'bi-shield-check', label: 'Data Quality', hint: 'Plausibility, duplicates, missingness, outliers' },
+      { to: '/app/experiment', icon: 'bi-sliders', label: 'Experiment Design', hint: 'Outcome, features, cleaning, split, model' },
+      { to: '/app/results', icon: 'bi-graph-up', label: 'Model Evaluation', hint: 'Discrimination, calibration, comparison' },
+      { to: '/app/explain', icon: 'bi-lightbulb', label: 'Explainability', hint: 'Importance and per-patient explanations' },
+      { to: '/app/fairness', icon: 'bi-people', label: 'Subgroup Fairness', hint: 'Performance by patient group' },
+      { to: '/app/validation', icon: 'bi-hospital', label: 'External Validation', hint: 'The frozen model on a new cohort' },
+    ],
+  },
+  {
+    group: 'Transparency',
+    items: [
+      { to: '/app/glassbox', icon: 'bi-eye', label: 'GlassBox', hint: 'Every step, its parameters and the Rust that ran' },
+      { to: '/app/experiments', icon: 'bi-journal-check', label: 'Experiments', hint: 'History, integrity checks, reproduction' },
+    ],
+  },
+  { group: 'Project', items: [{ to: '/app/roadmap', icon: 'bi-signpost-split', label: 'Roadmap', hint: 'What exists and what comes next' }] },
+];
+
+export function findNav(pathname: string): { group: string; item: NavItem } | null {
+  const p = pathname.replace(/\/$/, '') || '/app';
+  for (const g of NAV) for (const item of g.items) if (item.to === p) return { group: g.group, item };
+  return null;
+}

@@ -55,6 +55,13 @@ export function RocChart({ points, label }: { points: [number, number, number | 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="viz" role="img" aria-label={label}>
       <UnitAxes xLabel="1 − specificity (false-positive rate)" yLabel="Sensitivity (true-positive rate)" />
+      <defs>
+        <linearGradient id="roc-area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--viz-series-1)" stopOpacity={0.22} />
+          <stop offset="100%" stopColor="var(--viz-series-1)" stopOpacity={0.02} />
+        </linearGradient>
+      </defs>
+      {points.length > 1 && <path d={`${d}L${sx(points[points.length - 1][0])},${sy(0)}L${sx(points[0][0])},${sy(0)}Z`} fill="url(#roc-area)" stroke="none" />}
       <line x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} stroke={REF} strokeDasharray="4 4" strokeWidth={1} />
       <path d={d} fill="none" stroke={SERIES} strokeWidth={2} strokeLinejoin="round" />
       {hp && (

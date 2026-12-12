@@ -15,7 +15,8 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
 const CAPABILITIES: { icon: string; title: string; text: string; status: Status; phase?: string }[] = [
   { icon: 'bi-database-check', title: 'Clinical Data Intelligence', text: 'CSV and Parquet import with explicit missing values, schema inference, profiling and source-row lineage.', status: 'available' },
   { icon: 'bi-shield-check', title: 'Data Quality', text: 'Missingness, duplicates, physiological plausibility rules and outlier flags, without silently changing data.', status: 'available' },
-  { icon: 'bi-diagram-3', title: 'Machine Learning', text: 'Ridge and LASSO logistic regression, decision trees, random forests and gradient boosting on leakage-safe pipelines, compared side by side.', status: 'available' },
+  { icon: 'bi-diagram-3', title: 'Machine Learning', text: 'Ridge and LASSO logistic regression, decision trees, random forests and gradient boosting on leakage-safe pipelines, with penalties tuned by cross-validation and models compared side by side.', status: 'available' },
+  { icon: 'bi-hospital', title: 'External Validation', text: 'Apply a frozen model to a new cohort: discrimination, calibration, observed/expected ratio and case-mix shift, with recalibration flagged and never applied silently.', status: 'available' },
   { icon: 'bi-eye', title: 'GlassBox', text: 'Every step records inputs, method, parameters, the exact Rust source that ran, changes, exclusions and timings.', status: 'available' },
   { icon: 'bi-lightbulb', title: 'Explainability', text: 'Permutation importance on held-out data and exact per-prediction explanations.', status: 'available' },
   { icon: 'bi-calculator', title: 'Statistical Computing', text: 'Descriptive statistics, Wilson and Hanley–McNeil intervals and calibration today; inferential suite next.', status: 'foundation', phase: 'Phase 3' },
@@ -27,6 +28,14 @@ const CAPABILITIES: { icon: string; title: string; text: string; status: Status;
   { icon: 'bi-broadcast', title: 'Sentinel Monitoring', text: 'Drift, calibration decay and model assurance that separates warnings from confirmed failure.', status: 'planned', phase: 'Phase 4' },
   { icon: 'bi-clipboard2-pulse', title: 'Clinical Trials', text: 'Design, power, randomisation and analysis planning aligned with CONSORT and ICH E9(R1).', status: 'planned', phase: 'Phase 5' },
   { icon: 'bi-robot', title: 'Agentic Clinical AI', text: 'A Rust-native agent runtime with typed tools, permissions, approval gates and full traces.', status: 'planned', phase: 'Phase 5' },
+];
+
+// Facts about the codebase, not performance claims.
+const PROOF: [string, string][] = [
+  ['14', 'Rust crates, one engine'],
+  ['5', 'clinical model families'],
+  ['0', 'Python runtime dependencies'],
+  ['Every', 'step traced to its Rust source'],
 ];
 
 const PIPELINE = ['Import', 'Profile', 'Quality', 'Clean', 'Split', 'Impute', 'Encode', 'Scale', 'Train', 'Evaluate', 'Explain', 'Record'];
@@ -69,7 +78,7 @@ export default function Landing() {
           <div className="row align-items-center g-4">
             <div className="col-lg-6 hero-copy">
               <span className="badge rounded-pill hero-pill mb-3"><i className="bi bi-gear-wide-connected me-1" aria-hidden="true" />Rust-native · open source · v0.1 preview</span>
-              <h1 className="display-5 fw-bold lh-sm">The Clinical Intelligence Computing Framework</h1>
+              <h1 className="display-5 fw-bold lh-sm hero-title">The <span className="text-gradient">Clinical Intelligence</span> Computing Framework</h1>
               <p className="lead hero-lead mt-3">
                 RustClinica is a Rust-native ecosystem for clinical machine learning, statistics and research, built so that you can see
                 exactly what happened to your data and your models.
@@ -94,6 +103,17 @@ export default function Landing() {
               </div>
             </div>
           </div>
+          <dl className="hero-proof row g-0 mt-5 mb-0">
+            {PROOF.map(([v, k]) => (
+              <div className="col-6 col-md-3" key={k}>
+                <dt className="visually-hidden">{k}</dt>
+                <dd className="mb-0">
+                  <span className="proof-v">{v}</span>
+                  <span className="proof-k">{k}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </header>
 

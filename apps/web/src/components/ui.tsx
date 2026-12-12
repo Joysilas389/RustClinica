@@ -1,17 +1,23 @@
-import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import type { CSSProperties, ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { findNav } from '../app/nav';
 import type { Proportion, Severity } from '../lib/types';
 import { fmt } from '../lib/format';
 
 export function PageHeader({ icon, title, subtitle, actions }: { icon: string; title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+  const { pathname } = useLocation();
+  const nav = findNav(pathname);
   return (
-    <div className="d-flex flex-column flex-md-row align-items-md-end justify-content-between gap-3 mb-4">
-      <div className="min-w-0">
-        <h1 className="h3 mb-1 d-flex align-items-center gap-2">
-          <i className={`bi ${icon} text-primary`} aria-hidden="true" />
-          {title}
-        </h1>
-        {subtitle && <p className="text-body-secondary mb-0">{subtitle}</p>}
+    <div className="page-header d-flex flex-column flex-md-row align-items-md-end justify-content-between gap-3">
+      <div className="min-w-0 d-flex gap-3 align-items-start">
+        <span className="page-icon d-none d-sm-inline-flex" aria-hidden="true">
+          <i className={`bi ${icon}`} />
+        </span>
+        <div className="min-w-0">
+          {nav && <div className="page-eyebrow">{nav.group}</div>}
+          <h1 className="page-title mb-1">{title}</h1>
+          {subtitle && <p className="page-subtitle mb-0">{subtitle}</p>}
+        </div>
       </div>
       {actions && <div className="d-flex flex-wrap gap-2 flex-shrink-0">{actions}</div>}
     </div>
@@ -33,16 +39,20 @@ export function EmptyState({ icon, title, children, to, cta }: { icon: string; t
   );
 }
 
-export function Stat({ label, value, hint, icon }: { label: string; value: ReactNode; hint?: ReactNode; icon?: string }) {
+export function Stat({ label, value, hint, icon, accent }: { label: string; value: ReactNode; hint?: ReactNode; icon?: string; accent?: string }) {
   return (
-    <div className="card h-100 stat-card">
+    <div className="card h-100 stat-card" style={accent ? ({ '--stat-accent': accent } as CSSProperties) : undefined}>
       <div className="card-body">
-        <div className="small text-body-secondary d-flex align-items-center gap-1">
-          {icon && <i className={`bi ${icon}`} aria-hidden="true" />}
-          {label}
+        <div className="d-flex align-items-start justify-content-between gap-2">
+          <div className="stat-label">{label}</div>
+          {icon && (
+            <span className="stat-icon" aria-hidden="true">
+              <i className={`bi ${icon}`} />
+            </span>
+          )}
         </div>
-        <div className="fs-4 fw-semibold mt-1 text-break">{value}</div>
-        {hint && <div className="small text-body-secondary mt-1">{hint}</div>}
+        <div className="stat-value mt-1 text-break">{value}</div>
+        {hint && <div className="stat-hint mt-1">{hint}</div>}
       </div>
     </div>
   );

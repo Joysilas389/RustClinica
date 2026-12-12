@@ -5,6 +5,13 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Web app redesign as a clinical intelligence console: dark sidebar with grouped workspaces and a
+  live engine card, a topbar with breadcrumbs, dataset and experiment context and engine status,
+  Inter and JetBrains Mono type, and a refreshed card, table and page-header system. The dashboard
+  is now Mission Control: the current experiment's headline metrics, every recorded pipeline step
+  with timings and warnings, quality and audit-trail tiles, a GlassBox activity feed and recent
+  experiments. The ROC curve has a shaded area, and the landing page has a sharper hero with
+  codebase facts. Still Bootstrap 5; no new UI framework.
 * Browser experiments persist: full records are kept in IndexedDB and the latest reopens after a
   reload; any stored record can be reopened from Experiments. Records from your own data are kept
   only with explicit opt-in, and can all be deleted. Stored and imported records are

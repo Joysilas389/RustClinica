@@ -22,7 +22,7 @@ for (const width of widths) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(`${base}#/app/data`);
-  await page.locator('.badge.text-bg-success', { hasText: 'ready' }).waitFor({ timeout: 20000 });
+  await page.locator('.engine-badge.ready').waitFor({ timeout: 20000 });
   await page.getByRole('button', { name: /Synthetic sample/ }).click();
   await page.getByText('Columns', { exact: true }).first().waitFor();
   await page.goto(`${base}#/app/experiment`);
@@ -45,7 +45,7 @@ for (const width of widths) {
     // Records from the synthetic sample are kept in IndexedDB and reopen after a reload.
     await page.goto(`${base}#/app/experiments`);
     await page.reload();
-    await page.locator('.badge.text-bg-success', { hasText: 'ready' }).waitFor({ timeout: 20000 });
+    await page.locator('.engine-badge.ready').waitFor({ timeout: 20000 });
     const restored = await page.getByText('Current experiment').waitFor({ timeout: 10000 }).then(() => true, () => false);
     console.log(`${restored ? 'ok  ' : 'FAIL'} ${width}px latest experiment reopens after reload`);
     if (!restored) failures++;
