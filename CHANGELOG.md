@@ -5,6 +5,8 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* `rustclinica-api`: versioned REST API (`/api/v1`: health, sample, inspect, experiments, reproduce)
+  on Axum, calling the same engine as the web app and CLI; binds to localhost by default.
 * Stratified k-fold cross-validation on the training partition (`cv_folds`, default 5), refitting
   preprocessing and the model inside each fold, with a GlassBox step and a Results-page table.
 

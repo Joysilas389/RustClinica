@@ -97,7 +97,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
 | 21 Workflow | `rustclinica-engine` pipeline (linear workflow) | Done (visual editor: Phase 2) |
 | 22 Frontend & UX | Bootstrap design system, landing page, app shell, 9 workspaces | Done |
-| 25 API & Integration | WASM + CLI JSON contracts | Done (REST: next) |
+| 25 API & Integration | WASM, CLI and REST (`/api/v1`) JSON contracts | Done |
 | 28 Testing & Verification | Rust unit/integration tests, reference values, layout tests | Done |
 | 29 Documentation | README, this report, ADRs, data docs | Done |
 | 30 Integration & Release | CI, Pages deployment, CHANGELOG | Done |
@@ -125,8 +125,9 @@ working feature lands (no empty crates).
 | `rustclinica-engine` | Orchestration and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord` |
 | `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset` |
 | `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce` |
+| `rustclinica-api` | Versioned REST API (Axum, Tokio) | `app() -> Router`; binary `rustclinica-server` |
 
-Planned next, in order: `rustclinica-api` (Axum REST), `rustclinica-statistics` (inferential suite),
+Planned next, in order: `rustclinica-statistics` (inferential suite),
 `rustclinica-workflows` (graph representation shared with the visual editor), `rustclinica-storage`
 (SQLite/PostgreSQL metadata, Parquet artifacts), `rustclinica-bias`, `rustclinica-sentinel`,
 `rustclinica-agents`.
@@ -230,7 +231,8 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M3 Interface | Landing page + workspaces; responsive check passes at 6 widths | Done |
 | M4 Delivery | CI green; site deployed on GitHub Pages | Pending first merge |
 | M5a Cross-validation | Stratified k-fold on the training partition with per-fold refitting | Done |
-| M5 Phase 1 completion | Parquet/Arrow import; REST API (`rustclinica-api`) with the same contracts; persisted experiment store | Next |
+| M5b REST API | `rustclinica-api` exposes inspect/run/reproduce with the same contracts; results identical to direct engine calls | Done |
+| M5 Phase 1 completion | Parquet/Arrow import; persisted experiment store; authentication before any network exposure | Next |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 
 Initial-release acceptance criteria from the master prompt, as of v0.1: open the app ✔, import a dataset

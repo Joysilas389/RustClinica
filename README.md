@@ -44,6 +44,10 @@ cargo test --workspace
 cargo run --release -p rustclinica-cli -- run examples/data/synthetic_deterioration.csv > record.json
 cargo run --release -p rustclinica-cli -- reproduce examples/data/synthetic_deterioration.csv record.json
 
+# REST API (binds 127.0.0.1:8080; no authentication yet, so do not expose it publicly)
+cargo run --release -p rustclinica-api --bin rustclinica-server
+curl -s localhost:8080/api/v1/health
+
 # Web app
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.100
@@ -70,6 +74,7 @@ crates/
   rustclinica-engine          Pipeline execution, experiment records, reproducibility
   rustclinica-wasm            WebAssembly bindings
   rustclinica-cli             Command-line interface
+  rustclinica-api             Versioned REST API (Axum) over the same engine
 apps/web                      React + TypeScript + Bootstrap 5 frontend
 examples/data                 Synthetic sample dataset (documented, no real patients)
 docs/                         Architecture report, ADRs, interface registry

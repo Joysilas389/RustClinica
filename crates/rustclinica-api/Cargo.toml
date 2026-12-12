@@ -1,0 +1,24 @@
+[package]
+name = "rustclinica-api"
+description = "Versioned REST API (Axum) over the RustClinica engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "rustclinica-server"
+path = "src/main.rs"
+
+[dependencies]
+rustclinica-engine.workspace = true
+rustclinica-data.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

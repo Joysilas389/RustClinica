@@ -36,3 +36,7 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   All return JSON; failures return `{"error": "..."}`.
 * **CLI** (`rustclinica`): `sample`, `inspect <csv>`, `config <csv>`, `run <csv> [config.json]`,
   `reproduce <csv> <record.json>`, `version`.
+* **REST** (`rustclinica-api`, binary `rustclinica-server`): `GET /api/v1/health`, `GET /api/v1/sample`,
+  `POST /api/v1/inspect` (CSV body → `Inspection`), `POST /api/v1/experiments` (`{csv, config?}` →
+  `ExperimentRecord`), `POST /api/v1/experiments/reproduce` (`{csv, record}` → `ReproductionReport`).
+  Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.

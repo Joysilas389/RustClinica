@@ -13,5 +13,6 @@ affected version. We aim to acknowledge reports within 7 days.
   legal, ethical and institutional authorisation.
 * The repository must never contain secrets, API keys, credentials or real patient data. Configuration
   is supplied through environment variables (see `apps/web/.env.example`).
-* RustClinica v0.1 has no authentication, access control or audit storage: it is not suitable for
+* RustClinica v0.1 (including `rustclinica-server`, which binds to localhost by default) has no
+  authentication, access control or audit storage: it is not suitable for
   multi-user or production deployment yet. These are planned for the server deployment (Phase 6).
