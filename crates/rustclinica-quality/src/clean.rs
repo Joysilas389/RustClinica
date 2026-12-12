@@ -5,6 +5,7 @@ use crate::rules::PlausibilityRule;
 use rustclinica_core::{Column, Dataset, Result, Value};
 use rustclinica_glassbox::{Implementation, StepBuilder, StepRecord, ValueChange};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 const SOURCE: &str = include_str!("clean.rs");
 
@@ -60,12 +61,12 @@ fn apply_cleaning(d: &Dataset, cfg: &CleaningConfig, step: &mut StepBuilder) -> 
     }
     let mut work = d.clone();
     for rule in &cfg.plausibility_rules {
-        let bad_ids = check_plausibility(d, rule)?;
+        let bad_ids: HashSet<usize> = check_plausibility(d, rule)?.into_iter().collect();
         if bad_ids.is_empty() || cfg.implausible_action == ImplausibleAction::Keep {
             continue;
         }
         let j = d.index_of(&rule.column)?;
-        let mut values = d.columns()[j].as_numeric().unwrap_or_default().to_vec();
+        let mut values = work.columns()[j].as_numeric().unwrap_or_default().to_vec();
         for (i, rid) in d.row_ids().iter().enumerate() {
             if !bad_ids.contains(rid) || excluded[i] {
                 continue;
