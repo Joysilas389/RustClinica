@@ -42,7 +42,17 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   `run_pipeline_source` and `verify_reproduction_source`; the CSV functions delegate to these. The
   dataset hash is over the file bytes, so the same table as CSV and as Parquet has different
   `dataset_sha256` and `results_sha256` (the ingestion step differs) but trains the same model.
+* **Experiment store** (`rustclinica-store`): `Store::{open, open_default, save, list, load, delete,
+  resolve}` and `compare(a, b)`. One directory (`$RUSTCLINICA_STORE`, default
+  `.rustclinica/experiments`) holding `<id>.record.json` and `<id>.summary.json`. Ids are 64-char hex;
+  prefixes of 6+ characters are accepted. `save` and `load` recompute `results_sha256` and refuse a
+  record that does not match it.
+* **CLI store commands**: `run <data> [config.json] --save`, `reproduce <data> <id>`,
+  `experiments list | show <id> | compare <a> <b> | delete <id>`.
 * **REST** (`rustclinica-api`, binary `rustclinica-server`): `GET /api/v1/health`, `GET /api/v1/sample`,
-  `POST /api/v1/inspect` (CSV body → `Inspection`), `POST /api/v1/experiments` (`{csv, config?}` →
-  `ExperimentRecord`), `POST /api/v1/experiments/reproduce` (`{csv, record}` → `ReproductionReport`).
-  CSV only for now. Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.
+  `POST /api/v1/inspect` (CSV body → `Inspection`), `POST /api/v1/experiments`
+  (`{csv, config?, save?, dataset_name?}` → `ExperimentRecord`), `POST /api/v1/experiments/reproduce`
+  (`{csv, record}` or `{csv, experiment_id}` → `ReproductionReport`), and, with a store,
+  `GET /api/v1/experiments` (`[ExperimentSummary]`), `GET|DELETE /api/v1/experiments/{id}` and
+  `GET /api/v1/experiments/{a}/compare/{b}` (`ExperimentComparison`). Store errors: 404 not found or no
+  store, 400 bad id, 409 integrity failure. CSV only for now. Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.

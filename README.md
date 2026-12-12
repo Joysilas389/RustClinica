@@ -48,6 +48,12 @@ cargo run --release -p rustclinica-cli -- reproduce examples/data/synthetic_dete
 cargo run --release -p rustclinica-cli -- to-parquet examples/data/synthetic_deterioration.csv sample.parquet
 cargo run --release -p rustclinica-cli -- run sample.parquet > record.json
 
+# Save experiments, then list, compare and reproduce them by id (store: $RUSTCLINICA_STORE,
+# default .rustclinica/experiments)
+cargo run --release -p rustclinica-cli -- run examples/data/synthetic_deterioration.csv --save > /dev/null
+cargo run --release -p rustclinica-cli -- experiments list
+cargo run --release -p rustclinica-cli -- experiments compare <id-a> <id-b>
+
 # REST API (binds 127.0.0.1:8080; no authentication yet, so do not expose it publicly)
 cargo run --release -p rustclinica-api --bin rustclinica-server
 curl -s localhost:8080/api/v1/health
@@ -79,6 +85,7 @@ crates/
   rustclinica-wasm            WebAssembly bindings
   rustclinica-cli             Command-line interface
   rustclinica-api             Versioned REST API (Axum) over the same engine
+  rustclinica-store           Persisted, integrity-checked experiment records
 apps/web                      React + TypeScript + Bootstrap 5 frontend
 examples/data                 Synthetic sample dataset (documented, no real patients)
 docs/                         Architecture report, ADRs, interface registry

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/rustclinica-core", "crates/rustclinica-glassbox", "crates/rustclinica-data", "crates/rustclinica-quality", "crates/rustclinica-features", "crates/rustclinica-ml", "crates/rustclinica-explainability", "crates/rustclinica-engine", "crates/rustclinica-cli", "crates/rustclinica-wasm", "crates/rustclinica-api"]
+members = ["crates/rustclinica-core", "crates/rustclinica-glassbox", "crates/rustclinica-data", "crates/rustclinica-quality", "crates/rustclinica-features", "crates/rustclinica-ml", "crates/rustclinica-explainability", "crates/rustclinica-engine", "crates/rustclinica-cli", "crates/rustclinica-wasm", "crates/rustclinica-api", "crates/rustclinica-store"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,6 +28,7 @@ rustclinica-features = { path = "crates/rustclinica-features" }
 rustclinica-ml = { path = "crates/rustclinica-ml" }
 rustclinica-explainability = { path = "crates/rustclinica-explainability" }
 rustclinica-engine = { path = "crates/rustclinica-engine" }
+rustclinica-store = { path = "crates/rustclinica-store" }
 
 [profile.release]
 opt-level = 3
