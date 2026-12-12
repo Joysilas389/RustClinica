@@ -23,18 +23,41 @@
 //! Errors are `{"error": "..."}` with status 400 (unreadable request) or 422
 //! (the engine rejected the data or configuration).
 //!
-//! **Security:** v0.1 has no authentication or access control. The server binds
-//! to `127.0.0.1` by default and must not be exposed to untrusted networks or
-//! used with identifiable patient data until the governance layer (Phase 6) exists.
+//! ## Data formats
+//!
+//! `POST /inspect` takes CSV text, or Parquet bytes when the content type is
+//! `application/vnd.apache.parquet` or `application/octet-stream`. Run and
+//! reproduce requests take either `csv` (text) or `parquet_base64` (standard
+//! base64 of the file).
+//!
+//! ## Security
+//!
+//! With a token registry ([`ApiConfig::auth`]) every endpoint except `/health`
+//! needs `Authorization: Bearer <token>`; roles are `viewer` (GET), `analyst`
+//! (inspect, run, reproduce, save) and `admin` (delete). Missing or unknown
+//! tokens get 401, insufficient roles 403. With an audit log
+//! ([`ApiConfig::audit`]) every request is appended to a hash-chained log; if
+//! the log cannot be written the request fails (fail closed). The server binary
+//! refuses to listen on a non-loopback address without tokens. This is
+//! research software: transport security (TLS) must come from a reverse proxy,
+//! and identifiable patient data needs institutional approval before use.
 
-use axum::extract::{DefaultBodyLimit, Path, State};
+pub mod audit;
+pub mod auth;
+
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use axum::http::HeaderMap;
 use axum::http::{header, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine as _;
 use rustclinica_engine::pipeline::RECORD_SCHEMA_VERSION;
 use rustclinica_engine::{
-    default_config, inspect, run_pipeline, verify_reproduction, ExperimentRecord, PipelineConfig,
+    default_config, inspect_source, run_pipeline_source, verify_reproduction_source, DataSource,
+    ExperimentRecord, PipelineConfig,
 };
 use rustclinica_store::{compare, ExperimentComparison, ExperimentSummary, Store, StoreError};
 use serde::Deserialize;
@@ -69,10 +92,111 @@ impl From<StoreError> for ApiError {
     }
 }
 
-/// Shared server state: the experiment store, when one is configured.
+/// Server configuration. All parts are optional; see the crate docs.
+#[derive(Default)]
+pub struct ApiConfig {
+    pub store: Option<Store>,
+    pub auth: Option<auth::TokenRegistry>,
+    pub audit: Option<audit::AuditLog>,
+}
+
+/// Shared server state.
 #[derive(Clone, Default)]
 pub struct AppState {
     store: Option<Arc<Store>>,
+    auth: Option<Arc<auth::TokenRegistry>>,
+    audit: Option<Arc<audit::AuditLog>>,
+}
+
+/// A dataset received in a request.
+enum Input {
+    Csv(String),
+    Parquet(Vec<u8>),
+}
+
+impl Input {
+    fn from_fields(csv: Option<String>, parquet_base64: Option<String>) -> Result<Input, ApiError> {
+        match (csv, parquet_base64) {
+            (Some(c), None) => Ok(Input::Csv(c)),
+            (None, Some(b)) => base64::engine::general_purpose::STANDARD
+                .decode(b.trim())
+                .map(Input::Parquet)
+                .map_err(|e| {
+                    ApiError(
+                        StatusCode::BAD_REQUEST,
+                        format!("parquet_base64 is not valid base64: {e}"),
+                    )
+                }),
+            _ => Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "give exactly one of `csv` or `parquet_base64`".into(),
+            )),
+        }
+    }
+
+    fn source(&self) -> DataSource<'_> {
+        match self {
+            Input::Csv(s) => DataSource::Csv(s),
+            Input::Parquet(b) => DataSource::Parquet(b),
+        }
+    }
+}
+
+/// Authenticate, authorise and audit every request.
+async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let started = std::time::Instant::now();
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let needed = auth::required_role(&method, &path);
+    let mut who: (String, Option<String>) = ("anonymous".into(), None);
+    let denied = match (&state.auth, needed) {
+        (Some(reg), Some(role)) => {
+            let token = req
+                .headers()
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "));
+            match token.and_then(|t| reg.authenticate(t.trim())) {
+                None => Some(ApiError(
+                    StatusCode::UNAUTHORIZED,
+                    "missing or unknown bearer token".into(),
+                )),
+                Some(p) => {
+                    let ok = p.role >= role;
+                    who = (p.name.clone(), Some(format!("{:?}", p.role).to_lowercase()));
+                    (!ok).then(|| {
+                        ApiError(
+                            StatusCode::FORBIDDEN,
+                            format!("this action needs the {role:?} role",).to_lowercase(),
+                        )
+                    })
+                }
+            }
+        }
+        _ => None,
+    };
+    let response = match denied {
+        Some(e) => e.into_response(),
+        None => next.run(req).await,
+    };
+    if let Some(log) = &state.audit {
+        let ev = audit::Event {
+            principal: &who.0,
+            role: who.1.as_deref(),
+            method: method.as_str(),
+            path: &path,
+            status: response.status().as_u16(),
+            duration_ms: started.elapsed().as_millis() as u64,
+        };
+        if let Err(e) = log.record(ev) {
+            return ApiError(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("request not completed: {e}"),
+            )
+            .into_response();
+        }
+    }
+    response
 }
 
 impl AppState {
@@ -113,13 +237,34 @@ async fn sample() -> impl IntoResponse {
     )
 }
 
-async fn inspect_handler(csv: String) -> Result<Json<rustclinica_engine::Inspection>, ApiError> {
-    blocking(move || inspect(&csv).map(Json).map_err(unprocessable)).await
+async fn inspect_handler(
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<rustclinica_engine::Inspection>, ApiError> {
+    let ct = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let input = if ct.contains("parquet") || ct.contains("octet-stream") {
+        Input::Parquet(body.to_vec())
+    } else {
+        Input::Csv(String::from_utf8(body.to_vec()).map_err(|_| {
+            ApiError(StatusCode::BAD_REQUEST, "CSV body is not valid UTF-8 (send Parquet with Content-Type: application/vnd.apache.parquet)".into())
+        })?)
+    };
+    blocking(move || {
+        inspect_source(input.source())
+            .map(Json)
+            .map_err(unprocessable)
+    })
+    .await
 }
 
 #[derive(Deserialize)]
 struct RunRequest {
-    csv: String,
+    csv: Option<String>,
+    parquet_base64: Option<String>,
     config: Option<PipelineConfig>,
     #[serde(default)]
     save: bool,
@@ -131,16 +276,13 @@ async fn run_handler(
     Json(req): Json<RunRequest>,
 ) -> Result<Json<ExperimentRecord>, ApiError> {
     let store = if req.save { Some(state.store()?) } else { None };
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
     blocking(move || {
         let cfg = match req.config {
             Some(c) => c,
-            None => default_config(
-                &rustclinica_data::read_csv(&req.csv, &Default::default())
-                    .map_err(unprocessable)?
-                    .0,
-            ),
+            None => default_config(&input.source().load().map_err(unprocessable)?.0),
         };
-        let record = run_pipeline(&req.csv, &cfg).map_err(unprocessable)?;
+        let record = run_pipeline_source(input.source(), &cfg).map_err(unprocessable)?;
         if let Some(store) = store {
             store.save(&record, req.dataset_name.as_deref())?;
         }
@@ -151,7 +293,8 @@ async fn run_handler(
 
 #[derive(Deserialize)]
 struct ReproduceRequest {
-    csv: String,
+    csv: Option<String>,
+    parquet_base64: Option<String>,
     record: Option<Box<ExperimentRecord>>,
     experiment_id: Option<String>,
 }
@@ -170,13 +313,14 @@ async fn reproduce_handler(
         }
         _ => None,
     };
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
     blocking(move || {
         let record = match (req.record, store, req.experiment_id) {
             (Some(r), _, _) => *r,
             (None, Some(st), Some(id)) => st.load(&id)?,
             _ => unreachable!("checked above"),
         };
-        verify_reproduction(&req.csv, &record)
+        verify_reproduction_source(input.source(), &record)
             .map(Json)
             .map_err(unprocessable)
     })
@@ -219,10 +363,20 @@ pub fn app() -> Router {
     app_with_store(None)
 }
 
-/// The API router, optionally backed by an experiment store.
+/// The API router, optionally backed by an experiment store (no auth, no audit).
 pub fn app_with_store(store: Option<Store>) -> Router {
+    app_with(ApiConfig {
+        store,
+        ..Default::default()
+    })
+}
+
+/// The API router with every option.
+pub fn app_with(cfg: ApiConfig) -> Router {
     let state = AppState {
-        store: store.map(Arc::new),
+        store: cfg.store.map(Arc::new),
+        auth: cfg.auth.filter(|a| !a.is_empty()).map(Arc::new),
+        audit: cfg.audit.map(Arc::new),
     };
     Router::new()
         .route("/api/v1/health", get(health))
@@ -236,5 +390,6 @@ pub fn app_with_store(store: Option<Store>) -> Router {
         )
         .route("/api/v1/experiments/{a}/compare/{b}", get(compare_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
 }

@@ -218,3 +218,210 @@ async fn store_endpoints_without_store_are_404() {
         .unwrap()
         .contains("without an experiment store"));
 }
+
+async fn call_auth(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    content_type: &str,
+    body: Vec<u8>,
+) -> (StatusCode, serde_json::Value) {
+    let mut b = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", content_type);
+    if let Some(t) = token {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    let res = app
+        .clone()
+        .oneshot(b.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn tokens_roles_and_audit_log() {
+    use rustclinica_api::{audit, auth, ApiConfig};
+    let dir = std::env::temp_dir().join(format!("rustclinica-api-auth-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (viewer, analyst, admin) = (
+        auth::new_token().unwrap(),
+        auth::new_token().unwrap(),
+        auth::new_token().unwrap(),
+    );
+    let reg = auth::TokenRegistry::parse(&format!(
+        "v:viewer:{}\na:analyst:{}\nroot:admin:{}\n",
+        auth::hash_token(&viewer),
+        auth::hash_token(&analyst),
+        auth::hash_token(&admin)
+    ))
+    .unwrap();
+    let log_path = dir.join("audit.jsonl");
+    let app = rustclinica_api::app_with(ApiConfig {
+        store: Some(rustclinica_store::Store::open(dir.join("store")).unwrap()),
+        auth: Some(reg),
+        audit: Some(audit::AuditLog::open(&log_path).unwrap()),
+    });
+    let json = "application/json";
+    // Health is public; everything else needs a token.
+    assert_eq!(
+        call_auth(&app, "GET", "/api/v1/health", None, json, vec![])
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call_auth(&app, "GET", "/api/v1/experiments", None, json, vec![])
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call_auth(
+            &app,
+            "GET",
+            "/api/v1/experiments",
+            Some("rcl_nope"),
+            json,
+            vec![]
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call_auth(
+            &app,
+            "GET",
+            "/api/v1/experiments",
+            Some(&viewer),
+            json,
+            vec![]
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    // Viewers cannot run experiments; analysts can.
+    let run = serde_json::json!({ "csv": CSV, "save": true })
+        .to_string()
+        .into_bytes();
+    let (s, v) = call_auth(
+        &app,
+        "POST",
+        "/api/v1/experiments",
+        Some(&viewer),
+        json,
+        run.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, rec) = call_auth(
+        &app,
+        "POST",
+        "/api/v1/experiments",
+        Some(&analyst),
+        json,
+        run,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let id = rec["experiment_id"].as_str().unwrap().to_string();
+    // Only admins delete.
+    let uri = format!("/api/v1/experiments/{id}");
+    assert_eq!(
+        call_auth(&app, "DELETE", &uri, Some(&analyst), json, vec![])
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call_auth(&app, "DELETE", &uri, Some(&admin), json, vec![])
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    // Every request is in the audit log, with who and what, and the chain verifies.
+    let n = audit::verify(&log_path).unwrap();
+    assert_eq!(n, 8);
+    let text = std::fs::read_to_string(&log_path).unwrap();
+    assert!(text.contains("\"principal\":\"root\"") && text.contains("\"status\":403"));
+    assert!(
+        !text.contains("patient_id"),
+        "request bodies must never be logged"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn parquet_inspect_run_and_reproduce() {
+    use base64::Engine as _;
+    let (d, _) = rustclinica_data::read_csv(CSV, &Default::default()).unwrap();
+    let pq = rustclinica_data::write_parquet(&d).unwrap();
+    let app = rustclinica_api::app();
+    let (s, ins) = call_auth(
+        &app,
+        "POST",
+        "/api/v1/inspect",
+        None,
+        "application/vnd.apache.parquet",
+        pq.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{ins}");
+    assert_eq!(ins["profile"]["rows"], 1208);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&pq);
+    let body = serde_json::json!({ "parquet_base64": b64 })
+        .to_string()
+        .into_bytes();
+    let (s, rec) = call_auth(
+        &app,
+        "POST",
+        "/api/v1/experiments",
+        None,
+        "application/json",
+        body,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{rec}");
+    let body = serde_json::json!({ "parquet_base64": b64, "record": rec })
+        .to_string()
+        .into_bytes();
+    let (s, rep) = call_auth(
+        &app,
+        "POST",
+        "/api/v1/experiments/reproduce",
+        None,
+        "application/json",
+        body,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(rep["reproduced"], true);
+    // Both or neither data field is a client error.
+    let body = serde_json::json!({ "csv": CSV, "parquet_base64": b64 })
+        .to_string()
+        .into_bytes();
+    assert_eq!(
+        call_auth(
+            &app,
+            "POST",
+            "/api/v1/experiments",
+            None,
+            "application/json",
+            body
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+}

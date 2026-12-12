@@ -14,3 +14,4 @@ The server binds to `127.0.0.1` by default because v0.1 has no authentication.
 ## Consequences
 One engine and one contract across browser, CLI and server (a test asserts identical results hashes).
 Authentication, RBAC, audit logging and persistent storage must be added before any network exposure.
+(Persistent storage was added in ADR 0008, authentication, roles and audit logging in ADR 0011.)
