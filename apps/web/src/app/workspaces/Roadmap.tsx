@@ -1,0 +1,35 @@
+import { PageHeader } from '../../components/ui';
+
+const PHASES: { phase: string; title: string; status: 'done' | 'active' | 'planned'; items: string[] }[] = [
+  { phase: 'Phase 0', title: 'Reconnaissance and architecture', status: 'done', items: ['Repository inspection', 'Architecture report and ADRs', 'Crate boundaries and interface registry'] },
+  { phase: 'Phase 1', title: 'Working computational foundation', status: 'active', items: ['Rust workspace and engine (done)', 'CSV ingestion, profiling, data quality (done)', 'Leakage-safe preprocessing (done)', 'Logistic regression and CART (done)', 'Evaluation with uncertainty, explanations (done)', 'GlassBox records and reproducibility hashes (done)', 'Next: cross-validation, Parquet/Arrow ingestion, REST API service'] },
+  { phase: 'Phase 2', title: 'Visual and low-code experience', status: 'planned', items: ['Workflow Studio with drag-and-drop nodes', 'Workflow serialisation, versioning, import/export', 'Execution history across runs'] },
+  { phase: 'Phase 3', title: 'Advanced computation', status: 'planned', items: ['Statistical Studio', 'Deep learning (Burn / Candle evaluation)', 'AutoML', 'Longitudinal, Signal and Imaging Intelligence'] },
+  { phase: 'Phase 4', title: 'Model assurance and fairness', status: 'planned', items: ['Bias Intelligence and Fairness Intervention Laboratory', 'Sentinel monitoring', 'Model Registry and governance'] },
+  { phase: 'Phase 5', title: 'Trials and agentic AI', status: 'planned', items: ['Trials Studio', 'Rust-native agent runtime and Agent Studio', 'Human approval workflows'] },
+  { phase: 'Phase 6', title: 'Production maturity', status: 'planned', items: ['Security review', 'Performance', 'Deployment and institutional integration'] },
+];
+
+export default function Roadmap() {
+  return (
+    <>
+      <PageHeader icon="bi-signpost-split" title="Roadmap" subtitle="Workspaces are added only when they genuinely work. Planned workspaces are listed here, not shown as empty screens." />
+      <div className="row g-3">
+        {PHASES.map((p) => (
+          <div className="col-md-6 col-xl-4" key={p.phase}>
+            <div className={`card h-100 ${p.status === 'active' ? 'border-primary' : ''}`}>
+              <div className="card-header d-flex justify-content-between align-items-center">
+                <span className="fw-semibold">{p.phase}</span>
+                <span className={`badge ${p.status === 'done' ? 'text-bg-success' : p.status === 'active' ? 'text-bg-primary' : 'text-bg-secondary'}`}>{p.status === 'done' ? 'Done' : p.status === 'active' ? 'In progress' : 'Planned'}</span>
+              </div>
+              <div className="card-body">
+                <h2 className="h6">{p.title}</h2>
+                <ul className="small mb-0">{p.items.map((i) => <li key={i}>{i}</li>)}</ul>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

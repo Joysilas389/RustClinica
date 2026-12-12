@@ -1,0 +1,150 @@
+//! End-to-end tests of the Phase 1 clinical ML workflow on the synthetic dataset.
+
+use rustclinica_engine::sample::generate;
+use rustclinica_engine::{default_config, inspect, run_pipeline, verify_reproduction};
+use rustclinica_ml::ModelConfig;
+
+const COMMITTED: &str = include_str!("../../../examples/data/synthetic_deterioration.csv");
+
+#[test]
+fn committed_sample_matches_generator() {
+    assert_eq!(COMMITTED, generate(), "regenerate with: cargo run -p rustclinica-cli -- sample > examples/data/synthetic_deterioration.csv");
+}
+
+#[test]
+fn inspection_finds_injected_problems() {
+    let ins = inspect(COMMITTED).unwrap();
+    assert_eq!(ins.profile.rows, 1208);
+    let checks: Vec<&str> = ins
+        .quality
+        .issues
+        .iter()
+        .map(|i| i.check.as_str())
+        .collect();
+    assert!(checks.contains(&"duplicates"));
+    assert!(checks.contains(&"plausibility"));
+    assert!(checks.contains(&"missingness"));
+    let dup = ins
+        .quality
+        .issues
+        .iter()
+        .find(|i| i.check == "duplicates")
+        .unwrap();
+    assert_eq!(dup.affected_count, 8);
+    assert_eq!(ins.suggested_config.target, "outcome");
+    assert_eq!(ins.suggested_config.id_columns, vec!["patient_id"]);
+}
+
+#[test]
+fn full_workflow_runs_and_is_traced() {
+    let (d, _) = rustclinica_data::read_csv(COMMITTED, &Default::default()).unwrap();
+    let cfg = default_config(&d);
+    let r = run_pipeline(COMMITTED, &cfg).unwrap();
+    // 1208 rows − 8 duplicates − 4 missing outcomes
+    let clean = r.trace.steps.iter().find(|s| s.id == "clean").unwrap();
+    assert_eq!(clean.output.rows, 1196);
+    assert_eq!(clean.excluded_rows.len(), 12);
+    assert_eq!(
+        clean.value_changes_total, 6,
+        "six injected implausible values set to missing"
+    );
+    let auc = r.test_evaluation.auroc.unwrap();
+    assert!(auc > 0.70 && auc < 0.95, "test AUROC {auc}");
+    assert_eq!(r.test_predictions.len(), r.test_evaluation.n);
+    // every step names real source code
+    for s in &r.trace.steps {
+        for imp in &s.implementation {
+            assert!(
+                !imp.source.contains("not found"),
+                "{} -> {}",
+                s.id,
+                imp.function
+            );
+        }
+    }
+    let ids: Vec<&str> = r.trace.steps.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "ingest",
+            "quality",
+            "clean",
+            "split",
+            "impute",
+            "encode",
+            "scale",
+            "train",
+            "evaluate_train",
+            "evaluate_test",
+            "permutation_importance",
+            "local_explanations"
+        ]
+    );
+    // coefficient signs must agree with the documented generating model
+    if let rustclinica_ml::TrainedModel::LogisticRegression(m) = &r.model {
+        let beta = |name: &str| {
+            m.coefficients[r
+                .preprocessor
+                .feature_names
+                .iter()
+                .position(|f| f == name)
+                .unwrap()]
+        };
+        assert!(beta("age") > 0.0);
+        assert!(beta("systolic_bp") < 0.0);
+        assert!(beta("lactate") > 0.0);
+        assert!(beta("diabetes=yes") > 0.0);
+    } else {
+        panic!("default model should be logistic regression");
+    }
+}
+
+#[test]
+fn experiments_reproduce_exactly() {
+    let (d, _) = rustclinica_data::read_csv(COMMITTED, &Default::default()).unwrap();
+    let cfg = default_config(&d);
+    let r = run_pipeline(COMMITTED, &cfg).unwrap();
+    let rep = verify_reproduction(COMMITTED, &r).unwrap();
+    assert!(rep.reproduced && rep.dataset_matches);
+    let mut other = cfg.clone();
+    other.seed += 1;
+    assert_ne!(
+        run_pipeline(COMMITTED, &other).unwrap().results_sha256,
+        r.results_sha256
+    );
+}
+
+#[test]
+fn decision_tree_workflow() {
+    let (d, _) = rustclinica_data::read_csv(COMMITTED, &Default::default()).unwrap();
+    let mut cfg = default_config(&d);
+    cfg.model = ModelConfig::DecisionTree {
+        max_depth: 4,
+        min_samples_leaf: 20,
+    };
+    let r = run_pipeline(COMMITTED, &cfg).unwrap();
+    assert!(r.test_evaluation.auroc.unwrap() > 0.6);
+}
+
+#[test]
+fn leakage_is_rejected() {
+    let (d, _) = rustclinica_data::read_csv(COMMITTED, &Default::default()).unwrap();
+    let mut cfg = default_config(&d);
+    cfg.features.push("outcome".into());
+    assert!(run_pipeline(COMMITTED, &cfg).is_err());
+    let mut cfg = default_config(&d);
+    cfg.features.push("patient_id".into());
+    assert!(run_pipeline(COMMITTED, &cfg).is_err());
+}
+
+#[test]
+fn record_round_trips_through_json() {
+    let (d, _) = rustclinica_data::read_csv(COMMITTED, &Default::default()).unwrap();
+    let r = run_pipeline(COMMITTED, &default_config(&d)).unwrap();
+    let json = serde_json::to_string(&r).unwrap();
+    let back: rustclinica_engine::ExperimentRecord = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        rustclinica_engine::pipeline::results_hash(&back),
+        r.results_sha256
+    );
+}

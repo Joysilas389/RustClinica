@@ -1,0 +1,25 @@
+//! Platform-independent transcendental functions.
+//!
+//! `f64::exp`, `ln`, `cos` and `powf` call the platform's maths library, whose
+//! last-bit rounding differs between, for example, glibc on Linux and the
+//! WebAssembly build. RustClinica routes every transcendental call through the
+//! pure-Rust `libm` port instead, so an experiment produces bit-identical results
+//! (and therefore the same results hash) natively and in the browser.
+//! Basic arithmetic and `sqrt` are exactly rounded by IEEE 754 everywhere.
+
+#[inline]
+pub fn exp(x: f64) -> f64 {
+    libm::exp(x)
+}
+#[inline]
+pub fn ln(x: f64) -> f64 {
+    libm::log(x)
+}
+#[inline]
+pub fn cos(x: f64) -> f64 {
+    libm::cos(x)
+}
+#[inline]
+pub fn powf(x: f64, y: f64) -> f64 {
+    libm::pow(x, y)
+}

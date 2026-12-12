@@ -1,0 +1,231 @@
+import { useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useStore } from '../../lib/store';
+import { EmptyState, PageHeader } from '../../components/ui';
+import type { ModelConfig, PipelineConfig } from '../../lib/types';
+import { download } from '../../lib/format';
+
+function Num({ label, value, onChange, step = 1, min, max, help, id }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; help?: string; id: string }) {
+  return (
+    <div>
+      <label className="form-label small fw-semibold" htmlFor={id}>{label}</label>
+      <input id={id} type="number" className="form-control form-control-sm" value={value} step={step} min={min} max={max} onChange={(e) => onChange(Number(e.target.value))} />
+      {help && <div className="form-text">{help}</div>}
+    </div>
+  );
+}
+
+export default function Experiment() {
+  const { inspection, config, setConfig, runExperiment, busy, engineState } = useStore();
+  const nav = useNavigate();
+  const fileRef = useRef<HTMLInputElement>(null);
+  if (!inspection || !config) {
+    return (
+      <>
+        <PageHeader icon="bi-sliders" title="Experiment Design" />
+        <EmptyState icon="bi-sliders" title="No dataset loaded" to="/app/data" cta="Go to Data Studio">
+          The engine proposes a configuration from the dataset; you confirm the outcome, features and methods here.
+        </EmptyState>
+      </>
+    );
+  }
+  const cols = inspection.profile.column_profiles;
+  const set = (patch: Partial<PipelineConfig>) => setConfig({ ...config, ...patch });
+  const setModel = (m: ModelConfig) => set({ model: m });
+  const toggleFeature = (name: string) =>
+    set({ features: config.features.includes(name) ? config.features.filter((f) => f !== name) : [...config.features, name].sort((a, b) => cols.findIndex((c) => c.name === a) - cols.findIndex((c) => c.name === b)) });
+  const targetProfile = cols.find((c) => c.name === config.target);
+
+  const run = async () => {
+    const r = await runExperiment();
+    if (r) nav('/app/results');
+  };
+
+  const importConfig = async (f?: File) => {
+    if (!f) return;
+    try {
+      set(JSON.parse(await f.text()));
+    } catch {
+      alert('That file is not a valid configuration JSON.');
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        icon="bi-sliders"
+        title="Experiment Design"
+        subtitle="Every choice here is recorded in the experiment configuration and in GlassBox."
+        actions={
+          <>
+            <button className="btn btn-outline-secondary btn-sm" onClick={() => download('rustclinica-config.json', JSON.stringify(config, null, 2))}>
+              <i className="bi bi-download me-1" aria-hidden="true" />Export config
+            </button>
+            <button className="btn btn-outline-secondary btn-sm" onClick={() => fileRef.current?.click()}>
+              <i className="bi bi-upload me-1" aria-hidden="true" />Import config
+            </button>
+            <input ref={fileRef} type="file" accept="application/json,.json" className="d-none" aria-label="Configuration file" onChange={(e) => importConfig(e.target.files?.[0])} />
+            <button className="btn btn-primary btn-sm" onClick={() => setConfig(inspection.suggested_config)}>Reset to suggestion</button>
+          </>
+        }
+      />
+      <div className="row g-3">
+        <div className="col-xl-8">
+          <div className="card mb-3">
+            <div className="card-header fw-semibold">1 · Outcome and features</div>
+            <div className="card-body">
+              <div className="row g-3">
+                <div className="col-sm-6">
+                  <label className="form-label small fw-semibold" htmlFor="target">Outcome column</label>
+                  <select id="target" className="form-select form-select-sm" value={config.target} onChange={(e) => set({ target: e.target.value, features: config.features.filter((f) => f !== e.target.value) })}>
+                    {cols.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div className="col-sm-6">
+                  <label className="form-label small fw-semibold" htmlFor="pos">Positive class value</label>
+                  <input id="pos" className="form-control form-control-sm" value={config.positive_label} onChange={(e) => set({ positive_label: e.target.value })} list="pos-values" />
+                  <datalist id="pos-values">{targetProfile?.top_values.map(([v]) => <option key={v} value={v} />)}</datalist>
+                  <div className="form-text">Observed values: {targetProfile?.top_values.map(([v, k]) => `${v} (${k})`).join(', ') || '—'}</div>
+                </div>
+              </div>
+              <fieldset className="mt-3">
+                <legend className="form-label small fw-semibold">Features ({config.features.length} selected)</legend>
+                <div className="feature-grid">
+                  {cols.filter((c) => c.name !== config.target).map((c) => {
+                    const isId = config.id_columns.includes(c.name);
+                    return (
+                      <div className="form-check" key={c.name}>
+                        <input className="form-check-input" type="checkbox" id={`f-${c.name}`} checked={config.features.includes(c.name)} disabled={isId} onChange={() => toggleFeature(c.name)} />
+                        <label className="form-check-label small text-break" htmlFor={`f-${c.name}`}>
+                          <span className="font-monospace">{c.name}</span>{' '}
+                          {isId ? <span className="badge text-bg-warning">identifier</span> : <span className="text-body-secondary">({c.kind})</span>}
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="form-text">Identifier columns are excluded from features and from duplicate comparison.</div>
+              </fieldset>
+            </div>
+          </div>
+
+          <div className="card mb-3">
+            <div className="card-header fw-semibold">2 · Cleaning</div>
+            <div className="card-body">
+              <div className="row g-3 mb-3">
+                <div className="col-sm-6">
+                  <label className="form-label small fw-semibold" htmlFor="implausible">Implausible values</label>
+                  <select id="implausible" className="form-select form-select-sm" value={config.implausible_action} onChange={(e) => set({ implausible_action: e.target.value as PipelineConfig['implausible_action'] })}>
+                    <option value="set_missing">Set to missing (then impute)</option>
+                    <option value="exclude_row">Exclude the row</option>
+                    <option value="keep">Keep unchanged</option>
+                  </select>
+                </div>
+                <div className="col-sm-6 d-flex align-items-end">
+                  <div className="form-check form-switch">
+                    <input className="form-check-input" type="checkbox" role="switch" id="dups" checked={config.drop_duplicates} onChange={(e) => set({ drop_duplicates: e.target.checked })} />
+                    <label className="form-check-label small" htmlFor="dups">Exclude exact duplicate records</label>
+                  </div>
+                </div>
+              </div>
+              <div className="table-responsive">
+                <table className="table table-sm align-middle mb-0">
+                  <caption className="small">Plausibility rules (physiologically possible range, not normal range)</caption>
+                  <thead><tr><th scope="col">Column</th><th scope="col">Min</th><th scope="col">Max</th><th scope="col">Unit</th><th scope="col"><span className="visually-hidden">Remove</span></th></tr></thead>
+                  <tbody>
+                    {config.plausibility_rules.map((r, i) => (
+                      <tr key={r.column}>
+                        <td className="font-monospace small">{r.column}</td>
+                        <td style={{ minWidth: 90 }}><input aria-label={`${r.column} minimum`} type="number" className="form-control form-control-sm" value={r.min} onChange={(e) => set({ plausibility_rules: config.plausibility_rules.map((x, j) => (j === i ? { ...x, min: Number(e.target.value) } : x)) })} /></td>
+                        <td style={{ minWidth: 90 }}><input aria-label={`${r.column} maximum`} type="number" className="form-control form-control-sm" value={r.max} onChange={(e) => set({ plausibility_rules: config.plausibility_rules.map((x, j) => (j === i ? { ...x, max: Number(e.target.value) } : x)) })} /></td>
+                        <td className="small">{r.unit}</td>
+                        <td><button className="btn btn-sm btn-outline-danger" aria-label={`Remove rule for ${r.column}`} onClick={() => set({ plausibility_rules: config.plausibility_rules.filter((_, j) => j !== i) })}><i className="bi bi-trash" aria-hidden="true" /></button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="card mb-3">
+            <div className="card-header fw-semibold">3 · Split and preprocessing</div>
+            <div className="card-body">
+              <div className="row g-3">
+                <div className="col-sm-6 col-lg-3"><Num id="tf" label="Test fraction" value={config.test_fraction} step={0.05} min={0.05} max={0.5} onChange={(v) => set({ test_fraction: v })} help="Stratified by outcome" /></div>
+                <div className="col-sm-6 col-lg-3"><Num id="seed" label="Random seed" value={config.seed} onChange={(v) => set({ seed: Math.max(0, Math.floor(v)) })} help="Recorded for reproduction" /></div>
+                <div className="col-sm-6 col-lg-3">
+                  <label className="form-label small fw-semibold" htmlFor="imp">Imputation</label>
+                  <select id="imp" className="form-select form-select-sm" value={config.preprocess.imputation} onChange={(e) => set({ preprocess: { ...config.preprocess, imputation: e.target.value as 'median' | 'mean' } })}>
+                    <option value="median">Training median</option>
+                    <option value="mean">Training mean</option>
+                  </select>
+                </div>
+                <div className="col-sm-6 col-lg-3">
+                  <label className="form-label small fw-semibold" htmlFor="scl">Scaling</label>
+                  <select id="scl" className="form-select form-select-sm" value={config.preprocess.scaling} onChange={(e) => set({ preprocess: { ...config.preprocess, scaling: e.target.value as 'standardize' | 'none' } })}>
+                    <option value="standardize">Standardise (z-score)</option>
+                    <option value="none">None</option>
+                  </select>
+                </div>
+                <div className="col-12">
+                  <div className="form-check form-switch">
+                    <input className="form-check-input" type="checkbox" role="switch" id="ind" checked={config.preprocess.add_missing_indicators} onChange={(e) => set({ preprocess: { ...config.preprocess, add_missing_indicators: e.target.checked } })} />
+                    <label className="form-check-label small" htmlFor="ind">Add missingness indicator features</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card mb-3">
+            <div className="card-header fw-semibold">4 · Model and evaluation</div>
+            <div className="card-body">
+              <div className="row g-3">
+                <div className="col-sm-6 col-lg-4">
+                  <label className="form-label small fw-semibold" htmlFor="model">Model</label>
+                  <select id="model" className="form-select form-select-sm" value={config.model.type} onChange={(e) => setModel(e.target.value === 'decision_tree' ? { type: 'decision_tree', max_depth: 4, min_samples_leaf: 20 } : { type: 'logistic_regression', l2: 1, max_iter: 100, tol: 1e-8 })}>
+                    <option value="logistic_regression">Logistic regression (L2)</option>
+                    <option value="decision_tree">Decision tree (CART)</option>
+                  </select>
+                </div>
+                {config.model.type === 'logistic_regression' ? (
+                  <>
+                    <div className="col-sm-6 col-lg-4"><Num id="l2" label="L2 penalty λ" value={config.model.l2} step={0.1} min={0} onChange={(v) => setModel({ ...(config.model as Extract<ModelConfig, { type: 'logistic_regression' }>), l2: v })} /></div>
+                    <div className="col-sm-6 col-lg-4"><Num id="iter" label="Max Newton iterations" value={config.model.max_iter} min={1} onChange={(v) => setModel({ ...(config.model as Extract<ModelConfig, { type: 'logistic_regression' }>), max_iter: v })} /></div>
+                  </>
+                ) : (
+                  <>
+                    <div className="col-sm-6 col-lg-4"><Num id="depth" label="Max depth" value={config.model.max_depth} min={1} max={12} onChange={(v) => setModel({ ...(config.model as Extract<ModelConfig, { type: 'decision_tree' }>), max_depth: v })} /></div>
+                    <div className="col-sm-6 col-lg-4"><Num id="leaf" label="Min samples per leaf" value={config.model.min_samples_leaf} min={1} onChange={(v) => setModel({ ...(config.model as Extract<ModelConfig, { type: 'decision_tree' }>), min_samples_leaf: v })} /></div>
+                  </>
+                )}
+                <div className="col-sm-6 col-lg-4"><Num id="thr" label="Decision threshold" value={config.threshold} step={0.05} min={0} max={1} onChange={(v) => set({ threshold: v })} help="For sensitivity, specificity, PPV, NPV" /></div>
+                <div className="col-sm-6 col-lg-4"><Num id="rep" label="Permutation repeats" value={config.permutation_repeats} min={1} max={50} onChange={(v) => set({ permutation_repeats: v })} /></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="col-xl-4">
+          <div className="card run-card">
+            <div className="card-body">
+              <h2 className="h6 fw-semibold">Run experiment</h2>
+              <p className="small text-body-secondary">
+                Pipeline: clean → stratified split → impute → encode → scale → train → evaluate → explain. All statistics are fitted on
+                the training partition only.
+              </p>
+              <button className="btn btn-primary w-100" onClick={run} disabled={busy || engineState !== 'ready' || config.features.length === 0}>
+                {busy ? <><span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />Running in Rust…</> : <><i className="bi bi-play-fill me-1" aria-hidden="true" />Run experiment</>}
+              </button>
+              {config.features.length === 0 && <div className="form-text text-danger">Select at least one feature.</div>}
+              <details className="mt-3">
+                <summary className="small">Configuration JSON</summary>
+                <pre className="code-block small mt-2 mb-0 config-json" tabIndex={0}>{JSON.stringify(config, null, 2)}</pre>
+              </details>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

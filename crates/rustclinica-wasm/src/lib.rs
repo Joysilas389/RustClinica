@@ -1,0 +1,78 @@
+//! # rustclinica-wasm
+//!
+//! Thin WebAssembly bindings over [`rustclinica_engine`]. All computation runs in
+//! the Rust engine compiled to WebAssembly inside the user's browser; data never
+//! leaves the device. Every function takes and returns JSON strings so the
+//! contract is the same serde schema the CLI and future REST API use.
+//!
+//! Errors are returned as `{"error": "..."}` rather than thrown, so the UI can
+//! display engine messages verbatim.
+
+use rustclinica_engine::{
+    default_config, inspect, run_pipeline, verify_reproduction, ExperimentRecord, PipelineConfig,
+};
+use wasm_bindgen::prelude::*;
+
+fn err(e: impl std::fmt::Display) -> String {
+    serde_json::json!({ "error": e.to_string() }).to_string()
+}
+
+fn ok<T: serde::Serialize>(v: &T) -> String {
+    serde_json::to_string(v).unwrap_or_else(err)
+}
+
+/// Engine version.
+#[wasm_bindgen]
+pub fn engine_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+/// The bundled synthetic sample dataset as CSV text.
+#[wasm_bindgen]
+pub fn sample_dataset() -> String {
+    rustclinica_engine::sample::generate()
+}
+
+/// Profile, quality report and suggested configuration for a CSV dataset.
+#[wasm_bindgen]
+pub fn inspect_dataset(csv: &str) -> String {
+    match inspect(csv) {
+        Ok(i) => ok(&i),
+        Err(e) => err(e),
+    }
+}
+
+/// Suggested pipeline configuration for a CSV dataset.
+#[wasm_bindgen]
+pub fn suggest_config(csv: &str) -> String {
+    match rustclinica_data::read_csv(csv, &Default::default()) {
+        Ok((d, _)) => ok(&default_config(&d)),
+        Err(e) => err(e),
+    }
+}
+
+/// Run the full pipeline; returns an experiment record.
+#[wasm_bindgen]
+pub fn run_experiment(csv: &str, config_json: &str) -> String {
+    let cfg: PipelineConfig = match serde_json::from_str(config_json) {
+        Ok(c) => c,
+        Err(e) => return err(format!("invalid configuration: {e}")),
+    };
+    match run_pipeline(csv, &cfg) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e),
+    }
+}
+
+/// Re-run a recorded experiment on the given data and compare result hashes.
+#[wasm_bindgen]
+pub fn reproduce_experiment(csv: &str, record_json: &str) -> String {
+    let rec: ExperimentRecord = match serde_json::from_str(record_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid experiment record: {e}")),
+    };
+    match verify_reproduction(csv, &rec) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e),
+    }
+}
