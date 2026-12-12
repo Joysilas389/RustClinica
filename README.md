@@ -1,5 +1,93 @@
 # RustClinica
 
-A Rust-native computational ecosystem for clinical AI, machine learning, statistical research and transparent (GlassBox) experimentation.
+**The Clinical Intelligence Computing Framework.** A Rust-native computational ecosystem for clinical
+machine learning, statistical research and transparent experimentation.
 
-The foundation is being built in pull requests; see open PRs for progress.
+> No black-box workflow, even when the model itself is a black box.
+
+**Live demo:** https://joysilas389.github.io/RustClinica/ (the Rust engine runs in your browser as
+WebAssembly; data you load stays on your device).
+
+RustClinica is research software in early development (v0.1). It is **not a medical device** and is not
+validated for clinical decision-making.
+
+## What works today (v0.1)
+
+A complete, tested clinical ML workflow, executed by Rust:
+
+1. **Import** a CSV with explicit missing-value handling and type inference
+2. **Profile** every column (distribution, missingness, summary statistics)
+3. **Assess data quality**: missingness, duplicates, physiological plausibility rules, outliers
+4. **Clean** by explicit rules, recording every changed value and excluded row
+5. **Split** train/test, stratified and seeded
+6. **Impute, encode and scale**, fitted on training data only
+7. **Train** L2-penalised logistic regression (Newton–Raphson) or a CART decision tree
+8. **Evaluate** AUROC with CI, sensitivity, specificity, PPV, NPV (Wilson CIs), Brier score, calibration
+9. **Explain** with permutation importance and exact per-prediction explanations
+10. **Record** a reproducible experiment with a GlassBox trace and a results hash
+
+**GlassBox** shows, for every step, why it ran, the mathematics, parameters, fitted values, warnings,
+limitations, timings, each changed value and excluded row traced back to its original row, and the
+**exact Rust source** that executed. That source is embedded at compile time, not generated.
+
+## Quick start
+
+Requirements: Rust (stable). For the web app also: Node 22, the `wasm32-unknown-unknown` target and
+`wasm-bindgen-cli` 0.2.100.
+
+```sh
+# Engine and tests
+cargo test --workspace
+
+# Command line: run the full workflow on the synthetic sample
+cargo run --release -p rustclinica-cli -- run examples/data/synthetic_deterioration.csv > record.json
+cargo run --release -p rustclinica-cli -- reproduce examples/data/synthetic_deterioration.csv record.json
+
+# Web app
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.100
+cd apps/web
+npm ci
+npm run build:wasm   # compile the Rust engine to WebAssembly
+npm run dev          # http://localhost:5173
+```
+
+Copy `apps/web/.env.example` to `apps/web/.env` to set the repository and documentation links shown on
+the landing page.
+
+## Repository layout
+
+```
+crates/
+  rustclinica-core            Dataset contract, errors, deterministic RNG, maths, linear algebra, hashing
+  rustclinica-glassbox        Execution records (StepRecord, lineage, source embedding)
+  rustclinica-data            CSV ingestion, descriptive statistics, profiling
+  rustclinica-quality         Quality assessment and recorded cleaning
+  rustclinica-features        Stratified split, imputation, encoding, scaling
+  rustclinica-ml              Logistic regression, CART, evaluation metrics
+  rustclinica-explainability  Permutation importance, local explanations
+  rustclinica-engine          Pipeline execution, experiment records, reproducibility
+  rustclinica-wasm            WebAssembly bindings
+  rustclinica-cli             Command-line interface
+apps/web                      React + TypeScript + Bootstrap 5 frontend
+examples/data                 Synthetic sample dataset (documented, no real patients)
+docs/                         Architecture report, ADRs, interface registry
+```
+
+## Documentation
+
+* [Architecture report (Phase 0) and Phase 1 design](docs/ARCHITECTURE.md)
+* [Shared interface registry](docs/INTERFACES.md)
+* [Architecture decision records](docs/adr/)
+* [Sample dataset](examples/data/README.md)
+* [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+## Roadmap
+
+Phase 2 Workflow Studio · Phase 3 statistics, deep learning, AutoML, longitudinal, signal and imaging
+intelligence · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
+a Rust-native agentic AI runtime · Phase 6 production maturity. See the architecture report.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).

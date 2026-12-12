@@ -1,0 +1,37 @@
+# Shared interface registry
+
+Every crate's public contract. Changing a serialised shape requires bumping the crate version and, for
+`ExperimentRecord`, `RECORD_SCHEMA_VERSION` (currently **1**). TypeScript mirrors live in
+`apps/web/src/lib/types.ts`.
+
+| Contract | Crate | Shape (serde) | Produced by → consumed by |
+|---|---|---|---|
+| `Dataset` | core | `{names, columns: [{kind: numeric|categorical, values}], row_ids}`; `None` = explicit missing | ingest → quality, features |
+| `Error` | core | variants `Ingestion`, `UnknownColumn`, `Config`, `InsufficientData`, `Numerical`; message shown verbatim | all |
+| `StepRecord` | glassbox | id, stage, title, purpose, method, implementation[], parameters, input, output, artifacts, value_changes[], value_changes_total, excluded_rows[], warnings[], limitations[], duration_ms | every step → engine → UI |
+| `Implementation` | glassbox | `{function, source_file, source}`; source extracted from `include_str!` between `@glassbox` markers | step functions |
+| `IngestOptions` | data | `{missing_tokens, delimiter}` | engine → ingest |
+| `DatasetProfile` | data | rows, columns, missing_cells, column_profiles[], preview | engine → UI |
+| `PlausibilityRule` | quality | `{column, min, max, unit, rationale}` | config → assess, clean |
+| `QualityReport` | quality | `{rows, columns, issues[{check, severity, column, message, rows, affected_count}], score}` | assess → UI |
+| `CleaningConfig` | quality | drop_duplicates, ignore_for_duplicates, plausibility_rules, implausible_action, require_present | engine → clean |
+| `PreprocessConfig` | features | `{imputation: median|mean, add_missing_indicators, scaling: standardize|none}` | config → fit_transform |
+| `FittedPreprocessor` | features | config, transforms[], feature_names[] | fit_transform → record |
+| `DesignMatrix` | features | `{feature_names, rows, row_ids}` | fit_transform → ml |
+| `ModelConfig` | ml | `{type: logistic_regression, l2, max_iter, tol}` or `{type: decision_tree, max_depth, min_samples_leaf}` | config → train |
+| `TrainedModel` | ml | tagged LR coefficients or tree | train → explain, record |
+| `Evaluation` | ml | n, prevalence, threshold, auroc(+ci), confusion, sensitivity/specificity/ppv/npv/accuracy (Wilson), balanced_accuracy, f1, brier, calibration slope/intercept/in-the-large, calibration_bins, roc_curve | evaluate → UI |
+| `FeatureImportance` | explainability | `{feature, mean_decrease, sd_decrease, repeats}` | permutation → UI |
+| `LocalExplanation` | explainability | `{type: additive, intercept, contributions, log_odds, probability}` or `{type: path, rules, leaf_samples, probability}` | explain_instance → UI |
+| `PipelineConfig` | engine | target, positive_label, features, id_columns, plausibility_rules, implausible_action, drop_duplicates, preprocess, test_fraction, seed, model, threshold, permutation_repeats | UI/CLI → engine |
+| `Inspection` | engine | dataset_sha256, profile, quality, suggested_config | engine → UI |
+| `ExperimentRecord` | engine | schema_version, engine_version, experiment_id, dataset_sha256, config, profile, quality, preprocessor, model, train/test evaluation, importance, test_predictions, trace, results_sha256 | engine → UI, files |
+| `ReproductionReport` | engine | dataset_matches, engine_version_matches, original/reproduced hashes, reproduced | engine → UI/CLI |
+
+## Binding interfaces
+
+* **WebAssembly** (`rustclinica-wasm`): `engine_version()`, `sample_dataset()`, `inspect_dataset(csv)`,
+  `suggest_config(csv)`, `run_experiment(csv, config_json)`, `reproduce_experiment(csv, record_json)`.
+  All return JSON; failures return `{"error": "..."}`.
+* **CLI** (`rustclinica`): `sample`, `inspect <csv>`, `config <csv>`, `run <csv> [config.json]`,
+  `reproduce <csv> <record.json>`, `version`.
