@@ -3,6 +3,68 @@ import { useStore } from '../../lib/store';
 import { EmptyState, PageHeader } from '../../components/ui';
 import { HBarChart } from '../../components/charts';
 import { fmt, pct } from '../../lib/format';
+import type { TrainedModel } from '../../lib/types';
+
+function Coefficients({ intercept, coefficients, names, hideZero }: { intercept: number; coefficients: number[]; names: string[]; hideZero?: boolean }) {
+  return (
+    <div className="table-responsive param-scroll">
+      <table className="table table-sm mb-0 data-table">
+        <thead className="sticky-top"><tr><th scope="col">Feature</th><th scope="col" className="text-end">β</th><th scope="col" className="text-end">exp(β)</th></tr></thead>
+        <tbody>
+          <tr><td className="font-monospace small">(intercept)</td><td className="text-end">{fmt(intercept)}</td><td className="text-end">—</td></tr>
+          {names.map((n, i) => (hideZero && coefficients[i] === 0 ? null : (
+            <tr key={n}><td className="font-monospace small text-break">{n}</td><td className="text-end">{fmt(coefficients[i])}</td><td className="text-end">{fmt(Math.exp(coefficients[i]))}</td></tr>
+          )))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ModelSummary({ m, names }: { m: TrainedModel; names: string[] }) {
+  const foot = (t: string) => <div className="card-footer small text-body-secondary">{t}</div>;
+  switch (m.type) {
+    case 'logistic_regression':
+      return (
+        <>
+          <Coefficients intercept={m.intercept} coefficients={m.coefficients} names={names} />
+          {foot(`exp(β) is the model's odds multiplier per 1 SD (numeric, if standardised) or for the indicated category vs. reference. With L2 = ${m.l2} these are shrunk and adjusted for all other features; they are not causal effects.`)}
+        </>
+      );
+    case 'elastic_net_logistic':
+      return (
+        <>
+          <div className="card-body small pb-0">{m.selected} of {names.length} features selected (non-zero β) with λ = {m.lambda}, α = {m.alpha}.</div>
+          <Coefficients intercept={m.intercept} coefficients={m.coefficients} names={names} hideZero />
+          {foot('Coefficients are shrunk towards zero. A feature dropped by the LASSO may still be associated with the outcome, especially when it is correlated with a selected feature.')}
+        </>
+      );
+    case 'decision_tree':
+      return <div className="card-body small">Decision tree with max depth {m.max_depth}. Its full structure is in the GlassBox “Train model” step.</div>;
+    case 'random_forest':
+      return (
+        <>
+          <div className="card-body small">
+            <p className="mb-2">{m.trees.length} trees, {m.max_features} of {m.n_features} features tried per split.</p>
+            <p className="mb-0">Out-of-bag AUROC <strong>{fmt(m.oob_auroc)}</strong> ({m.oob_rows} training rows each scored only by trees that did not see them).</p>
+          </div>
+          {foot('Impurity importance is in the GlassBox “Train model” step; the permutation importance on the left, measured on held-out data, is the more reliable global view.')}
+        </>
+      );
+    case 'gradient_boosting': {
+      const l = m.training_log_loss;
+      return (
+        <>
+          <div className="card-body small">
+            <p className="mb-2">{m.trees.length} boosting rounds at learning rate {m.learning_rate}, starting from log-odds {fmt(m.init)}.</p>
+            <p className="mb-0">Training log-loss fell from {fmt(l[0], 4)} to {fmt(l[l.length - 1], 4)}. Compare with test performance: a large gap means overfitting.</p>
+          </div>
+          {foot('Gain importance per feature is in the GlassBox “Train model” step.')}
+        </>
+      );
+    }
+  }
+}
 
 export default function Explain() {
   const { record } = useStore();
@@ -47,26 +109,7 @@ export default function Explain() {
         <div className="col-lg-5">
           <div className="card h-100">
             <div className="card-header fw-semibold">Model parameters</div>
-            {m.type === 'logistic_regression' ? (
-              <div className="table-responsive param-scroll">
-                <table className="table table-sm mb-0 data-table">
-                  <thead className="sticky-top"><tr><th scope="col">Feature</th><th scope="col" className="text-end">β</th><th scope="col" className="text-end">exp(β)</th></tr></thead>
-                  <tbody>
-                    <tr><td className="font-monospace small">(intercept)</td><td className="text-end">{fmt(m.intercept)}</td><td className="text-end">—</td></tr>
-                    {names.map((n, i) => (
-                      <tr key={n}><td className="font-monospace small text-break">{n}</td><td className="text-end">{fmt(m.coefficients[i])}</td><td className="text-end">{fmt(Math.exp(m.coefficients[i]))}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="card-body small">Decision tree with max depth {m.max_depth}. Its full structure is in the GlassBox “Train model” step.</div>
-            )}
-            {m.type === 'logistic_regression' && (
-              <div className="card-footer small text-body-secondary">
-                exp(β) is the model's odds multiplier per 1 SD (numeric, if standardised) or for the indicated category vs. reference. With L2 = {m.l2} these are shrunk and adjusted for all other features; they are not causal effects.
-              </div>
-            )}
+            <ModelSummary m={m} names={names} />
           </div>
         </div>
       </div>
@@ -107,6 +150,19 @@ export default function Explain() {
                     contributions below (β × standardised value). Positive values push risk up relative to an average training patient.
                   </p>
                   <HBarChart items={ex.contributions.slice(0, 12).map(([n, v]) => ({ name: n, value: v }))} label="Contribution to log-odds" valueLabel="Contribution to log-odds" />
+                </>
+              )}
+              {ex?.type === 'path_attribution' && (
+                <>
+                  <p className="small">
+                    Predicted risk <strong>{pct(ex.probability)}</strong>.{' '}
+                    {ex.scale === 'probability'
+                      ? <>Probability {fmt(ex.prediction)} = average-patient baseline {fmt(ex.baseline)} + the contributions below.</>
+                      : <>Log-odds {fmt(ex.prediction)} = baseline {fmt(ex.baseline)} + the contributions below.</>}{' '}
+                    Each split on a feature along the trees' decision paths is credited with the change in prediction it caused (Saabas
+                    attribution). The sum is exact, but it is not a Shapley value.
+                  </p>
+                  <HBarChart items={ex.contributions.slice(0, 12).map(([n, v]) => ({ name: n, value: v }))} label={`Contribution to ${ex.scale === 'probability' ? 'probability' : 'log-odds'}`} valueLabel={`Contribution to ${ex.scale === 'probability' ? 'probability' : 'log-odds'}`} />
                 </>
               )}
               {ex?.type === 'path' && (

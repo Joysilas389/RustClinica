@@ -1,5 +1,7 @@
 //! Model abstraction and recorded training.
 
+use crate::elastic_net::ElasticNetLogistic;
+use crate::ensemble::{GradientBoosting, RandomForest};
 use crate::logistic::LogisticRegression;
 use crate::tree::DecisionTree;
 use rustclinica_core::Result;
@@ -26,6 +28,31 @@ pub enum ModelConfig {
         max_depth: usize,
         min_samples_leaf: usize,
     },
+    /// LASSO (alpha = 1), ridge (alpha = 0) or a mixture.
+    ElasticNetLogistic {
+        lambda: f64,
+        alpha: f64,
+        max_iter: usize,
+        tol: f64,
+    },
+    RandomForest {
+        n_trees: usize,
+        max_depth: usize,
+        min_samples_leaf: usize,
+        /// Features tried at each split; default round(√p).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_features: Option<usize>,
+        seed: u64,
+    },
+    GradientBoosting {
+        n_estimators: usize,
+        learning_rate: f64,
+        max_depth: usize,
+        min_samples_leaf: usize,
+        /// Fraction of training rows sampled (without replacement) per round.
+        subsample: f64,
+        seed: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,6 +60,9 @@ pub enum ModelConfig {
 pub enum TrainedModel {
     LogisticRegression(LogisticRegression),
     DecisionTree(DecisionTree),
+    ElasticNetLogistic(ElasticNetLogistic),
+    RandomForest(RandomForest),
+    GradientBoosting(GradientBoosting),
 }
 
 impl Classifier for TrainedModel {
@@ -40,12 +70,25 @@ impl Classifier for TrainedModel {
         match self {
             TrainedModel::LogisticRegression(m) => m.predict_proba(xi),
             TrainedModel::DecisionTree(m) => m.predict_proba(xi),
+            TrainedModel::ElasticNetLogistic(m) => m.predict_proba(xi),
+            TrainedModel::RandomForest(m) => m.predict_proba(xi),
+            TrainedModel::GradientBoosting(m) => m.predict_proba(xi),
         }
     }
 }
 
 const LOGISTIC_SOURCE: &str = include_str!("logistic.rs");
 const TREE_SOURCE: &str = include_str!("tree.rs");
+const ELASTIC_NET_SOURCE: &str = include_str!("elastic_net.rs");
+const ENSEMBLE_SOURCE: &str = include_str!("ensemble.rs");
+
+fn importance_json(names: &[String], v: Vec<f64>) -> serde_json::Value {
+    names
+        .iter()
+        .zip(v)
+        .map(|(n, v)| serde_json::json!({"feature": n, "importance": v}))
+        .collect()
+}
 
 /// Train a model on the training design matrix, with a GlassBox record.
 pub fn train(
@@ -96,6 +139,100 @@ pub fn train(
             let mut step = step;
             step.artifacts(serde_json::json!({ "tree": m.root, "impurity_importance": feature_names.iter().zip(m.impurity_importance()).map(|(n, v)| serde_json::json!({"feature": n, "importance": v})).collect::<Vec<_>>() }));
             (TrainedModel::DecisionTree(m), step)
+        }
+        ModelConfig::ElasticNetLogistic {
+            lambda,
+            alpha,
+            max_iter,
+            tol,
+        } => {
+            let mut step = base
+                .purpose("Estimate a logistic model with shrinkage: the L1 part sets weak predictors exactly to zero (variable selection), the L2 part stabilises correlated predictors.")
+                .method("Minimise −Σ[y log p + (1−y) log(1−p)] + λ[α‖β‖₁ + (1−α)/2‖β‖²] (intercept unpenalised) by IRLS with cyclic coordinate descent and soft-thresholding (glmnet algorithm, Friedman, Hastie & Tibshirani 2010). α = 1 is the LASSO, α = 0 is ridge.")
+                .implementation(Implementation::new("rustclinica_ml::elastic_net::ElasticNetLogistic::fit", "crates/rustclinica-ml/src/elastic_net.rs", ELASTIC_NET_SOURCE))
+                .limitation("λ is fixed by the user here; choosing it by cross-validation is planned. Coefficients are shrunk and not suitable for causal interpretation.")
+                .limitation("Variable selection by the LASSO is unstable when predictors are correlated; do not read a zero coefficient as 'no association'.");
+            let m = ElasticNetLogistic::fit(x, y, *lambda, *alpha, *max_iter, *tol)?;
+            if !m.converged {
+                step.warn(format!(
+                    "Coordinate descent did not converge in {} iterations.",
+                    m.iterations
+                ));
+            }
+            step.artifacts(serde_json::json!({
+                "intercept": m.intercept,
+                "coefficients": feature_names.iter().zip(&m.coefficients).map(|(n, b)| serde_json::json!({"feature": n, "beta": b})).collect::<Vec<_>>(),
+                "selected": m.selected,
+                "iterations": m.iterations,
+                "converged": m.converged,
+                "penalised_neg_log_likelihood": m.objective,
+            }));
+            (TrainedModel::ElasticNetLogistic(m), step)
+        }
+        ModelConfig::RandomForest {
+            n_trees,
+            max_depth,
+            min_samples_leaf,
+            max_features,
+            seed,
+        } => {
+            let mut step = base
+                .purpose("Average many decorrelated decision trees to capture non-linear effects and interactions with lower variance than a single tree.")
+                .method("Random forest (Breiman 2001): each tree is grown on a bootstrap sample of the training rows, considering a random subset of features at every split (default round(√p)); splits maximise variance reduction of the 0/1 outcome (equivalent to Gini). Leaves predict the Laplace-smoothed positive fraction; the forest averages tree probabilities. Out-of-bag AUROC scores each row only with trees that did not see it.")
+                .implementation(Implementation::new("rustclinica_ml::ensemble::RandomForest::fit_forest", "crates/rustclinica-ml/src/ensemble.rs", ENSEMBLE_SOURCE))
+                .implementation(Implementation::new("rustclinica_ml::ensemble::Grower::grow", "crates/rustclinica-ml/src/ensemble.rs", ENSEMBLE_SOURCE))
+                .limitation("Averaged probabilities are often too moderate (pulled towards the prevalence); check the calibration plot.")
+                .limitation("Impurity importance is biased towards continuous and high-cardinality features; prefer permutation importance on the test set.");
+            let m = RandomForest::fit_forest(
+                x,
+                y,
+                *n_trees,
+                *max_depth,
+                *min_samples_leaf,
+                *max_features,
+                *seed,
+            )?;
+            step.artifacts(serde_json::json!({
+                "trees": m.trees.len(),
+                "max_features": m.max_features,
+                "oob_auroc": m.oob_auroc,
+                "oob_rows": m.oob_rows,
+                "impurity_importance": importance_json(feature_names, m.impurity_importance()),
+            }));
+            (TrainedModel::RandomForest(m), step)
+        }
+        ModelConfig::GradientBoosting {
+            n_estimators,
+            learning_rate,
+            max_depth,
+            min_samples_leaf,
+            subsample,
+            seed,
+        } => {
+            let mut step = base
+                .purpose("Build an additive model of shallow trees, each correcting the errors of those before it, to capture non-linear effects and interactions.")
+                .method("Gradient boosting for log-loss (Friedman 2001) with second-order (Newton) split gain and leaf values Σ(y − p)/(Σp(1 − p) + λ), λ = 1, as in XGBoost (Chen & Guestrin 2016). Starts from the logit of the training prevalence; each round fits a tree to the current gradients on a row subsample and adds it scaled by the learning rate.")
+                .implementation(Implementation::new("rustclinica_ml::ensemble::GradientBoosting::fit_boosting", "crates/rustclinica-ml/src/ensemble.rs", ENSEMBLE_SOURCE))
+                .implementation(Implementation::new("rustclinica_ml::ensemble::Grower::grow", "crates/rustclinica-ml/src/ensemble.rs", ENSEMBLE_SOURCE))
+                .limitation("Many rounds or deep trees overfit; compare training and test performance and use cross-validation. Early stopping is not implemented yet.")
+                .limitation("Gain importance describes the training fit, not causal relevance.");
+            let m = GradientBoosting::fit_boosting(
+                x,
+                y,
+                *n_estimators,
+                *learning_rate,
+                *max_depth,
+                *min_samples_leaf,
+                *subsample,
+                *seed,
+            )?;
+            step.artifacts(serde_json::json!({
+                "init_log_odds": m.init,
+                "trees": m.trees.len(),
+                "training_log_loss": m.training_log_loss,
+                "gain_importance": importance_json(feature_names, m.gain_importance()),
+            }));
+            (TrainedModel::GradientBoosting(m), step)
         }
     };
     step.output(x.len(), feature_names.len(), "Fitted model parameters");

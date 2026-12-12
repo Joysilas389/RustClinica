@@ -237,6 +237,7 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M5c Parquet import | Browser and CLI read Parquet through the same engine path | Done |
 | M5d Experiment store | `rustclinica-store`: save, list, load, compare, delete, with integrity checks; CLI and REST | Done |
 | M5e Subgroup fairness screen | `rustclinica-bias`: test-set metrics per subgroup with intervals, gaps, equalized-odds difference, flags; GlassBox step and web page (brought forward from Phase 4) | Done |
+| M5f Model families | Elastic-net logistic, random forest, gradient boosting; path attributions; side-by-side comparison | Done |
 | M5 Phase 1 completion | Authentication and audit logging before any network exposure; Parquet over the REST API | In progress |
 | Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
 

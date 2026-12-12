@@ -4,6 +4,8 @@ import { EmptyState, PageHeader, PropCell, Stat } from '../../components/ui';
 import { CalibrationChart, RocChart } from '../../components/charts';
 import { fmt, pct, shortHash } from '../../lib/format';
 import type { Evaluation } from '../../lib/types';
+import { modelLabel } from '../../lib/models';
+import ModelComparison from './ModelComparison';
 
 function MetricsTable({ train, test }: { train: Evaluation; test: Evaluation }) {
   const rows: [string, (e: Evaluation) => React.ReactNode][] = [
@@ -56,7 +58,7 @@ export default function Results() {
       <PageHeader
         icon="bi-graph-up"
         title="Model Evaluation"
-        subtitle={<>Experiment <code>{shortHash(record.experiment_id)}</code> · {record.config.model.type.replace('_', ' ')} · threshold {record.config.threshold}</>}
+        subtitle={<>Experiment <code>{shortHash(record.experiment_id)}</code> · {modelLabel(record.config.model.type)} · threshold {record.config.threshold}</>}
       />
       {warnings.map((w) => <div className="alert alert-warning small py-2" key={w}><i className="bi bi-exclamation-triangle me-1" aria-hidden="true" />{w}</div>)}
       <div className="row g-3 mb-4">
@@ -79,6 +81,7 @@ export default function Results() {
           </div>
         </div>
       </div>
+      <ModelComparison />
       {record.cross_validation && (
         <div className="card mb-4">
           <div className="card-header fw-semibold d-flex flex-wrap justify-content-between gap-2">

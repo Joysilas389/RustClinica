@@ -56,7 +56,10 @@ export interface PlausibilityRule {
 
 export type ModelConfig =
   | { type: 'logistic_regression'; l2: number; max_iter: number; tol: number }
-  | { type: 'decision_tree'; max_depth: number; min_samples_leaf: number };
+  | { type: 'decision_tree'; max_depth: number; min_samples_leaf: number }
+  | { type: 'elastic_net_logistic'; lambda: number; alpha: number; max_iter: number; tol: number }
+  | { type: 'random_forest'; n_trees: number; max_depth: number; min_samples_leaf: number; max_features?: number; seed: number }
+  | { type: 'gradient_boosting'; n_estimators: number; learning_rate: number; max_depth: number; min_samples_leaf: number; subsample: number; seed: number };
 
 export interface PipelineConfig {
   target: string;
@@ -221,7 +224,8 @@ export interface FeatureImportance {
 
 export type LocalExplanation =
   | { type: 'additive'; intercept: number; contributions: [string, number][]; log_odds: number; probability: number }
-  | { type: 'path'; rules: string[]; leaf_samples: number; probability: number };
+  | { type: 'path'; rules: string[]; leaf_samples: number; probability: number }
+  | { type: 'path_attribution'; scale: 'probability' | 'log_odds'; baseline: number; contributions: [string, number][]; prediction: number; probability: number };
 
 export interface Prediction {
   row_id: number;
@@ -232,7 +236,10 @@ export interface Prediction {
 
 export type TrainedModel =
   | { type: 'logistic_regression'; intercept: number; coefficients: number[]; l2: number; iterations: number; converged: boolean; objective: number }
-  | { type: 'decision_tree'; root: unknown; max_depth: number; min_samples_leaf: number; n_features: number };
+  | { type: 'decision_tree'; root: unknown; max_depth: number; min_samples_leaf: number; n_features: number }
+  | { type: 'elastic_net_logistic'; intercept: number; coefficients: number[]; lambda: number; alpha: number; iterations: number; converged: boolean; objective: number; selected: number }
+  | { type: 'random_forest'; trees: unknown[]; max_features: number; n_features: number; oob_auroc: number | null; oob_rows: number }
+  | { type: 'gradient_boosting'; init: number; learning_rate: number; trees: unknown[]; n_features: number; training_log_loss: number[] };
 
 export interface ExperimentRecord {
   schema_version: number;

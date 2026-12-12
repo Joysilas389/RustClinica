@@ -231,6 +231,9 @@ pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<Expe
         .method(match &model {
             TrainedModel::LogisticRegression(_) => "Logistic regression is additive on the log-odds scale: log-odds = β₀ + Σ βⱼxⱼ, so each feature's contribution is exactly βⱼxⱼ (on the standardised scale, relative to the training mean).",
             TrainedModel::DecisionTree(_) => "The prediction is the leaf probability reached by following the tree's threshold rules; the explanation is that exact path.",
+            TrainedModel::ElasticNetLogistic(_) => "Elastic-net logistic regression is additive on the log-odds scale: each selected feature contributes exactly βⱼxⱼ (standardised scale); features with β = 0 contribute nothing.",
+            TrainedModel::RandomForest(_) => "Saabas path attribution: along each tree's decision path, the change in node value at every split is credited to the split feature; averaged over trees, baseline + Σ contributions equals the forest probability exactly. This is not a Shapley value and can over-credit features split near the root.",
+            TrainedModel::GradientBoosting(_) => "Saabas path attribution on the log-odds scale: the change in node value at every split along each tree's path is credited to the split feature and scaled by the learning rate; baseline + Σ contributions equals the model's log-odds exactly. This is not a Shapley value.",
         })
         .implementation(Implementation::new("rustclinica_explainability::local::explain_instance", "crates/rustclinica-explainability/src/local.rs", rustclinica_explainability::local::SOURCE))
         .input(xte.rows.len(), xte.feature_names.len(), "Test design matrix")

@@ -4,6 +4,7 @@ import { useStore } from '../../lib/store';
 import { EmptyState, PageHeader } from '../../components/ui';
 import type { ColumnProfile, ModelConfig, PipelineConfig, SubgroupSpec } from '../../lib/types';
 import { download } from '../../lib/format';
+import { MODEL_FAMILIES } from '../../lib/models';
 
 function Num({ label, value, onChange, step = 1, min, max, help, id }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; help?: string; id: string }) {
   return (
@@ -82,6 +83,51 @@ function SubgroupEditor({ cols, config, onChange }: { cols: ColumnProfile[]; con
       </div>
     </div>
   );
+}
+
+function ModelParams({ model, onChange }: { model: ModelConfig; onChange: (m: ModelConfig) => void }) {
+  const col = 'col-sm-6 col-lg-4';
+  switch (model.type) {
+    case 'logistic_regression':
+      return (
+        <>
+          <div className={col}><Num id="l2" label="L2 penalty λ" value={model.l2} step={0.1} min={0} onChange={(v) => onChange({ ...model, l2: v })} /></div>
+          <div className={col}><Num id="iter" label="Max Newton iterations" value={model.max_iter} min={1} onChange={(v) => onChange({ ...model, max_iter: v })} /></div>
+        </>
+      );
+    case 'elastic_net_logistic':
+      return (
+        <>
+          <div className={col}><Num id="lambda" label="Penalty λ" value={model.lambda} step={0.5} min={0} onChange={(v) => onChange({ ...model, lambda: v })} help="Larger = more shrinkage" /></div>
+          <div className={col}><Num id="alpha" label="Mixing α" value={model.alpha} step={0.1} min={0} max={1} onChange={(v) => onChange({ ...model, alpha: Math.max(0, Math.min(1, v)) })} help="1 = LASSO, 0 = ridge" /></div>
+        </>
+      );
+    case 'decision_tree':
+      return (
+        <>
+          <div className={col}><Num id="depth" label="Max depth" value={model.max_depth} min={1} max={12} onChange={(v) => onChange({ ...model, max_depth: v })} /></div>
+          <div className={col}><Num id="leaf" label="Min samples per leaf" value={model.min_samples_leaf} min={1} onChange={(v) => onChange({ ...model, min_samples_leaf: v })} /></div>
+        </>
+      );
+    case 'random_forest':
+      return (
+        <>
+          <div className={col}><Num id="trees" label="Trees" value={model.n_trees} min={1} max={500} onChange={(v) => onChange({ ...model, n_trees: Math.max(1, Math.min(500, Math.floor(v))) })} /></div>
+          <div className={col}><Num id="depth" label="Max depth" value={model.max_depth} min={1} max={16} onChange={(v) => onChange({ ...model, max_depth: v })} /></div>
+          <div className={col}><Num id="leaf" label="Min samples per leaf" value={model.min_samples_leaf} min={1} onChange={(v) => onChange({ ...model, min_samples_leaf: v })} /></div>
+        </>
+      );
+    case 'gradient_boosting':
+      return (
+        <>
+          <div className={col}><Num id="rounds" label="Boosting rounds" value={model.n_estimators} min={1} max={1000} onChange={(v) => onChange({ ...model, n_estimators: Math.max(1, Math.min(1000, Math.floor(v))) })} /></div>
+          <div className={col}><Num id="lr" label="Learning rate" value={model.learning_rate} step={0.01} min={0.001} max={1} onChange={(v) => onChange({ ...model, learning_rate: v })} /></div>
+          <div className={col}><Num id="depth" label="Max depth" value={model.max_depth} min={1} max={8} onChange={(v) => onChange({ ...model, max_depth: v })} /></div>
+          <div className={col}><Num id="leaf" label="Min samples per leaf" value={model.min_samples_leaf} min={1} onChange={(v) => onChange({ ...model, min_samples_leaf: v })} /></div>
+          <div className={col}><Num id="sub" label="Row subsample" value={model.subsample} step={0.1} min={0.1} max={1} onChange={(v) => onChange({ ...model, subsample: Math.max(0.1, Math.min(1, v)) })} /></div>
+        </>
+      );
+  }
 }
 
 export default function Experiment() {
@@ -251,24 +297,13 @@ export default function Experiment() {
             <div className="card-header fw-semibold">4 · Model and evaluation</div>
             <div className="card-body">
               <div className="row g-3">
-                <div className="col-sm-6 col-lg-4">
+                <div className="col-sm-12 col-lg-8">
                   <label className="form-label small fw-semibold" htmlFor="model">Model</label>
-                  <select id="model" className="form-select form-select-sm" value={config.model.type} onChange={(e) => setModel(e.target.value === 'decision_tree' ? { type: 'decision_tree', max_depth: 4, min_samples_leaf: 20 } : { type: 'logistic_regression', l2: 1, max_iter: 100, tol: 1e-8 })}>
-                    <option value="logistic_regression">Logistic regression (L2)</option>
-                    <option value="decision_tree">Decision tree (CART)</option>
+                  <select id="model" className="form-select form-select-sm" value={config.model.type} onChange={(e) => setModel(MODEL_FAMILIES.find((m) => m.type === e.target.value)!.defaults)}>
+                    {MODEL_FAMILIES.map((m) => <option key={m.type} value={m.type}>{m.label}</option>)}
                   </select>
                 </div>
-                {config.model.type === 'logistic_regression' ? (
-                  <>
-                    <div className="col-sm-6 col-lg-4"><Num id="l2" label="L2 penalty λ" value={config.model.l2} step={0.1} min={0} onChange={(v) => setModel({ ...(config.model as Extract<ModelConfig, { type: 'logistic_regression' }>), l2: v })} /></div>
-                    <div className="col-sm-6 col-lg-4"><Num id="iter" label="Max Newton iterations" value={config.model.max_iter} min={1} onChange={(v) => setModel({ ...(config.model as Extract<ModelConfig, { type: 'logistic_regression' }>), max_iter: v })} /></div>
-                  </>
-                ) : (
-                  <>
-                    <div className="col-sm-6 col-lg-4"><Num id="depth" label="Max depth" value={config.model.max_depth} min={1} max={12} onChange={(v) => setModel({ ...(config.model as Extract<ModelConfig, { type: 'decision_tree' }>), max_depth: v })} /></div>
-                    <div className="col-sm-6 col-lg-4"><Num id="leaf" label="Min samples per leaf" value={config.model.min_samples_leaf} min={1} onChange={(v) => setModel({ ...(config.model as Extract<ModelConfig, { type: 'decision_tree' }>), min_samples_leaf: v })} /></div>
-                  </>
-                )}
+                <ModelParams model={config.model} onChange={setModel} />
                 <div className="col-sm-6 col-lg-4"><Num id="thr" label="Decision threshold" value={config.threshold} step={0.05} min={0} max={1} onChange={(v) => set({ threshold: v })} help="For sensitivity, specificity, PPV, NPV" /></div>
                 <div className="col-sm-6 col-lg-4"><Num id="cv" label="Cross-validation folds" value={config.cv_folds ?? 0} min={0} max={20} onChange={(v) => set({ cv_folds: Math.max(0, Math.min(20, Math.floor(v))) })} help="On the training partition; 0 = off" /></div>
                 <div className="col-sm-6 col-lg-4"><Num id="rep" label="Permutation repeats" value={config.permutation_repeats} min={1} max={50} onChange={(v) => set({ permutation_repeats: v })} /></div>

@@ -18,7 +18,8 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 | `PreprocessConfig` | features | `{imputation: median|mean, add_missing_indicators, scaling: standardize|none}` | config → fit_transform |
 | `FittedPreprocessor` | features | config, transforms[], feature_names[] | fit_transform → record |
 | `DesignMatrix` | features | `{feature_names, rows, row_ids}` | fit_transform → ml |
-| `ModelConfig` | ml | `{type: logistic_regression, l2, max_iter, tol}` or `{type: decision_tree, max_depth, min_samples_leaf}` | config → train |
+| `ModelConfig` | ml | `{type: logistic_regression, l2, max_iter, tol}`, `{type: elastic_net_logistic, lambda, alpha, max_iter, tol}`, `{type: decision_tree, max_depth, min_samples_leaf}`, `{type: random_forest, n_trees, max_depth, min_samples_leaf, max_features?, seed}` or `{type: gradient_boosting, n_estimators, learning_rate, max_depth, min_samples_leaf, subsample, seed}` | config → train |
+| `LocalExplanation` | explainability | `additive` (logistic models: βⱼxⱼ on log-odds), `path` (decision tree rules) or `path_attribution {scale, baseline, contributions, prediction, probability}` (tree ensembles; Saabas, exact sum, not Shapley) | engine → UI |
 | `TrainedModel` | ml | tagged LR coefficients or tree | train → explain, record |
 | `Evaluation` | ml | n, prevalence, threshold, auroc(+ci), confusion, sensitivity/specificity/ppv/npv/accuracy (Wilson), balanced_accuracy, f1, brier, calibration slope/intercept/in-the-large, calibration_bins, roc_curve | evaluate → UI |
 | `FeatureImportance` | explainability | `{feature, mean_decrease, sd_decrease, repeats}` | permutation → UI |

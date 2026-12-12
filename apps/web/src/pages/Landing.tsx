@@ -15,7 +15,7 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
 const CAPABILITIES: { icon: string; title: string; text: string; status: Status; phase?: string }[] = [
   { icon: 'bi-database-check', title: 'Clinical Data Intelligence', text: 'CSV and Parquet import with explicit missing values, schema inference, profiling and source-row lineage.', status: 'available' },
   { icon: 'bi-shield-check', title: 'Data Quality', text: 'Missingness, duplicates, physiological plausibility rules and outlier flags, without silently changing data.', status: 'available' },
-  { icon: 'bi-diagram-3', title: 'Machine Learning', text: 'Penalised logistic regression (Newton–Raphson) and CART trees, trained on leakage-safe pipelines.', status: 'available' },
+  { icon: 'bi-diagram-3', title: 'Machine Learning', text: 'Ridge and LASSO logistic regression, decision trees, random forests and gradient boosting on leakage-safe pipelines, compared side by side.', status: 'available' },
   { icon: 'bi-eye', title: 'GlassBox', text: 'Every step records inputs, method, parameters, the exact Rust source that ran, changes, exclusions and timings.', status: 'available' },
   { icon: 'bi-lightbulb', title: 'Explainability', text: 'Permutation importance on held-out data and exact per-prediction explanations.', status: 'available' },
   { icon: 'bi-calculator', title: 'Statistical Computing', text: 'Descriptive statistics, Wilson and Hanley–McNeil intervals and calibration today; inferential suite next.', status: 'foundation', phase: 'Phase 3' },
