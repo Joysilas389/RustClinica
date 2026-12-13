@@ -26,6 +26,7 @@ interface Store {
   loadDiagnosticSample: () => void;
   loadSignalSample: () => void;
   loadWardSample: () => void;
+  loadMonitorSample: () => void;
   loadData: (name: string, data: DataInput) => void;
   setConfig: (c: PipelineConfig) => void;
   runExperiment: () => Promise<ExperimentRecord | null>;
@@ -54,6 +55,7 @@ const SURVIVAL_SAMPLE_NAME = 'synthetic_follow_up.csv (synthetic sample)';
 const DIAGNOSTIC_SAMPLE_NAME = 'synthetic_diagnostic_study.csv (synthetic sample)';
 const SIGNAL_SAMPLE_NAME = 'synthetic_ecg_recording.csv (synthetic sample)';
 const WARD_SAMPLE_NAME = 'synthetic_ward_chart.csv (synthetic sample)';
+const MONITOR_SAMPLE_NAME = 'synthetic_monitor_recordings.csv (synthetic sample)';
 
 function readHistory(): HistoryEntry[] {
   try {
@@ -157,6 +159,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const loadDiagnosticSample = useCallback(() => loadData(DIAGNOSTIC_SAMPLE_NAME, { kind: 'csv', text: engine.diagnosticSampleDataset() }), [loadData]);
   const loadSignalSample = useCallback(() => loadData(SIGNAL_SAMPLE_NAME, { kind: 'csv', text: engine.signalSampleDataset() }), [loadData]);
   const loadWardSample = useCallback(() => loadData(WARD_SAMPLE_NAME, { kind: 'csv', text: engine.wardSampleDataset() }), [loadData]);
+  const loadMonitorSample = useCallback(() => loadData(MONITOR_SAMPLE_NAME, { kind: 'csv', text: engine.monitorSampleDataset() }), [loadData]);
 
   const runExperiment = useCallback(async () => {
     if (!dataset || !config) return null;
@@ -234,6 +237,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       loadDiagnosticSample,
       loadSignalSample,
       loadWardSample,
+      loadMonitorSample,
       loadData,
       setConfig,
       runExperiment,
@@ -256,7 +260,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       statsReportPlan,
       runStatistics,
     }),
-    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadSurvivalSample, loadDiagnosticSample, loadSignalSample, loadWardSample, loadData, runExperiment, setRecord, openStored, keepOwn, setKeepOwn, statsConfig, statsReport, statsReportPlan, runStatistics],
+    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadSurvivalSample, loadDiagnosticSample, loadSignalSample, loadWardSample, loadMonitorSample, loadData, runExperiment, setRecord, openStored, keepOwn, setKeepOwn, statsConfig, statsReport, statsReportPlan, runStatistics],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -818,6 +818,7 @@ dependencies = [
  "http-body-util",
  "rustclinica-data",
  "rustclinica-engine",
+ "rustclinica-longitudinal",
  "rustclinica-store",
  "serde",
  "serde_json",
@@ -931,6 +932,7 @@ name = "rustclinica-longitudinal"
 version = "0.1.0"
 dependencies = [
  "rustclinica-core",
+ "rustclinica-data",
  "rustclinica-glassbox",
  "rustclinica-stats",
  "serde",

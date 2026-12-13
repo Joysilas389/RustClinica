@@ -93,7 +93,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 07 Preprocessing & Features | `rustclinica-features` split/impute/encode/scale | Done |
 | 08 Statistical Computing | descriptive stats, Wilson, Hanley–McNeil, calibration; Statistical Studio parts 1–6 (`rustclinica-stats`: tests, Table 1, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing, plans, exports) | Parts 1–6 done (Phase 3) |
 | 09 Classical ML | logistic regression (IRLS), CART | Done |
-| 12 Longitudinal Intelligence | `rustclinica-longitudinal`: NEWS2, qSOFA, vital-sign trajectories, monitoring audit (ADR 0017) | Part 1 of 4 done (Phase 3) |
+| 12–13 Longitudinal and Signal Intelligence | `rustclinica-longitudinal`: NEWS2, qSOFA, vital-sign trajectories, monitoring audit; signal quality indices and windowed waveform features (ADR 0017) | Parts 1–2 of 4 done (Phase 3) |
 | 15 Explainable AI | permutation importance, local explanations | Done |
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
 | 21 Workflow | `rustclinica-engine` pipeline (linear workflow) | Done (visual editor: Phase 2) |
@@ -102,7 +102,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 28 Testing & Verification | Rust unit/integration tests, reference values, layout tests | Done |
 | 29 Documentation | README, this report, ADRs, data docs | Done |
 | 30 Integration & Release | CI, Pages deployment, CHANGELOG | Done |
-| 06, 10, 11, 13, 14, 17–20, 23, 24, 26, 27 | Standards, deep learning, AutoML, signals, imaging, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
+| 06, 10, 11, 14, 17–20, 23, 24, 26, 27 | Standards, deep learning, AutoML, imaging, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
 
 Coordination rules: a new crate needs an entry in `INTERFACES.md` (purpose, public API, inputs/outputs,
 errors, dependencies, tests, integration points, versioning) before code lands; crates depend only
@@ -131,13 +131,13 @@ working feature lands (no empty crates).
 | `rustclinica-store` | Persisted, integrity-checked experiment records | `Store`, `ExperimentSummary`, `compare` |
 | `rustclinica-bias` | Subgroup performance (fairness screen) | `SubgroupSpec`, `subgroup_analysis`, `FairnessReport` |
 | `rustclinica-stats` | Statistical Studio: distributions, hypothesis tests, Table 1, regression, survival, diagnostic accuracy, power, signal processing, analysis plans | `tests::*`, `table_one::{table_one, render}`, `analysis::{run_plan, AnalysisPlan, AnalysisSpec}`, `power::solve`, `signal::*`, `signal_analysis::*` |
-| `rustclinica-longitudinal` | Longitudinal intelligence: early-warning scores, vital-sign trajectories | `news2`, `qsofa`, `run_ews`, `EwsSpec`, `EwsResult` |
+| `rustclinica-longitudinal` | Longitudinal intelligence: early-warning scores, vital-sign trajectories, signal quality and waveform features | `news2`, `qsofa`, `run_ews`, `EwsSpec`, `EwsResult`, `run_waveform`, `WaveformSpec`, `feature_table_csv` |
 
 The Statistical Studio (ADR 0016) is complete in `rustclinica-stats`, including statistical signal
 processing (`signal`, `signal_analysis`). Longitudinal and Signal Intelligence (ADR 0017) is under
-way in `rustclinica-longitudinal`: part 1, early-warning scores and trajectories, is done; signal
-quality and waveform features, landmark datasets and mixed-effects models, and a patient timeline
-follow. Planned after that, in order: `rustclinica-workflows` (graph representation shared with the visual editor), a database backend
+way in `rustclinica-longitudinal`: parts 1 (early-warning scores and trajectories) and 2 (signal
+quality and waveform features) are done; landmark datasets and mixed-effects models, and a
+patient timeline follow. Planned after that, in order: `rustclinica-workflows` (graph representation shared with the visual editor), a database backend
 for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-sentinel`,
 `rustclinica-agents`.
 

@@ -22,6 +22,9 @@
 //! | POST | `/api/v1/power/report` | same | the report as Markdown (`text/markdown`) |
 //! | POST | `/api/v1/ews` | `{csv \| parquet_base64, spec?}` | `EwsReport`: NEWS2, qSOFA and trajectories (columns found by name when `spec` is omitted) |
 //! | POST | `/api/v1/ews/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/waveform` | `{csv \| parquet_base64, spec?}` | `WaveformReport`: signal quality and window features of recordings (layout found by name when `spec` is omitted) |
+//! | POST | `/api/v1/waveform/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/waveform/features` | same | the window feature table (`text/csv`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -421,6 +424,52 @@ async fn statistics_report_handler(
 }
 
 #[derive(Deserialize)]
+struct WaveformRequest {
+    csv: Option<String>,
+    parquet_base64: Option<String>,
+    spec: Option<rustclinica_engine::waveform::WaveformSpec>,
+}
+
+fn run_waveform(req: WaveformRequest) -> Result<rustclinica_engine::WaveformReport, ApiError> {
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    rustclinica_engine::analyze_waveform_source(input.source(), req.spec.as_ref())
+        .map_err(unprocessable)
+}
+
+/// Signal quality indices and windowed features of physiological recordings.
+async fn waveform_handler(
+    Json(req): Json<WaveformRequest>,
+) -> Result<Json<rustclinica_engine::WaveformReport>, ApiError> {
+    blocking(move || run_waveform(req).map(Json)).await
+}
+
+/// The same analysis as a Markdown report (text/markdown).
+async fn waveform_report_handler(Json(req): Json<WaveformRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_waveform(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::waveform_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+/// The window feature table (text/csv), one row per window, for modelling.
+async fn waveform_features_handler(Json(req): Json<WaveformRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_waveform(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
+            rustclinica_longitudinal::waveform::feature_table_csv(&r.result),
+        )
+            .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct EwsRequest {
     csv: Option<String>,
     parquet_base64: Option<String>,
@@ -667,6 +716,9 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/power/report", post(power_report_handler))
         .route("/api/v1/ews", post(ews_handler))
         .route("/api/v1/ews/report", post(ews_report_handler))
+        .route("/api/v1/waveform", post(waveform_handler))
+        .route("/api/v1/waveform/report", post(waveform_report_handler))
+        .route("/api/v1/waveform/features", post(waveform_features_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)

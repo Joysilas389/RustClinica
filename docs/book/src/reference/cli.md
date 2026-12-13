@@ -1,13 +1,15 @@
 # CLI reference
 
 ```text
-rustclinica sample [external|survival|diagnostic|signal|ward]
+rustclinica sample [external|survival|diagnostic|signal|ward|monitor]
                                                      Print the synthetic sample dataset (CSV); `external`
                                                      prints a second hospital's cohort for validation,
                                                      `survival` a two-year follow-up cohort, `diagnostic`
                                                      a diagnostic accuracy and agreement study, `signal`
                                                      a two-minute ECG and respiration recording (250 Hz),
-                                                     `ward` a ward chart of repeated vital signs
+                                                     `ward` a ward chart of repeated vital signs,
+                                                     `monitor` four bedside-monitor recordings (ECG,
+                                                     PPG, respiration at 125 Hz) with artefacts
 rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
 rustclinica config <data>                            Print a suggested pipeline config (JSON)
 rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -27,6 +29,12 @@ rustclinica ews <data> [spec.json]                   NEWS2, qSOFA and vital-sign
 rustclinica ews-report <data> [spec.json] [--format F]
                                                      The same as a Markdown report; with --format, the
                                                      patient table in F
+rustclinica waveform-spec <data>                     Print the detected recording layout (JSON)
+rustclinica waveform <data> [spec.json]              Signal quality and window features (JSON)
+rustclinica waveform-report <data> [spec.json] [--format F]
+                                                     The same as Markdown; with --format, the quality
+                                                     table in F
+rustclinica waveform-features <data> [spec.json]     The window feature table (CSV) for modelling
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -102,6 +110,18 @@ other warnings go to standard error. See [tutorial 16](../tutorials/16-early-war
 rustclinica ews-spec ward.csv > ews.json
 rustclinica ews-report ward.csv ews.json > ews_report.md
 rustclinica ews-report ward.csv ews.json --format latex > patients.tex
+```
+
+## Signal quality and waveform features
+
+`waveform`, `waveform-report` and `waveform-features` take one row per sample, optionally with
+a record column for several recordings. Without a spec the layout is found by name; print it
+with `waveform-spec`, check it and pass it back. See
+[tutorial 17](../tutorials/17-waveforms.md).
+
+```sh
+rustclinica waveform-spec monitor.csv > waveform.json
+rustclinica waveform-features monitor.csv waveform.json > features.csv
 ```
 
 ## Sample size and power

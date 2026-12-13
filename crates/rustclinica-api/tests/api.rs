@@ -652,3 +652,31 @@ async fn power_endpoint_solves_a_plan() {
         .unwrap()
         .starts_with("Not computed"));
 }
+
+#[tokio::test]
+async fn waveform_endpoints_score_quality_and_features() {
+    let csv = rustclinica_longitudinal::sample::monitor_recordings_csv(2, 30.0, 125.0, 9);
+    let body = serde_json::json!({ "csv": csv }).to_string();
+    let (s, v, text) = call("POST", "/api/v1/waveform", "application/json", body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["result"]["records"].as_array().unwrap().len(), 2);
+    assert_eq!(v["result"]["windows"].as_array().unwrap().len(), 6);
+    let (s, _, text) = call(
+        "POST",
+        "/api/v1/waveform/features",
+        "application/json",
+        body,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(text.starts_with("record_id,window,start_s,end_s,acceptable,"));
+    assert_eq!(text.lines().count(), 7);
+    let (s, _, _) = call(
+        "POST",
+        "/api/v1/waveform",
+        "application/json",
+        serde_json::json!({ "csv": "a,b\n1,2\n" }).to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

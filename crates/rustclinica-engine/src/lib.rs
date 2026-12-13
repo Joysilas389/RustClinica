@@ -18,6 +18,7 @@ pub mod sample;
 pub mod signing;
 pub mod statistics;
 pub mod validation;
+pub mod waveform;
 
 pub use config::{default_config, PipelineConfig, TuningConfig};
 pub use longitudinal::{
@@ -35,3 +36,7 @@ pub use statistics::{
     StatisticsConfig, StatisticsReport,
 };
 pub use validation::{validate_model, validate_model_source, ValidationReport};
+pub use waveform::{
+    analyze_waveform, analyze_waveform_source, suggest_waveform_source, waveform_hash,
+    waveform_report_markdown, WaveformReport,
+};

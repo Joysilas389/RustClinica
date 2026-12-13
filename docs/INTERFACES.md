@@ -109,6 +109,35 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * Facade: `Study::{early_warning_spec, early_warning, early_warning_with}`, `EarlyWarning::{report,
     spec, cohort, patients, patient, markdown, cohort_table, patient_table}`,
     `ward_sample_dataset`, `rustclinica::longitudinal`.
+  Part 2, signal quality and waveform features (`waveform`):
+  * `run_waveform(&Dataset, &WaveformSpec) -> (WaveformResult, steps)`; `WaveformSpec {record?,
+    time?, fs?, channels: [Channel {column, kind: ecg | ppg | respiration | other}],
+    window_seconds (10), step_seconds?, psd_segment_seconds (4), thresholds: QualityThresholds
+    {max_missing (0.1), flat_seconds (0.2), max_flat (0.05), max_clipped (0.01),
+    ecg_min_kurtosis (5), ecg_psqi ([0.5, 0.8]), ecg_min_bassqi (0.95), ecg_heart_rate ([40,
+    180]), ecg_max_rr_s (3), ecg_max_rr_ratio (2.2), min_band_purity (0.5)}}` with
+    `WaveformSpec::detect`; `WaveformResult {spec, fs, channels: [ChannelInfo {column, kind,
+    features}], records: [RecordSummary], summary: [ChannelSummary {column, windows, acceptable,
+    reasons}], windows: [WindowRow {record?, index, start_s, end_s, acceptable, channels:
+    [WindowChannel {quality: Quality {missing, flat, clipped, kurtosis?, skewness?, psqi?,
+    bassqi?, purity?, acceptable, reasons}, values}]}], previews, notes}`; `feature_names(kind)`,
+    `feature_table_csv`, `render_records`, `render_quality`, `render_features`,
+    `waveform_markdown`. GlassBox step ids `waveform_windows`, `waveform_quality`,
+    `waveform_features`, stage `longitudinal`.
+  * Engine (`rustclinica_engine::waveform`): `WaveformReport {schema_version (1), engine_version,
+    report_id, dataset_sha256, spec, result, trace, results_sha256}`; `analyze_waveform(csv,
+    spec?)`, `analyze_waveform_source`, `suggest_waveform_source`, `waveform_hash`,
+    `waveform_report_markdown`.
+  * CLI: `sample monitor`, `waveform-spec <data>`, `waveform <data> [spec.json]`,
+    `waveform-report <data> [spec.json] [--format F]`, `waveform-features <data> [spec.json]`.
+  * REST: `POST /api/v1/waveform` (`{csv | parquet_base64, spec?}` → `WaveformReport`),
+    `/api/v1/waveform/report` (→ `text/markdown`), `/api/v1/waveform/features` (→ `text/csv`).
+  * WASM: `monitor_sample_dataset`, `suggest_waveform(csv)`, `analyze_waveform(csv, spec_json)`,
+    `analyze_waveform_parquet`, `waveform_markdown`, `waveform_features_csv`,
+    `waveform_table_export(report_json, "records" | "quality" | "features", format)`.
+  * Facade: `Study::{waveform_spec, waveforms, waveforms_with}`, `Waveforms::{report, spec, fs,
+    channels, records, quality, windows, feature, feature_csv, markdown, quality_table,
+    record_table, feature_summary_table}`, `monitor_sample_dataset`.
 * **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
   * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
     null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with

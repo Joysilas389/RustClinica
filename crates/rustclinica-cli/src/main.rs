@@ -16,13 +16,15 @@ use std::process::ExitCode;
 const USAGE: &str = "rustclinica — Rust-native clinical ML engine
 
 USAGE:
-  rustclinica sample [external|survival|diagnostic|signal]
+  rustclinica sample [external|survival|diagnostic|signal|ward|monitor]
                                                        Print the synthetic sample dataset (CSV); `external`
                                                        prints a second hospital's cohort for validation,
                                                        `survival` a two-year follow-up cohort, `diagnostic`
                                                        a diagnostic accuracy and agreement study, `signal`
                                                        a two-minute ECG and respiration recording (250 Hz),
-                                                       `ward` a ward chart of repeated vital signs
+                                                       `ward` a ward chart of repeated vital signs,
+                                                       `monitor` four bedside-monitor recordings
+                                                       (ECG, PPG, respiration at 125 Hz) with artefacts
   rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
   rustclinica config <data>                            Print a suggested pipeline config (JSON)
   rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -43,6 +45,11 @@ USAGE:
                                                        The same as Markdown, or the patient table as
                                                        F = markdown, html, latex or csv
   rustclinica ews-spec <data>                          Print the detected column mapping (JSON) to edit
+  rustclinica waveform <data> [spec.json]              Signal quality and window features of recordings (JSON)
+  rustclinica waveform-report <data> [spec.json] [--format F]
+                                                       The same as Markdown, or the quality table in F
+  rustclinica waveform-features <data> [spec.json]     The window feature table (CSV) for modelling
+  rustclinica waveform-spec <data>                     Print the detected recording layout (JSON) to edit
   rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                        F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
@@ -353,6 +360,76 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(rustclinica_engine::sample::generate_ward()
                 .trim_end()
                 .to_string())
+        }
+        Some("sample") if args.len() == 2 && args[1] == "monitor" => {
+            Ok(rustclinica_engine::sample::generate_monitor()
+                .trim_end()
+                .to_string())
+        }
+        Some("waveform-spec") if args.len() == 2 => {
+            let input = read_data(&args[1])?;
+            match rustclinica_engine::suggest_waveform_source(input.source())
+                .map_err(|e| e.to_string())?
+            {
+                Some(spec) => s(&spec),
+                None => Err(
+                    "no signal columns or sampling rate found; write the specification by hand"
+                        .into(),
+                ),
+            }
+        }
+        Some(cmd @ ("waveform" | "waveform-report" | "waveform-features")) if args.len() >= 2 => {
+            let mut rest: Vec<String> = args[2..].to_vec();
+            let mut format = None;
+            if let Some(i) = rest.iter().position(|a| a == "--format") {
+                let f = rest
+                    .get(i + 1)
+                    .ok_or("--format needs a value: markdown, html, latex or csv")?;
+                format = Some(
+                    serde_json::from_value::<rustclinica_stats::table_one::TableFormat>(
+                        serde_json::Value::String(f.clone()),
+                    )
+                    .map_err(|_| {
+                        format!("unknown format '{f}': use markdown, html, latex or csv")
+                    })?,
+                );
+                rest.drain(i..=i + 1);
+            }
+            if rest.len() > 1 || (format.is_some() && cmd != "waveform-report") {
+                return Err(USAGE.to_string());
+            }
+            let input = read_data(&args[1])?;
+            let spec: Option<rustclinica_engine::waveform::WaveformSpec> = match rest.first() {
+                Some(p) => Some(
+                    serde_json::from_str(&read(p)?)
+                        .map_err(|e| format!("invalid specification: {e}"))?,
+                ),
+                None => None,
+            };
+            let r = rustclinica_engine::analyze_waveform_source(input.source(), spec.as_ref())
+                .map_err(|e| e.to_string())?;
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            eprintln!(
+                "report {}  results {}",
+                &r.report_id[..12],
+                &r.results_sha256[..12]
+            );
+            match (cmd, format) {
+                ("waveform-report", Some(f)) => Ok(
+                    rustclinica_longitudinal::waveform::render_quality(&r.result, f),
+                ),
+                ("waveform-report", None) => Ok(rustclinica_engine::waveform_report_markdown(&r)),
+                ("waveform-features", _) => Ok(
+                    rustclinica_longitudinal::waveform::feature_table_csv(&r.result)
+                        .trim_end()
+                        .to_string(),
+                ),
+                _ => s(&r),
+            }
         }
         Some("ews-spec") if args.len() == 2 => {
             let input = read_data(&args[1])?;

@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { EwsReport, EwsSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { EwsReport, EwsSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -97,6 +97,7 @@ export const engine = {
   diagnosticSampleDataset: () => wasm.diagnostic_sample_dataset(),
   signalSampleDataset: () => wasm.signal_sample_dataset(),
   wardSampleDataset: () => wasm.ward_sample_dataset(),
+  monitorSampleDataset: () => wasm.monitor_sample_dataset(),
   inspect: (d: DataInput) =>
     parse<Inspection>(d.kind === 'csv' ? wasm.inspect_dataset(d.text) : wasm.inspect_parquet(d.bytes)),
   run: (d: DataInput, cfg: PipelineConfig) => {
@@ -152,6 +153,27 @@ export const engine = {
   ewsMarkdown: (r: EwsReport) => textOrThrow(wasm.ews_markdown(rawJson.get(r) ?? JSON.stringify(r))),
   ewsTableExport: (r: EwsReport, table: 'cohort' | 'patients', format: 'markdown' | 'html' | 'latex' | 'csv') =>
     textOrThrow(wasm.ews_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
+  /** Waveforms: the detected recording layout (null when none fits). */
+  suggestWaveform: (d: DataInput): WaveformSpec | null => {
+    if (d.kind !== 'csv') return null;
+    try {
+      return parse<WaveformSpec>(wasm.suggest_waveform(d.text));
+    } catch {
+      return null;
+    }
+  },
+  /** Waveforms: signal quality indices and window features, computed in Rust. */
+  analyzeWaveform: (d: DataInput, spec: WaveformSpec) => {
+    const s = JSON.stringify(spec);
+    const json = d.kind === 'csv' ? wasm.analyze_waveform(d.text, s) : wasm.analyze_waveform_parquet(d.bytes, s);
+    const r = parse<WaveformReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  waveformMarkdown: (r: WaveformReport) => textOrThrow(wasm.waveform_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  waveformFeaturesCsv: (r: WaveformReport) => textOrThrow(wasm.waveform_features_csv(rawJson.get(r) ?? JSON.stringify(r))),
+  waveformTableExport: (r: WaveformReport, table: 'records' | 'quality' | 'features', format: 'markdown' | 'html' | 'latex' | 'csv') =>
+    textOrThrow(wasm.waveform_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
   /** Sample size and power: solve a plan of calculations in Rust. */
   planPower: (calculations: PowerSpec[]) => {
     const json = wasm.plan_power(JSON.stringify({ calculations }));

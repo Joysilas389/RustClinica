@@ -8,7 +8,7 @@ analysis. It is being delivered in four parts (ADR 0017):
 | Part | What it adds | Status |
 |---|---|---|
 | 1 | Early-warning scores (NEWS2, qSOFA) at every set of observations, vital-sign trajectories and a monitoring-frequency audit | Available |
-| 2 | Signal quality indices and windowed waveform features for models | Planned |
+| 2 | Signal quality indices and windowed waveform features for models | Available |
 | 3 | Leakage-safe landmark datasets and mixed-effects models for repeated measures | Planned |
 | 4 | A patient timeline workspace | Planned |
 
@@ -50,6 +50,34 @@ What the engine does, in order, each as a GlassBox step:
 * High-risk sets call for continuous monitoring; a charted interval cannot show whether it
   happened, so they are counted separately and not audited.
 * Trends are descriptive slopes, not forecasts.
+
+## Signal quality and waveform features
+
+Start with [tutorial 17](../tutorials/17-waveforms.md). The input is one row per sample, in time
+order, with an optional record column so that several recordings can share one file. Each
+recording is cut into windows, and each window of each signal is scored against the quality
+rules for its kind (ECG, PPG, respiration or other) and described by time- and
+frequency-domain features.
+
+| Spec field | Meaning | Default |
+|---|---|---|
+| `record`, `time` | recording identifier and time in seconds | detected |
+| `fs` | sampling rate, Hz | from the time column |
+| `channels` | `[{column, kind}]`, kind `ecg`, `ppg`, `respiration` or `other` | every other numeric column |
+| `window_seconds`, `step_seconds` | window length and the step between starts | 10, no overlap |
+| `psd_segment_seconds` | Welch segment length for spectral features | 4 |
+| `thresholds` | the quality rules (tutorial 17 lists them with their sources) | published values |
+
+What the engine does, each as a GlassBox step:
+
+1. **Windows** (`waveform_windows`): group rows by record, find the sampling rate, cut windows.
+2. **Quality** (`waveform_quality`): missing, flat and clipped samples; kSQI, pSQI and basSQI and
+   heart-rate feasibility for ECG; in-band power for PPG and respiration. Each failure is
+   recorded as a reason.
+3. **Features** (`waveform_features`): the feature table, one row per window.
+
+Quality rules flag windows to exclude or review; they do not interpret the signal. When the
+feature table trains or tests a model, split by record, never by window.
 
 ## Governance
 

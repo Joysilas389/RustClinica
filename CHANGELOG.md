@@ -5,6 +5,26 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Longitudinal intelligence part 2, signal quality and waveform features
+  (`rustclinica_longitudinal::waveform`, ADR 0017):
+  * **Quality:** per window and signal, missing, flat-line and clipped samples; for ECG kurtosis
+    (kSQI), the QRS power ratio (pSQI) and the baseline power ratio (basSQI) (Li, Mark and
+    Clifford 2008) and heart-rate feasibility rules (Orphanidou et al. 2015); for PPG and
+    respiration the power in the physiological band. Every failure is a stated reason;
+    thresholds are parameters.
+  * **Features:** mean, SD, range, RMS, IQR, line length, zero crossings, Hjorth mobility and
+    complexity, dominant frequency, spectral entropy and 95% edge; ECG beats, heart rate, SDNN
+    and RMSSD; PPG pulse rate; breathing rate. One row per window, with quality flags, as CSV
+    for modelling. Several recordings in one file with a record column.
+  * **Checking:** features, moments and band powers match NumPy and SciPy to 1e-9
+    (`generate_waveform.py`); synthetic artefacts are caught by the intended rules.
+  * **Interfaces:** engine `analyze_waveform[_source]`; `Study::waveforms[_with]` and
+    `Waveforms`; `rustclinica sample monitor`, `waveform-spec`, `waveform`, `waveform-report`,
+    `waveform-features`; `POST /api/v1/waveform`, `/report` and `/features`; WASM
+    `analyze_waveform`, `waveform_features_csv`, `waveform_table_export`; a Signal Quality
+    workspace with a quality timeline, recordings with failed windows shaded, window detail and
+    features over time (SVG, PNG at 300 or 600 dpi).
+  * **Docs:** tutorial 17, example 17, the longitudinal guide and ADR 0017.
 * Longitudinal intelligence part 1, early-warning scores and trajectories (new crate
   `rustclinica-longitudinal`, ADR 0017):
   * **Scores:** NEWS2 (RCP 2017) with SpO2 scales 1 and 2, red scores, risk bands and the

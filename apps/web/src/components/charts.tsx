@@ -1167,12 +1167,12 @@ export function TraceChart({
           </g>
         );
       })}
-      {bands.map((b) => {
+      {bands.map((b, bi) => {
         const a = Math.max(x0, b.from);
         const z = Math.min(x1, b.to);
         if (z <= a) return null;
         return (
-          <g key={b.name}>
+          <g key={`${b.name}-${bi}`}>
             <rect x={X(a)} width={X(z) - X(a)} y={top} height={ph} fill="var(--viz-text)" fillOpacity={0.05} />
             <line x1={X(a)} x2={X(a)} y1={top} y2={top + ph} stroke={REF} strokeOpacity={0.6} />
             <text x={Math.max(X(a) + 3, (X(a) + X(z)) / 2 - b.name.length * 2.6)} y={top + 11} className="viz-label">{b.name}</text>
@@ -1458,6 +1458,190 @@ export function ScoreBars({ counts, bands = [], xLabel, yLabel, label }: { count
           </div>
         </foreignObject>
       )}
+    </svg>
+  );
+}
+
+export interface QualityLane {
+  /** Lane label, e.g. the channel. */
+  label: string;
+  /** Group heading (e.g. the record); lanes of one group are drawn together. */
+  group: string;
+  cells: { from: number; to: number; ok: boolean; detail: string; key: string }[];
+}
+
+/**
+ * A quality timeline: one lane per record and channel, one cell per window, green when the
+ * window is acceptable and red with a hatch when it is not (so the state never rests on colour
+ * alone). Cells are buttons: clicking one selects that window.
+ */
+export function QualityTimeline({ lanes, xMax, label, selected, onSelect }: { lanes: QualityLane[]; xMax: number; label: string; selected?: string | null; onSelect?: (key: string) => void }) {
+  const [hover, setHover] = useState<{ lane: number; cell: number } | null>(null);
+  const width = 640;
+  const left = 132;
+  const right = 12;
+  const laneH = 14;
+  const gap = 4;
+  const groupGap = 12;
+  const top = 26;
+  const pw = width - left - right;
+  const X = (t: number) => left + (t / Math.max(1e-9, xMax)) * pw;
+  const ys: number[] = [];
+  let y = top;
+  lanes.forEach((l, i) => {
+    if (i > 0 && lanes[i - 1].group !== l.group) y += groupGap;
+    ys.push(y);
+    y += laneH + gap;
+  });
+  const height = y + 30;
+  const axis = linearAxis(0, xMax).filter((t) => t >= 0 && t <= xMax);
+  const h = hover ? lanes[hover.lane].cells[hover.cell] : null;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <defs>
+        <pattern id="qt-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="5" stroke="var(--viz-surface)" strokeWidth="1.6" strokeOpacity="0.7" />
+        </pattern>
+      </defs>
+      <g className="viz-label">
+        <rect x={left} y={6} width={10} height={10} rx={2} fill="var(--viz-good)" />
+        <text x={left + 14} y={15}>acceptable</text>
+        <rect x={left + 92} y={6} width={10} height={10} rx={2} fill="var(--viz-critical)" />
+        <rect x={left + 92} y={6} width={10} height={10} rx={2} fill="url(#qt-hatch)" />
+        <text x={left + 106} y={15}>not acceptable</text>
+      </g>
+      <g className="viz-axis">
+        {axis.map((t) => (
+          <g key={t}>
+            <line x1={X(t)} x2={X(t)} y1={top - 2} y2={y - gap} className="viz-grid" />
+            <text x={X(t)} y={y + 12} textAnchor="middle">{tick(t)}</text>
+          </g>
+        ))}
+        <text x={left + pw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">Seconds from the start of the recording</text>
+      </g>
+      {lanes.map((l, i) => (
+        <g key={`${l.group}-${l.label}`}>
+          {(i === 0 || lanes[i - 1].group !== l.group) && (
+            <text x={4} y={ys[i] + laneH - 3} className="viz-label" fontWeight={600}>{l.group}</text>
+          )}
+          <text x={left - 6} y={ys[i] + laneH - 3} textAnchor="end" className="viz-label">{l.label}</text>
+          {l.cells.map((c, k) => {
+            const x0 = X(c.from) + 0.5;
+            const w = Math.max(1, X(c.to) - X(c.from) - 1);
+            const sel = selected === c.key;
+            return (
+              <g key={c.key} style={{ cursor: onSelect ? 'pointer' : undefined }} onMouseEnter={() => setHover({ lane: i, cell: k })} onMouseLeave={() => setHover(null)} onClick={() => onSelect?.(c.key)}>
+                <rect x={x0} y={ys[i]} width={w} height={laneH} rx={2} fill={c.ok ? 'var(--viz-good)' : 'var(--viz-critical)'} fillOpacity={hover && (hover.lane !== i || hover.cell !== k) ? 0.7 : 0.9} />
+                {!c.ok && <rect x={x0} y={ys[i]} width={w} height={laneH} rx={2} fill="url(#qt-hatch)" />}
+                {sel && <rect x={x0 - 1} y={ys[i] - 1} width={w + 2} height={laneH + 2} rx={3} fill="none" stroke="var(--viz-text)" strokeWidth={1.5} />}
+              </g>
+            );
+          })}
+        </g>
+      ))}
+      {hover && h && (
+        <foreignObject x={X(h.from) > left + pw * 0.55 ? X(h.from) - 236 : X(h.to) + 6} y={Math.max(0, Math.min(ys[hover.lane] - 10, height - 90))} width={230} height={90} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div className="fw-semibold">{lanes[hover.lane].group} · {lanes[hover.lane].label}, {tick(h.from)}–{tick(h.to)} s</div>
+            <div>{h.detail}</div>
+          </div>
+        </foreignObject>
+      )}
+    </svg>
+  );
+}
+
+export interface WindowSeries {
+  name: string;
+  points: { x: number; y: number; ok: boolean }[];
+}
+
+/**
+ * One window feature over time, one line per record (categorical colours in a fixed order,
+ * with a legend). Lines join acceptable windows; windows that failed the quality rules are
+ * hollow markers, so they can be seen without being trusted.
+ */
+export function WindowFeatureChart({ series, xLabel, yLabel, label }: { series: WindowSeries[]; xLabel: string; yLabel: string; label: string }) {
+  const [hover, setHover] = useState<{ s: number; i: number } | null>(null);
+  const width = 600;
+  const height = 270;
+  const left = 58;
+  const right = 14;
+  const top = 34;
+  const bottom = 40;
+  const pw = width - left - right;
+  const ph = height - top - bottom;
+  const pts = series.flatMap((s) => s.points);
+  if (!pts.length) return <p className="small text-body-secondary mb-0">No values to plot.</p>;
+  const xMax = Math.max(1e-9, ...pts.map((p) => p.x));
+  let y0 = Math.min(...pts.map((p) => p.y));
+  let y1 = Math.max(...pts.map((p) => p.y));
+  if (y1 - y0 < 1e-12) {
+    y0 -= 1;
+    y1 += 1;
+  }
+  const pad = 0.06 * (y1 - y0);
+  y0 -= pad;
+  y1 += pad;
+  const X = (v: number) => left + (v / xMax) * pw;
+  const Y = (v: number) => top + (1 - (v - y0) / (y1 - y0)) * ph;
+  const color = (k: number) => CATEGORICAL[k % CATEGORICAL.length];
+  let lx = left;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-label">
+        {series.map((s, k) => {
+          const x = lx;
+          lx += 26 + s.name.length * 6.2;
+          return (
+            <g key={s.name}>
+              <line x1={x} x2={x + 14} y1={12} y2={12} stroke={color(k)} strokeWidth={2} />
+              <circle cx={x + 7} cy={12} r={3} fill={color(k)} />
+              <text x={x + 18} y={16}>{s.name}</text>
+            </g>
+          );
+        })}
+        <circle cx={lx + 6} cy={12} r={3.5} fill="var(--viz-surface)" stroke="var(--viz-text)" strokeWidth={1.2} />
+        <text x={lx + 14} y={16}>not acceptable</text>
+      </g>
+      <g className="viz-axis">
+        {linearAxis(y0, y1).map((t) => (
+          <g key={`y${t}`}>
+            <line x1={left} x2={left + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={left - 6} y={Y(t) + 4} textAnchor="end">{tick(t)}</text>
+          </g>
+        ))}
+        {linearAxis(0, xMax).filter((t) => t >= 0 && t <= xMax).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={height - bottom + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <line x1={left} x2={left + pw} y1={top + ph} y2={top + ph} stroke="var(--viz-axis)" />
+        <text x={left + pw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
+        <text transform={`translate(12 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
+      </g>
+      {series.map((s, k) => {
+        const ok = s.points.filter((p) => p.ok);
+        const d = ok.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+        return (
+          <g key={s.name}>
+            {ok.length > 1 && <path d={d} fill="none" stroke={color(k)} strokeWidth={2} strokeLinejoin="round" />}
+            {s.points.map((p, i) => (
+              <circle key={i} cx={X(p.x)} cy={Y(p.y)} r={hover && hover.s === k && hover.i === i ? 5.5 : 4} fill={p.ok ? color(k) : 'var(--viz-surface)'} stroke={p.ok ? 'var(--viz-surface)' : color(k)} strokeWidth={p.ok ? 1.5 : 1.8} onMouseEnter={() => setHover({ s: k, i })} onMouseLeave={() => setHover(null)} />
+            ))}
+          </g>
+        );
+      })}
+      {hover && (() => {
+        const p = series[hover.s].points[hover.i];
+        return (
+          <foreignObject x={X(p.x) > left + pw * 0.6 ? X(p.x) - 156 : X(p.x) + 8} y={Math.max(0, Math.min(Y(p.y) - 24, height - 70))} width={150} height={64} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div className="fw-semibold">{series[hover.s].name}, window at {tick(p.x)} s</div>
+              <div>{yLabel}: {fmt(p.y, 4)}</div>
+              <div>{p.ok ? 'acceptable' : 'not acceptable'}</div>
+            </div>
+          </foreignObject>
+        );
+      })()}
     </svg>
   );
 }

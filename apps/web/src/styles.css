@@ -27,6 +27,8 @@
   --viz-text: #191919;
   --viz-axis: #c7ccd1;
   --viz-hover: rgba(37, 125, 224, 0.07);
+  --viz-good: #2f9e5f;
+  --viz-critical: #d64541;
   --sidebar-w: 264px;
   --topbar-h: 60px;
 }

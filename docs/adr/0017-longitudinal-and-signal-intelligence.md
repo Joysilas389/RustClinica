@@ -2,7 +2,8 @@
 
 * Status: accepted
 * Date: 2026-12-13
-* Progress: part 1 (early-warning scores and trajectories) delivered; parts 2–4 planned
+* Progress: part 1 (early-warning scores and trajectories) and part 2 (signal quality and
+  waveform features) delivered; parts 3–4 planned
 
 ## Context
 
@@ -29,7 +30,10 @@ the future into the past.
 * The work is delivered in four parts, each end to end (engine, CLI, API, WASM, web, docs,
   tests) and merged when complete:
   1. early-warning scores (NEWS2, qSOFA) and vital-sign trajectories (this ADR)
-  2. signal quality indices and windowed waveform features for models
+  2. signal quality indices and windowed waveform features for models: kSQI, pSQI and basSQI
+     (Li, Mark and Clifford 2008), heart-rate feasibility (Orphanidou et al. 2015), flat-line,
+     clipping and missing-sample checks, in-band power for PPG and respiration, and a feature
+     table with one row per window. Quality thresholds are parameters with published defaults.
   3. leakage-safe landmark datasets and mixed-effects models for repeated measures, checked
      against statsmodels
   4. a patient timeline workspace
