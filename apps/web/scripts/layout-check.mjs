@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -31,6 +31,15 @@ for (const width of widths) {
   await page.goto(`${base}#/app/validation`);
   await page.getByRole('button', { name: /Synthetic second hospital/ }).click();
   await page.getByText('Validation AUROC').waitFor({ timeout: 30000 });
+  // Statistical Studio: the suggested Table 1 plus one analysis of each output kind.
+  await page.goto(`${base}#/app/statistics`);
+  for (const t of ['compare_groups', 'association', 'correlation', 'normality']) {
+    await page.locator('#st-add').selectOption(t);
+    await page.getByRole('button', { name: /Add to plan/ }).click();
+  }
+  await page.locator('#st-adj').selectOption('holm');
+  await page.getByRole('button', { name: /Run analyses/ }).click();
+  await page.getByText('Covariate balance').first().waitFor({ timeout: 30000 });
   for (const r of routes) {
     await page.goto(`${base}#/${r}`);
     await page.waitForTimeout(r === '' ? 700 : 250);
@@ -42,6 +51,24 @@ for (const width of widths) {
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-${r.replace(/\//g, '_') || 'landing'}.png`, fullPage: r === '' });
   }
   if (width === 1280) {
+    // Publication export: a vector SVG and a 300 dpi PNG that records its resolution.
+    await page.goto(`${base}#/app/statistics`);
+    await page.getByText('Covariate balance').first().waitFor({ timeout: 10000 });
+    const fig = page.locator('figure.figure-panel').first();
+    await fig.locator('summary').click();
+    const [svgDl] = await Promise.all([page.waitForEvent('download'), fig.getByRole('button', { name: /SVG/ }).click()]);
+    const svgText = fs.readFileSync(await svgDl.path(), 'utf8');
+    const svgOk = svgText.includes('<svg') && svgText.includes('width="89mm"') && !svgText.includes('foreignObject') && !svgText.includes('var(--');
+    console.log(`${svgOk ? 'ok  ' : 'FAIL'} ${width}px figure exports as standalone SVG`);
+    if (!svgOk) failures++;
+    const [pngDl] = await Promise.all([page.waitForEvent('download'), fig.getByRole('button', { name: /300 dpi/ }).click()]);
+    const png = fs.readFileSync(await pngDl.path());
+    const w = png.readUInt32BE(16);
+    const phys = png.indexOf(Buffer.from('pHYs'));
+    const ppm = phys > 0 ? png.readUInt32BE(phys + 4) : 0;
+    const pngOk = png.subarray(1, 4).toString() === 'PNG' && w === Math.round((89 / 25.4) * 300) && ppm === Math.round(300 / 0.0254);
+    console.log(`${pngOk ? 'ok  ' : 'FAIL'} ${width}px figure exports as PNG, ${w} px wide, ${(ppm * 0.0254).toFixed(0)} dpi`);
+    if (!pngOk) failures++;
     // Records from the synthetic sample are kept in IndexedDB and reopen after a reload.
     await page.goto(`${base}#/app/experiments`);
     await page.reload();

@@ -9,6 +9,12 @@ rustclinica run <data> [config.json] [--save]        Run the pipeline, print the
                                                      --save also stores it in the experiment store
 rustclinica reproduce <data> <record.json | id>      Re-run a recorded or saved experiment and compare hashes
 rustclinica validate <data> <record.json | id>       Externally validate a developed model on new patients (JSON)
+rustclinica stats <data> [plan.json]                 Statistical analyses (Table 1, tests, correlations…) as JSON;
+                                                     without a plan, Table 1 by the likely outcome
+rustclinica stats-report <data> [plan.json]          The same analyses as a Markdown report
+rustclinica stats-plan <data>                        Print the suggested statistics plan (JSON) to edit
+rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
+                                                     F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
 rustclinica experiments show <id>                    Print a saved record (integrity-checked)
 rustclinica experiments compare <id> <id>            Configuration and test-metric differences
@@ -58,3 +64,16 @@ rustclinica-server audit-verify [file]      check the audit log's hash chain
 
 See [REST API and deployment](../guides/rest-api.md) and
 [Deploying the server behind TLS](../guides/deployment-tls.md).
+
+## Statistics
+
+`stats`, `stats-report` and `table1` print warnings to standard error. These include automatic
+test choices, dropped rows and analyses that were not computed. The report and results hashes
+are also printed there, so the output can be redirected cleanly. The plan format is described in
+the [Statistical Studio guide](../guides/statistics.md).
+
+```sh
+rustclinica stats-plan data.csv > plan.json
+rustclinica stats data.csv plan.json > report.json
+rustclinica table1 data.csv outcome --format latex > table1.tex
+```

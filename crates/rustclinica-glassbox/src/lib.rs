@@ -173,6 +173,10 @@ impl StepBuilder {
         self.record.implementation.push(imp);
         self
     }
+    /// Add an implementation once the step has started (when it depends on a choice made inside the step).
+    pub fn add_implementation(&mut self, imp: Implementation) {
+        self.record.implementation.push(imp);
+    }
     pub fn parameters(mut self, p: serde_json::Value) -> Self {
         self.record.parameters = p;
         self

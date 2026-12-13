@@ -5,6 +5,35 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Statistical Studio, part 1 of 6 (descriptives and tests), new crate `rustclinica-stats` (ADR 0016):
+  * **Tests:**
+    * one-sample, paired, Welch and Student t-tests
+    * Mann–Whitney (exact or tie-corrected) and Wilcoxon signed-rank
+    * one-way and Welch ANOVA, Kruskal–Wallis, Levene (Brown–Forsythe)
+    * chi-square (Yates for 2×2) and goodness of fit
+    * Fisher's exact test, the exact binomial test (Clopper–Pearson and Wilson intervals) and McNemar
+    * Pearson, Spearman and Kendall tau-b correlation
+    * Shapiro–Wilk
+  * **Results:** estimates and effect sizes with 95% intervals; risk difference, risk ratio and odds
+    ratio for 2×2 tables.
+  * **Multiple comparisons:** Bonferroni, Holm, Hochberg, Benjamini–Hochberg and
+    Benjamini–Yekutieli adjustment.
+  * **Table 1:** automatic mean (SD) or median [IQR], descriptive tests, standardised mean
+    differences (Yang–Dalton for categories) and missing counts. It renders in Rust as Markdown,
+    Word-ready HTML, LaTeX (booktabs) or CSV.
+  * **Checking:** every method is checked against SciPy and statsmodels.
+  * **Plans:** serialisable analysis plans with disclosed automatic test choice and a GlassBox step
+    per analysis. Failed analyses are reported, never dropped.
+  * **Interfaces:**
+    * Rust: `Study::table_one`, `Study::statistics` and `Analysis::*`.
+    * CLI: `stats`, `stats-report`, `stats-plan` and `table1 --format`.
+    * REST: `POST /api/v1/statistics` and `/statistics/report`.
+    * WASM bindings.
+  * **Web app:** a Statistical Studio page with a plan builder, result cards and figures, including a
+    covariate-balance plot, group summaries, stacked proportions and a correlation heatmap. Figures
+    export as standalone SVG or as PNG at 300 or 600 dpi in journal column widths, with the
+    resolution written into the file. GlassBox shows the statistics trace too.
+  * **Docs:** tutorial 10 and a Statistical Studio guide.
 * Signed experiment records: detached Ed25519 signatures over the experiment id, results and
   dataset hashes and engine version (`rustclinica_engine::signing`). CLI `keygen`, `sign` and
   `verify` (non-zero exit on any failed check); signatures kept per key in the store; a server

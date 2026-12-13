@@ -29,10 +29,12 @@
 - [7. Bringing your own data](tutorials/07-your-own-data.md)
 - [8. External validation](tutorials/08-external-validation.md)
 - [9. Signed experiment records](tutorials/09-signed-records.md)
+- [10. Describing a cohort and testing hypotheses](tutorials/10-statistics.md)
 
 # Guides
 
 - [Choosing a model](guides/choosing-a-model.md)
+- [Statistical Studio](guides/statistics.md)
 - [Configuration reference](guides/configuration.md)
 - [REST API and deployment](guides/rest-api.md)
 - [Deploying the server behind TLS](guides/deployment-tls.md)

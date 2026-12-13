@@ -356,3 +356,138 @@ export interface SignatureCheck {
   valid: boolean;
   problems: string[];
 }
+
+// ---- Statistical Studio (crates/rustclinica-stats, crates/rustclinica-engine/src/statistics.rs) ----
+
+export interface Estimate {
+  name: string;
+  value: number;
+  ci: [number, number] | null;
+}
+export interface TestResult {
+  test: string;
+  statistic_name: string;
+  statistic: number;
+  df: number | null;
+  df2: number | null;
+  p_value: number;
+  null_hypothesis: string;
+  estimate: Estimate | null;
+  effect_size: Estimate | null;
+  n: number[];
+  notes: string[];
+  /** Present when the plan asks for a multiple-comparison adjustment. */
+  p_adjusted?: number;
+}
+export type Adjustment = 'none' | 'bonferroni' | 'holm' | 'hochberg' | 'benjamini_hochberg' | 'benjamini_yekutieli';
+export type GroupMethod = 'auto' | 'welch_t' | 'student_t' | 'mann_whitney' | 'anova' | 'welch_anova' | 'kruskal_wallis';
+export type PairedMethod = 'paired_t' | 'wilcoxon';
+export type AssociationMethod = 'auto' | 'chi_square' | 'fisher';
+export type CorrelationMethod = 'pearson' | 'spearman' | 'kendall';
+
+export interface TableOneSpec {
+  group: string | null;
+  variables: string[];
+  exclude: string[];
+  nonnormal: string[];
+  normal: string[];
+  tests: boolean;
+  smd: boolean;
+}
+export type AnalysisSpec =
+  | ({ type: 'table_one' } & TableOneSpec)
+  | { type: 'compare_groups'; variable: string; group: string; method: GroupMethod }
+  | { type: 'paired'; first: string; second: string; method: PairedMethod }
+  | { type: 'one_sample'; variable: string; mu: number; method: PairedMethod }
+  | { type: 'association'; row: string; column: string; method: AssociationMethod }
+  | { type: 'mcnemar'; first: string; second: string }
+  | { type: 'correlation'; variables: string[]; method: CorrelationMethod }
+  | { type: 'normality'; variables: string[]; group?: string | null }
+  | { type: 'equal_variances'; variable: string; group: string }
+  | { type: 'proportion'; variable: string; level: string; p0: number }
+  | { type: 'goodness_of_fit'; variable: string; proportions: Record<string, number> };
+export type AnalysisType = AnalysisSpec['type'];
+
+export interface StatisticsCleaning {
+  drop_duplicates: boolean;
+  id_columns: string[];
+  plausibility_rules: PlausibilityRule[];
+  implausible_action: 'set_missing' | 'exclude_row' | 'keep';
+}
+export interface StatisticsConfig {
+  cleaning?: StatisticsCleaning;
+  analyses: AnalysisSpec[];
+  adjustment: Adjustment;
+}
+
+export interface TableCell {
+  n: number;
+  text: string;
+  mean?: number | null;
+  sd?: number | null;
+  median?: number | null;
+  q1?: number | null;
+  q3?: number | null;
+  count?: number | null;
+  percent?: number | null;
+}
+export interface VariableRow {
+  variable: string;
+  summary: 'mean_sd' | 'median_iqr' | 'categorical';
+  reason: string;
+  missing: number;
+  missing_by_group: number[];
+  overall: TableCell;
+  by_group: TableCell[];
+  levels: { level: string; overall: TableCell; by_group: TableCell[] }[];
+  test: TestResult | null;
+  smd: number | null;
+}
+export interface TableOne {
+  group: string | null;
+  n: number;
+  groups: { label: string; n: number }[];
+  rows: VariableRow[];
+  notes: string[];
+}
+export interface GroupStats {
+  label: string;
+  n: number;
+  mean: number | null;
+  sd: number | null;
+  median: number | null;
+  q1: number | null;
+  q3: number | null;
+  min: number | null;
+  max: number | null;
+}
+export interface Contingency {
+  row_variable: string;
+  column_variable: string;
+  row_levels: string[];
+  column_levels: string[];
+  counts: number[][];
+}
+export type AnalysisOutput =
+  | ({ kind: 'table_one' } & TableOne)
+  | { kind: 'test'; test: TestResult; groups?: GroupStats[]; table?: Contingency; measures?: Estimate[]; checks?: TestResult[] }
+  | { kind: 'correlation'; method: CorrelationMethod; variables: string[]; pairs: { a: string; b: string; result: TestResult }[] }
+  | { kind: 'tests'; tests: [string, TestResult][] };
+export interface AnalysisResult {
+  title: string;
+  spec: AnalysisSpec;
+  output: AnalysisOutput;
+  warnings?: string[];
+}
+export interface StatisticsReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  dataset_sha256: string;
+  config: StatisticsConfig;
+  profile: DatasetProfile;
+  rows_analysed: number;
+  results: AnalysisResult[];
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}

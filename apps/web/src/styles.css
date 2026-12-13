@@ -276,3 +276,20 @@ code { font-size: 0.85em; }
 .sig-result { border: 1px solid var(--bs-border-color); border-left-width: 4px; border-radius: 0.6rem; padding: 0.7rem 0.9rem; background: var(--rc-surface); }
 .sig-result.ok { border-left-color: #19b37b; }
 .sig-result.bad { border-left-color: #dc3545; }
+
+/* Statistical Studio */
+.figure-export { position: relative; }
+.figure-export > summary { list-style: none; }
+.figure-export > summary::-webkit-details-marker { display: none; }
+.figure-export-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 220px; box-shadow: var(--rc-shadow-hover); }
+.table-one th, .table-one td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table-one td:first-child, .table-one th:first-child { white-space: normal; min-width: 160px; position: sticky; left: 0; background: var(--bs-body-bg); }
+.table-one .level-row td:first-child { padding-left: 1.6rem; color: #34465a; }
+.table-one .var-row td { border-top: 1px solid var(--bs-border-color); }
+.stat-figure { font-variant-numeric: tabular-nums; }
+.result-headline { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; }
+.result-headline > div { border: 1px solid var(--bs-border-color); border-radius: 0.6rem; padding: 0.5rem 0.7rem; min-width: 0; }
+.result-headline .k { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #5b6b7c; }
+.result-headline .v { font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.plan-item { border: 1px solid var(--bs-border-color); border-radius: 0.6rem; padding: 0.5rem 0.6rem; background: var(--rc-surface); }
+.chip-toggle { border-radius: 999px; font-size: 0.75rem; padding: 0.15rem 0.6rem; }

@@ -30,7 +30,7 @@ cargo test --workspace                                   # run the test suite
 cargo run -p rustclinica --example 01_quickstart         # run the first tutorial
 ```
 
-The nine tutorials in this book are runnable programs in `crates/rustclinica/examples/`. CI runs
+The ten tutorials in this book are runnable programs in `crates/rustclinica/examples/`. CI runs
 every one of them, so the code you read here is the code that is tested.
 
 ## Optional components

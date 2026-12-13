@@ -1,0 +1,315 @@
+//! The Statistical Studio from Rust: Table 1 and hypothesis tests on a study's data.
+
+use crate::study::Study;
+use rustclinica_core::Result;
+use rustclinica_engine::statistics::{StatisticsCleaning, StatisticsConfig, StatisticsReport};
+use rustclinica_stats::analysis::{
+    AnalysisOutput, AnalysisPlan, AnalysisResult, AnalysisSpec, AssociationMethod,
+    CorrelationMethod, GroupMethod, PairedMethod,
+};
+use rustclinica_stats::table_one::{
+    format_p, render, to_markdown, TableFormat, TableOne, TableOneSpec,
+};
+use rustclinica_stats::tests::{Adjustment, TestResult};
+use std::fmt::Write;
+
+/// Constructors for the analyses a plan can contain.
+pub struct Analysis;
+
+impl Analysis {
+    /// Table 1 by `group` (all columns except the group and identifiers).
+    pub fn table_one(group: &str) -> AnalysisSpec {
+        AnalysisSpec::TableOne(TableOneSpec {
+            group: Some(group.into()),
+            variables: vec![],
+            exclude: vec![],
+            nonnormal: vec![],
+            normal: vec![],
+            tests: true,
+            smd: true,
+        })
+    }
+
+    /// A numeric variable across the groups of `group`, choosing the test automatically
+    /// (Welch's t / Welch's ANOVA, or Mann–Whitney / Kruskal–Wallis) by a recorded rule.
+    pub fn compare(variable: &str, group: &str) -> AnalysisSpec {
+        Self::compare_with(variable, group, GroupMethod::Auto)
+    }
+
+    /// A numeric variable across groups with a named test.
+    pub fn compare_with(variable: &str, group: &str, method: GroupMethod) -> AnalysisSpec {
+        AnalysisSpec::CompareGroups {
+            variable: variable.into(),
+            group: group.into(),
+            method,
+        }
+    }
+
+    /// Two measurements on the same patients (paired t-test or Wilcoxon signed-rank).
+    pub fn paired(first: &str, second: &str, method: PairedMethod) -> AnalysisSpec {
+        AnalysisSpec::Paired {
+            first: first.into(),
+            second: second.into(),
+            method,
+        }
+    }
+
+    /// A numeric variable against a reference value.
+    pub fn one_sample(variable: &str, mu: f64, method: PairedMethod) -> AnalysisSpec {
+        AnalysisSpec::OneSample {
+            variable: variable.into(),
+            mu,
+            method,
+        }
+    }
+
+    /// Two categorical variables: chi-square, or Fisher's exact test for sparse 2×2 tables,
+    /// with risk difference, risk ratio and odds ratio for 2×2 tables.
+    pub fn association(row: &str, column: &str) -> AnalysisSpec {
+        AnalysisSpec::Association {
+            row: row.into(),
+            column: column.into(),
+            method: AssociationMethod::Auto,
+        }
+    }
+
+    /// Two binary variables on the same patients (McNemar's test).
+    pub fn mcnemar(first: &str, second: &str) -> AnalysisSpec {
+        AnalysisSpec::Mcnemar {
+            first: first.into(),
+            second: second.into(),
+        }
+    }
+
+    /// Pairwise correlations.
+    pub fn correlation<I, S>(variables: I, method: CorrelationMethod) -> AnalysisSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        AnalysisSpec::Correlation {
+            variables: variables.into_iter().map(Into::into).collect(),
+            method,
+        }
+    }
+
+    /// Shapiro–Wilk normality tests.
+    pub fn normality<I, S>(variables: I) -> AnalysisSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        AnalysisSpec::Normality {
+            variables: variables.into_iter().map(Into::into).collect(),
+            group: None,
+        }
+    }
+
+    /// Brown–Forsythe test of equal variances across groups.
+    pub fn equal_variances(variable: &str, group: &str) -> AnalysisSpec {
+        AnalysisSpec::EqualVariances {
+            variable: variable.into(),
+            group: group.into(),
+        }
+    }
+
+    /// Exact binomial test of the proportion with `variable = level` against `p0`.
+    pub fn proportion(variable: &str, level: &str, p0: f64) -> AnalysisSpec {
+        AnalysisSpec::Proportion {
+            variable: variable.into(),
+            level: level.into(),
+            p0,
+        }
+    }
+}
+
+/// The result of a statistics plan, with its complete reproducible report.
+#[derive(Debug, Clone)]
+pub struct Statistics {
+    report: StatisticsReport,
+}
+
+impl Statistics {
+    pub(crate) fn new(report: StatisticsReport) -> Self {
+        Self { report }
+    }
+
+    /// The complete report (results, GlassBox trace, hashes).
+    pub fn report(&self) -> &StatisticsReport {
+        &self.report
+    }
+
+    pub fn results(&self) -> &[AnalysisResult] {
+        &self.report.results
+    }
+
+    /// The first Table 1 in the plan, if any.
+    pub fn table_one(&self) -> Option<&TableOne> {
+        self.report.results.iter().find_map(|r| match &r.output {
+            AnalysisOutput::TableOne(t) => Some(t),
+            _ => None,
+        })
+    }
+
+    /// The first Table 1 as Markdown.
+    pub fn table_one_markdown(&self) -> Option<String> {
+        self.table_one().map(to_markdown)
+    }
+
+    /// The first Table 1 in a publication format: Markdown, Word-ready HTML,
+    /// LaTeX (booktabs) or CSV.
+    pub fn table_one_as(&self, format: TableFormat) -> Option<String> {
+        self.table_one().map(|t| render(t, format))
+    }
+
+    /// The whole report as Markdown: provenance (report id, dataset and results
+    /// hashes, engine version), then every result.
+    pub fn markdown(&self) -> String {
+        rustclinica_engine::statistics_markdown(&self.report)
+    }
+
+    /// Every test in the plan with its title (Table 1 tests excluded).
+    pub fn tests(&self) -> Vec<(String, &TestResult)> {
+        let mut out = Vec::new();
+        for r in &self.report.results {
+            match &r.output {
+                AnalysisOutput::Test { test, .. } => out.push((r.title.clone(), test)),
+                AnalysisOutput::Correlation { pairs, .. } => {
+                    for p in pairs {
+                        out.push((format!("{} × {}", p.a, p.b), &p.result));
+                    }
+                }
+                AnalysisOutput::Tests { tests } => {
+                    for (n, t) in tests {
+                        out.push((n.clone(), t));
+                    }
+                }
+                AnalysisOutput::TableOne(_) => {}
+            }
+        }
+        out
+    }
+
+    /// One line per test: name, statistic, p-value (adjusted when requested), estimate.
+    pub fn summary(&self) -> String {
+        let mut s = String::new();
+        for (title, t) in self.tests() {
+            let _ = write!(
+                s,
+                "{title}: {} {} = {:.3}, {}",
+                t.test,
+                t.statistic_name,
+                t.statistic,
+                p_text("p", t.p_value)
+            );
+            if let Some(a) = t.p_adjusted {
+                let _ = write!(s, " ({})", p_text("adjusted p", a));
+            }
+            if let Some(e) = &t.estimate {
+                let _ = write!(s, "; {} {:.3}", e.name, e.value);
+                if let Some((lo, hi)) = e.ci {
+                    let _ = write!(s, " (95% CI {lo:.3} to {hi:.3})");
+                }
+            }
+            s.push('\n');
+        }
+        s
+    }
+
+    /// Warnings from every step (automatic test choices, dropped rows, failures).
+    pub fn warnings(&self) -> Vec<String> {
+        self.report
+            .trace
+            .steps
+            .iter()
+            .flat_map(|s| s.warnings.iter().map(move |w| format!("{}: {w}", s.title)))
+            .collect()
+    }
+}
+
+fn p_text(name: &str, p: f64) -> String {
+    let f = format_p(p);
+    match f.strip_prefix('<') {
+        Some(v) => format!("{name} < {v}"),
+        None => format!("{name} = {f}"),
+    }
+}
+
+impl Study {
+    fn statistics_cleaning(&self) -> StatisticsCleaning {
+        let c = self.config();
+        StatisticsCleaning {
+            drop_duplicates: c.drop_duplicates,
+            id_columns: c.id_columns.clone(),
+            plausibility_rules: c.plausibility_rules.clone(),
+            implausible_action: c.implausible_action,
+        }
+    }
+
+    /// Table 1 by the study's outcome, describing its features, after the study's
+    /// cleaning rules (duplicates, plausibility).
+    pub fn table_one(&self) -> Result<Statistics> {
+        let c = self.config();
+        self.statistics(
+            [AnalysisSpec::TableOne(TableOneSpec {
+                group: Some(c.target.clone()),
+                variables: c.features.clone(),
+                exclude: c.id_columns.clone(),
+                nonnormal: vec![],
+                normal: vec![],
+                tests: true,
+                smd: true,
+            })],
+            Adjustment::None,
+        )
+    }
+
+    /// Run analyses on the study's data after its cleaning rules, adjusting
+    /// p-values across the plan with `adjustment`.
+    pub fn statistics(
+        &self,
+        analyses: impl IntoIterator<Item = AnalysisSpec>,
+        adjustment: Adjustment,
+    ) -> Result<Statistics> {
+        let cfg = StatisticsConfig {
+            cleaning: Some(self.statistics_cleaning()),
+            plan: AnalysisPlan {
+                analyses: analyses.into_iter().collect(),
+                adjustment,
+            },
+        };
+        rustclinica_engine::analyze_source(self.source(), &cfg).map(Statistics::new)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_one_and_tests_from_a_study() {
+        let study = Study::from_csv(&crate::sample_dataset())
+            .unwrap()
+            .outcome("outcome", "1")
+            .unwrap()
+            .id_columns(["patient_id"])
+            .unwrap();
+        let t1 = study.table_one().unwrap();
+        let md = t1.table_one_markdown().unwrap();
+        assert!(md.contains("lactate"));
+        assert!(!md.contains("patient_id"));
+        let s = study
+            .statistics(
+                [
+                    Analysis::compare("lactate", "outcome"),
+                    Analysis::association("diabetes", "outcome"),
+                    Analysis::correlation(["age", "creatinine"], CorrelationMethod::Spearman),
+                ],
+                Adjustment::Holm,
+            )
+            .unwrap();
+        assert_eq!(s.tests().len(), 3);
+        assert!(s.summary().contains("adjusted"));
+        assert!(s.warnings().iter().any(|w| w.contains("Automatic choice")));
+    }
+}

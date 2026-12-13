@@ -126,6 +126,7 @@ crates/
   rustclinica-api             Versioned REST API (Axum) over the same engine
   rustclinica-store           Persisted, integrity-checked experiment records
   rustclinica-bias            Subgroup performance and fairness screen
+  rustclinica-stats           Statistical Studio: hypothesis tests, Table 1, analysis plans, exports
 apps/web                      React + TypeScript + Bootstrap 5 frontend
 examples/data                 Synthetic sample dataset (documented, no real patients)
 docs/                         Documentation book (docs/book), architecture report, ADRs, interface registry
@@ -142,7 +143,7 @@ docs/                         Documentation book (docs/book), architecture repor
 
 ## Roadmap
 
-Phase 2 Workflow Studio · Phase 3 statistics, deep learning, AutoML, longitudinal, signal and imaging
+Phase 2 Workflow Studio · Phase 3 Statistical Studio (part 1 of 6 done: descriptives and tests), statistics, deep learning, AutoML, longitudinal, signal and imaging
 intelligence · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
 a Rust-native agentic AI runtime · Phase 6 production maturity. See the architecture report.
 

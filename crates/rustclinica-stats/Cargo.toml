@@ -1,0 +1,16 @@
+[package]
+name = "rustclinica-stats"
+description = "Statistical computing for RustClinica: distributions, hypothesis tests and the descriptive Table 1, with GlassBox records."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustclinica-core.workspace = true
+rustclinica-glassbox.workspace = true
+rustclinica-data.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libm.workspace = true

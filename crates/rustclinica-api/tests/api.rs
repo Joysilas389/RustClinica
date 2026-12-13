@@ -561,3 +561,65 @@ async fn unauthenticated_server_refuses_proxied_requests() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn statistics_endpoint_runs_a_plan() {
+    let app = rustclinica_api::app();
+    let (s, rep) = call_app(
+        &app,
+        "POST",
+        "/api/v1/statistics",
+        serde_json::json!({ "csv": CSV }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{rep}");
+    assert_eq!(rep["results"][0]["output"]["kind"], "table_one");
+    let plan = serde_json::json!({
+        "analyses": [
+            { "type": "compare_groups", "variable": "lactate", "group": "outcome", "method": "mann_whitney" },
+            { "type": "association", "row": "diabetes", "column": "outcome" }
+        ],
+        "adjustment": "holm"
+    });
+    let (s, rep) = call_app(
+        &app,
+        "POST",
+        "/api/v1/statistics",
+        serde_json::json!({ "csv": CSV, "config": plan }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{rep}");
+    assert_eq!(rep["results"].as_array().unwrap().len(), 2);
+    assert!(rep["results"][1]["output"]["test"]["p_adjusted"]
+        .as_f64()
+        .is_some());
+    let (s, _) = call_app(
+        &app,
+        "POST",
+        "/api/v1/statistics",
+        serde_json::json!({ "csv": CSV, "config": { "analyses": [{ "type": "nope" }] } }),
+    )
+    .await;
+    assert!(s.is_client_error());
+    // Markdown report.
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/statistics/report")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::json!({ "csv": CSV, "config": plan }).to_string(),
+        ))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/markdown"));
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let md = String::from_utf8(body.to_vec()).unwrap();
+    assert!(
+        md.starts_with("# Statistical report") && md.contains("Holm adjustment"),
+        "{md}"
+    );
+}

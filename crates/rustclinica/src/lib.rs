@@ -14,6 +14,8 @@
 //! * **Uncertainty everywhere**: AUROC with confidence intervals, Wilson
 //!   intervals for sensitivity and specificity, calibration slope and intercept.
 //! * **Fairness screen**: performance by patient subgroup with gap flags.
+//! * **Statistical Studio**: Table 1, hypothesis tests with effect sizes and
+//!   intervals, correlations and multiple-comparison adjustment.
 //! * **GlassBox**: each step records its method, parameters, limitations and the
 //!   exact Rust source that ran.
 //! * **Reproducible**: experiment and results hashes; native and WebAssembly runs
@@ -48,11 +50,13 @@
 
 mod experiment;
 mod model;
+mod statistics;
 mod study;
 mod validation;
 
 pub use experiment::{Comparison, Experiment};
 pub use model::Model;
+pub use statistics::{Analysis, Statistics};
 pub use study::{Study, Subgroup};
 pub use validation::Validation;
 
@@ -65,6 +69,7 @@ pub use rustclinica_features as features;
 pub use rustclinica_glassbox as glassbox;
 pub use rustclinica_ml as ml;
 pub use rustclinica_quality as quality;
+pub use rustclinica_stats as stats;
 pub use rustclinica_store as store;
 
 pub use rustclinica_core::{Error, Result};
@@ -82,7 +87,14 @@ pub fn external_sample_dataset() -> String {
 
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
-    pub use crate::{Comparison, Experiment, Model, Study, Subgroup, Validation};
+    pub use crate::{
+        Analysis, Comparison, Experiment, Model, Statistics, Study, Subgroup, Validation,
+    };
     pub use rustclinica_quality::{ImplausibleAction, Severity};
+    pub use rustclinica_stats::analysis::{
+        AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,
+    };
+    pub use rustclinica_stats::table_one::TableFormat;
+    pub use rustclinica_stats::tests::Adjustment;
     pub use rustclinica_store::Store;
 }
