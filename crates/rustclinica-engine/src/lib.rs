@@ -11,6 +11,7 @@
 
 pub mod config;
 pub mod cv;
+pub mod longitudinal;
 pub mod pipeline;
 pub mod power;
 pub mod sample;
@@ -19,6 +20,9 @@ pub mod statistics;
 pub mod validation;
 
 pub use config::{default_config, PipelineConfig, TuningConfig};
+pub use longitudinal::{
+    analyze_ews, analyze_ews_source, ews_hash, ews_report_markdown, suggest_ews_source, EwsReport,
+};
 pub use pipeline::{
     inspect, inspect_source, run_pipeline, run_pipeline_source, verify_reproduction,
     verify_reproduction_source, DataSource, ExperimentRecord, Inspection, Prediction,

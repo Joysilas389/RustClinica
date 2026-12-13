@@ -858,3 +858,87 @@ export interface ChangePointResult {
   signal: string; n: number; fs?: number; cost: ChangeCost; penalty: number; change_points: number[];
   segments: { start: number; end: number; mean: number; sd: number }[]; preview: [number, number][]; notes: string[];
 }
+
+// ---- Longitudinal intelligence: early-warning scores (rustclinica_longitudinal) ----
+export type Acvpu = 'alert' | 'confusion' | 'voice' | 'pain' | 'unresponsive';
+export type Risk = 'low' | 'low_medium' | 'medium' | 'high';
+export type Spo2Scale = 'scale1' | 'scale2';
+export interface EwsSpec {
+  patient: string;
+  time: string;
+  time_unit: 'minutes' | 'hours' | 'days';
+  respiratory_rate?: string | null;
+  spo2?: string | null;
+  oxygen?: string | null;
+  systolic_bp?: string | null;
+  pulse?: string | null;
+  consciousness?: string | null;
+  temperature?: string | null;
+  spo2_scale?: string | null;
+  low_risk_interval_hours: number;
+  trend_window_hours: number;
+}
+export interface Vitals {
+  respiratory_rate: number | null;
+  spo2: number | null;
+  on_oxygen: boolean | null;
+  systolic_bp: number | null;
+  pulse: number | null;
+  consciousness: Acvpu | null;
+  temperature: number | null;
+}
+export interface News2 {
+  parts: { respiratory_rate: number | null; spo2: number | null; air_or_oxygen: number | null; systolic_bp: number | null; pulse: number | null; consciousness: number | null; temperature: number | null };
+  total: number;
+  complete: boolean;
+  missing: string[];
+  red_score: boolean;
+  risk: Risk | null;
+  scale: Spo2Scale;
+}
+export interface ScoredObservation {
+  row: number;
+  hours: number;
+  time: string;
+  vitals: Vitals;
+  news2: News2;
+  qsofa: { score: number; complete: boolean; positive: boolean | null };
+  due_within_hours?: number;
+  next_after_hours?: number;
+}
+export interface VitalTrend { name: string; n: number; first: number; last: number; min: number; max: number; slope_per_hour?: number; recent_slope_per_hour?: number }
+export interface PatientTrajectory {
+  patient: string;
+  observations: ScoredObservation[];
+  duration_hours: number;
+  max_news2: number;
+  max_risk?: Risk;
+  first_medium_hours?: number;
+  first_high_hours?: number;
+  first_qsofa_hours?: number;
+  late: number;
+  due: number;
+  trends: VitalTrend[];
+}
+export interface CohortSummary {
+  patients: number;
+  observations: number;
+  complete: number;
+  news2_counts: number[];
+  max_risk_counts: [string, number][];
+  patients_medium_or_above: number;
+  patients_high: number;
+  patients_qsofa_positive: number;
+  median_hours_to_medium?: number;
+  audit: { due: number; on_time: number; late: number; median_hours_late?: number; high_risk: number; unknown: number };
+}
+export interface EwsReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  dataset_sha256: string;
+  spec: EwsSpec;
+  result: { spec: EwsSpec; cohort: CohortSummary; patients: PatientTrajectory[]; notes: string[] };
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}

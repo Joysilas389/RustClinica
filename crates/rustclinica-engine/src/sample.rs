@@ -269,6 +269,11 @@ pub fn generate_survival() -> String {
 }
 
 /// Sampling rate of the synthetic signal recording (Hz).
+/// A synthetic ward observation chart: 40 adult inpatients, some deteriorating.
+pub fn generate_ward() -> String {
+    rustclinica_longitudinal::sample::ward_observations_csv(40, 2032)
+}
+
 pub const SIGNAL_FS: f64 = 250.0;
 
 /// A synthetic two-minute recording for signal processing: a single-lead ECG (mV) at 250 Hz

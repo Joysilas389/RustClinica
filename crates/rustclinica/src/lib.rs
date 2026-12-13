@@ -21,6 +21,9 @@
 //! * **Statistical signal processing**: Butterworth filters, Welch spectra and
 //!   spectrograms, ECG R-peak detection, heart rate variability, autocorrelation and
 //!   change points.
+//! * **Early-warning scores and trajectories** ([`Study::early_warning`]): NEWS2 and qSOFA
+//!   on repeated observations, each patient's escalations and vital-sign trends, and an audit
+//!   of observation frequency.
 //! * **Sample size and power** ([`power`]): means, proportions, ANOVA, correlation,
 //!   survival, AUC and diagnostic precision, solved for size, power or effect.
 //! * **GlassBox**: each step records its method, parameters, limitations and the
@@ -55,6 +58,7 @@
 //! must not be used for clinical decisions without appropriate validation,
 //! governance and approval.
 
+mod early_warning;
 mod experiment;
 mod model;
 mod statistics;
@@ -62,6 +66,7 @@ mod study;
 mod validation;
 
 pub mod power;
+pub use early_warning::EarlyWarning;
 pub use experiment::{Comparison, Experiment};
 pub use model::Model;
 pub use statistics::{p_text, Analysis, Statistics};
@@ -75,6 +80,7 @@ pub use rustclinica_engine as engine;
 pub use rustclinica_explainability as explainability;
 pub use rustclinica_features as features;
 pub use rustclinica_glassbox as glassbox;
+pub use rustclinica_longitudinal as longitudinal;
 pub use rustclinica_ml as ml;
 pub use rustclinica_quality as quality;
 pub use rustclinica_stats as stats;
@@ -111,12 +117,20 @@ pub fn signal_sample_dataset() -> String {
     rustclinica_engine::sample::generate_signal()
 }
 
+/// A synthetic ward observation chart: repeated vital signs of 40 adult inpatients over two to
+/// three days, some of whom deteriorate (no real patients).
+pub fn ward_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_ward()
+}
+
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
     pub use crate::power::PowerSpecExt;
     pub use crate::{
-        Analysis, Comparison, Experiment, Model, Statistics, Study, Subgroup, Validation,
+        Analysis, Comparison, EarlyWarning, Experiment, Model, Statistics, Study, Subgroup,
+        Validation,
     };
+    pub use rustclinica_longitudinal::{EwsSpec, Risk, Spo2Scale};
     pub use rustclinica_quality::{ImplausibleAction, Severity};
     pub use rustclinica_stats::analysis::{
         AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,

@@ -800,6 +800,7 @@ dependencies = [
  "rustclinica-explainability",
  "rustclinica-features",
  "rustclinica-glassbox",
+ "rustclinica-longitudinal",
  "rustclinica-ml",
  "rustclinica-quality",
  "rustclinica-stats",
@@ -843,6 +844,7 @@ dependencies = [
  "getrandom 0.3.4",
  "rustclinica-data",
  "rustclinica-engine",
+ "rustclinica-longitudinal",
  "rustclinica-stats",
  "rustclinica-store",
  "serde",
@@ -884,6 +886,7 @@ dependencies = [
  "rustclinica-explainability",
  "rustclinica-features",
  "rustclinica-glassbox",
+ "rustclinica-longitudinal",
  "rustclinica-ml",
  "rustclinica-quality",
  "rustclinica-stats",
@@ -921,6 +924,17 @@ dependencies = [
  "serde",
  "serde_json",
  "web-time",
+]
+
+[[package]]
+name = "rustclinica-longitudinal"
+version = "0.1.0"
+dependencies = [
+ "rustclinica-core",
+ "rustclinica-glassbox",
+ "rustclinica-stats",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -974,6 +988,7 @@ version = "0.1.0"
 dependencies = [
  "rustclinica-data",
  "rustclinica-engine",
+ "rustclinica-longitudinal",
  "rustclinica-stats",
  "serde",
  "serde_json",

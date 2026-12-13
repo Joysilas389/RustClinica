@@ -12,6 +12,7 @@ import Fairness from './app/workspaces/Fairness';
 import Validation from './app/workspaces/Validation';
 import Statistics from './app/workspaces/Statistics';
 import Power from './app/workspaces/Power';
+import EarlyWarning from './app/workspaces/EarlyWarning';
 import GlassBox from './app/workspaces/GlassBox';
 import Experiments from './app/workspaces/Experiments';
 import Roadmap from './app/workspaces/Roadmap';
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="validation" element={<Validation />} />
             <Route path="statistics" element={<Statistics />} />
             <Route path="power" element={<Power />} />
+            <Route path="early-warning" element={<EarlyWarning />} />
             <Route path="glassbox" element={<GlassBox />} />
             <Route path="experiments" element={<Experiments />} />
             <Route path="roadmap" element={<Roadmap />} />

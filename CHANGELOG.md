@@ -5,6 +5,22 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Longitudinal intelligence part 1, early-warning scores and trajectories (new crate
+  `rustclinica-longitudinal`, ADR 0017):
+  * **Scores:** NEWS2 (RCP 2017) with SpO2 scales 1 and 2, red scores, risk bands and the
+    monitoring frequency; a band for an incomplete score only when the missing parameters cannot
+    change it; qSOFA (Seymour 2016). ACVPU accepts letters, words or a GCS total.
+  * **Trajectories:** per patient, from one row per set of observations with date-time or numeric
+    times: first times at medium and high risk and positive qSOFA, least-squares trends of each
+    vital sign over the stay and a recent window, and an audit of whether the next observations
+    came within the interval the score called for. Implausible values are excluded and listed.
+  * **Interfaces:** engine `analyze_ews[_source]`; `Study::early_warning[_with]` and
+    `EarlyWarning`; `rustclinica sample ward`, `ews-spec`, `ews`, `ews-report`;
+    `POST /api/v1/ews` and `/api/v1/ews/report`; WASM `analyze_ews`, `suggest_ews`,
+    `ews_markdown`, `ews_table_export`; an Early Warning workspace with cohort and patient
+    tables, the NEWS2 distribution, per-patient NEWS2 and vital-sign charts (SVG, PNG at 300 or
+    600 dpi) and CSV of the scored observations.
+  * **Docs:** tutorial 16, example 16, the longitudinal guide and ADR 0017.
 * Statistical Studio part 6, statistical signal processing (`rustclinica_stats::signal`,
   `signal_analysis`):
   * **Core:** FFT (radix-2 and Bluestein), detrending, Hann window, Welch and periodogram power

@@ -1,12 +1,13 @@
 # CLI reference
 
 ```text
-rustclinica sample [external|survival|diagnostic|signal]
+rustclinica sample [external|survival|diagnostic|signal|ward]
                                                      Print the synthetic sample dataset (CSV); `external`
                                                      prints a second hospital's cohort for validation,
                                                      `survival` a two-year follow-up cohort, `diagnostic`
                                                      a diagnostic accuracy and agreement study, `signal`
-                                                     a two-minute ECG and respiration recording (250 Hz)
+                                                     a two-minute ECG and respiration recording (250 Hz),
+                                                     `ward` a ward chart of repeated vital signs
 rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
 rustclinica config <data>                            Print a suggested pipeline config (JSON)
 rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -21,6 +22,11 @@ rustclinica power [plan.json]                       Sample size and power calcul
                                                      plan, a starting plan of common designs
 rustclinica power-report [plan.json]                The same calculations as a Markdown report
 rustclinica power-plan                               Print the starting power plan (JSON) to edit
+rustclinica ews-spec <data>                          Print the detected early-warning column mapping (JSON)
+rustclinica ews <data> [spec.json]                   NEWS2, qSOFA and vital-sign trajectories (JSON)
+rustclinica ews-report <data> [spec.json] [--format F]
+                                                     The same as a Markdown report; with --format, the
+                                                     patient table in F
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -84,6 +90,18 @@ the [Statistical Studio guide](../guides/statistics.md).
 rustclinica stats-plan data.csv > plan.json
 rustclinica stats data.csv plan.json > report.json
 rustclinica table1 data.csv outcome --format latex > table1.tex
+```
+
+## Early-warning scores
+
+`ews` and `ews-report` take one row per set of observations. Without a spec the columns are
+found by name; print the mapping with `ews-spec`, check it and pass it back. Excluded values and
+other warnings go to standard error. See [tutorial 16](../tutorials/16-early-warning.md).
+
+```sh
+rustclinica ews-spec ward.csv > ews.json
+rustclinica ews-report ward.csv ews.json > ews_report.md
+rustclinica ews-report ward.csv ews.json --format latex > patients.tex
 ```
 
 ## Sample size and power

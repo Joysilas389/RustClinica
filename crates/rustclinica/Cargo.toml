@@ -21,4 +21,5 @@ rustclinica-bias.workspace = true
 rustclinica-engine.workspace = true
 rustclinica-store.workspace = true
 rustclinica-stats.workspace = true
+rustclinica-longitudinal.workspace = true
 serde_json.workspace = true

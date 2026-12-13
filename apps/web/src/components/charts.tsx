@@ -145,12 +145,12 @@ export function HBarChart({ items, label, valueLabel }: { items: { name: string;
             {it.err !== undefined && it.err > 0 && (
               <line x1={x(it.value - it.err)} x2={x(it.value + it.err)} y1={y + rowH / 2 - 2} y2={y + rowH / 2 - 2} stroke="var(--viz-text)" strokeWidth={1.2} />
             )}
-            <title>{`${it.name}: ${fmt(it.value, 4)}${it.err !== undefined ? ` ± ${fmt(it.err, 4)} (SD)` : ''}`}</title>
+            <title>{`${it.name}: ${Number.isInteger(it.value) ? it.value : fmt(it.value, 4)}${it.err !== undefined ? ` ± ${fmt(it.err, 4)} (SD)` : ''}`}</title>
           </g>
         );
       })}
-      <text x={x(lo)} y={height - 14} className="viz-axis" textAnchor="start">{fmt(lo, 3)}</text>
-      <text x={x(hi)} y={height - 14} className="viz-axis" textAnchor="end">{fmt(hi, 3)}</text>
+      <text x={x(lo)} y={height - 14} className="viz-axis" textAnchor="start">{Number.isInteger(lo) ? lo : fmt(lo, 3)}</text>
+      <text x={x(hi)} y={height - 14} className="viz-axis" textAnchor="end">{Number.isInteger(hi) ? hi : fmt(hi, 3)}</text>
       <text x={(left + width) / 2} y={height - 2} className="viz-axis viz-axis-title" textAnchor="middle">{valueLabel}</text>
     </svg>
   );
@@ -1069,6 +1069,7 @@ export function TraceChart({
   bands = [],
   vlines = [],
   segments = [],
+  yBands = [],
   yRange,
   xMax,
   width = 600,
@@ -1084,6 +1085,8 @@ export function TraceChart({
   bands?: { name: string; from: number; to: number }[];
   vlines?: { x: number; label?: string }[];
   segments?: { x0: number; x1: number; y: number }[];
+  /** Shaded y ranges with a label at the right (e.g. risk bands). */
+  yBands?: { name: string; from: number; to: number }[];
   yRange?: [number, number];
   /** Show x only up to this value (e.g. the frequencies that hold the power). */
   xMax?: number;
@@ -1152,6 +1155,18 @@ export function TraceChart({
           ))}
         </g>
       )}
+      {yBands.map((b) => {
+        const a = Math.max(y0, b.from);
+        const z = Math.min(y1, b.to);
+        if (z <= a) return null;
+        return (
+          <g key={`yb-${b.name}`}>
+            <rect x={left} width={pw} y={Y(z)} height={Y(a) - Y(z)} fill="var(--viz-text)" fillOpacity={0.045} />
+            <line x1={left} x2={left + pw} y1={Y(a)} y2={Y(a)} stroke={REF} strokeOpacity={0.5} strokeDasharray="3 3" />
+            <text x={left + 4} y={Y(a) - 4} className="viz-label">{b.name}</text>
+          </g>
+        );
+      })}
       {bands.map((b) => {
         const a = Math.max(x0, b.from);
         const z = Math.min(x1, b.to);
@@ -1180,15 +1195,23 @@ export function TraceChart({
       </g>
       {(() => {
         // Label a line only when it clears the previous label.
-        let lastLabel = -Infinity;
+        // Stagger a label one row up when it would collide with the previous one.
+        let lastEnd = -Infinity;
+        let lastRow = 0;
         return vlines.filter((v) => v.x >= x0 && v.x <= x1).map((v, i) => {
-          const show = !!v.label && X(v.x) - lastLabel > 6 * (v.label?.length ?? 0) + 8;
-          if (show) lastLabel = X(v.x);
           const flip = X(v.x) > left + pw * 0.8;
+          const w = 6 * (v.label?.length ?? 0) + 6;
+          const start = flip ? X(v.x) - w : X(v.x);
+          const row = start < lastEnd ? (lastRow === 0 ? 1 : 2) : 0;
+          const show = !!v.label && row < 2;
+          if (show) {
+            lastEnd = start + w;
+            lastRow = row;
+          }
           return (
             <g key={`v${i}`}>
               <line x1={X(v.x)} x2={X(v.x)} y1={top} y2={top + ph} stroke="var(--viz-text)" strokeDasharray="4 3" strokeOpacity={0.7} />
-              {show && <text x={X(v.x) + (flip ? -3 : 3)} y={top + ph - 4} textAnchor={flip ? 'end' : 'start'} className="viz-label">{v.label}</text>}
+              {show && <text x={X(v.x) + (flip ? -3 : 3)} y={top + ph - 4 - 13 * row} textAnchor={flip ? 'end' : 'start'} className="viz-label">{v.label}</text>}
             </g>
           );
         });
@@ -1372,6 +1395,69 @@ export function AcfChart({ acf, band, label, lagSeconds }: { acf: number[]; band
         </foreignObject>
       )}
       <rect x={left} y={top} width={pw} height={ph} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+    </svg>
+  );
+}
+
+/**
+ * Counts by integer score (index = score) as vertical bars, with shaded score ranges labelled
+ * above (e.g. risk bands) and a per-bar hover readout.
+ */
+export function ScoreBars({ counts, bands = [], xLabel, yLabel, label }: { counts: number[]; bands?: { name: string; from: number; to: number }[]; xLabel: string; yLabel: string; label: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 520;
+  const height = 250;
+  const left = 50;
+  const right = 12;
+  const top = 22;
+  const bottom = 40;
+  const pw = width - left - right;
+  const ph = height - top - bottom;
+  const n = counts.length;
+  const max = Math.max(1, ...counts);
+  const bw = pw / Math.max(1, n);
+  const X = (k: number) => left + k * bw;
+  const Y = (v: number) => top + (1 - v / max) * ph;
+  const total = counts.reduce((a, b) => a + b, 0);
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      {bands.map((b, i) => {
+        const x0 = X(b.from);
+        const x1 = X(Math.min(n - 1, b.to) + 1);
+        return (
+          <g key={b.name}>
+            <rect x={x0} width={x1 - x0} y={top} height={ph} fill="var(--viz-text)" fillOpacity={0.04 + 0.03 * i} />
+            <line x1={x0} x2={x0} y1={top} y2={top + ph} stroke={REF} strokeOpacity={0.5} strokeDasharray="3 3" />
+            <text x={(x0 + x1) / 2} y={top - 6} textAnchor="middle" className="viz-label">{b.name}</text>
+          </g>
+        );
+      })}
+      <g className="viz-axis">
+        {linearAxis(0, max).filter((t) => Number.isInteger(t)).map((t) => (
+          <g key={`y${t}`}>
+            <line x1={left} x2={left + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={left - 6} y={Y(t) + 4} textAnchor="end">{t}</text>
+          </g>
+        ))}
+        {counts.map((_, k) => (k % (n > 12 ? 2 : 1) === 0 ? <text key={`x${k}`} x={X(k) + bw / 2} y={height - bottom + 16} textAnchor="middle">{k}</text> : null))}
+        <line x1={left} x2={left + pw} y1={top + ph} y2={top + ph} stroke="var(--viz-axis)" />
+        <text x={left + pw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
+        <text transform={`translate(12 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
+      </g>
+      {counts.map((v, k) => (
+        <g key={k} onMouseEnter={() => setHover(k)} onMouseLeave={() => setHover(null)}>
+          <rect x={X(k)} y={top} width={bw} height={ph} fill={hover === k ? 'var(--viz-hover)' : 'transparent'} />
+          {v > 0 && <rect x={X(k) + 1.5} y={Y(v)} width={bw - 3} height={top + ph - Y(v)} rx={2} fill={SERIES} />}
+        </g>
+      ))}
+      {hover !== null && (
+        <foreignObject x={X(hover) > left + pw * 0.6 ? X(hover) - 150 : X(hover) + bw + 4} y={top + 4} width={140} height={50} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div>{xLabel} {hover}</div>
+            <div>{counts[hover]} ({total ? ((100 * counts[hover]) / total).toFixed(1) : 0}%)</div>
+          </div>
+        </foreignObject>
+      )}
     </svg>
   );
 }

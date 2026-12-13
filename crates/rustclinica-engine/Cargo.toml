@@ -17,6 +17,7 @@ rustclinica-ml.workspace = true
 rustclinica-explainability.workspace = true
 rustclinica-bias.workspace = true
 rustclinica-stats.workspace = true
+rustclinica-longitudinal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ed25519-dalek.workspace = true

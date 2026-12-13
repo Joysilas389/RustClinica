@@ -25,6 +25,10 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     ],
   },
   {
+    group: 'Longitudinal',
+    items: [{ to: '/app/early-warning', icon: 'bi-activity', label: 'Early Warning', hint: 'NEWS2, qSOFA, patient trajectories and a monitoring audit' }],
+  },
+  {
     group: 'Transparency',
     items: [
       { to: '/app/glassbox', icon: 'bi-eye', label: 'GlassBox', hint: 'Every step, its parameters and the Rust that ran' },

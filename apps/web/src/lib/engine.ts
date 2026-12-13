@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { EwsReport, EwsSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -96,6 +96,7 @@ export const engine = {
   survivalSampleDataset: () => wasm.survival_sample_dataset(),
   diagnosticSampleDataset: () => wasm.diagnostic_sample_dataset(),
   signalSampleDataset: () => wasm.signal_sample_dataset(),
+  wardSampleDataset: () => wasm.ward_sample_dataset(),
   inspect: (d: DataInput) =>
     parse<Inspection>(d.kind === 'csv' ? wasm.inspect_dataset(d.text) : wasm.inspect_parquet(d.bytes)),
   run: (d: DataInput, cfg: PipelineConfig) => {
@@ -130,6 +131,27 @@ export const engine = {
   /** A Table 1 or regression table in a publication format, rendered in Rust. */
   tableExport: (r: StatisticsReport, index: number, format: 'markdown' | 'html' | 'latex' | 'csv') =>
     textOrThrow(wasm.table_export(rawJson.get(r) ?? JSON.stringify(r), index, format)),
+  /** Early warning: the detected column mapping of an observation table (null when none fits). */
+  suggestEws: (d: DataInput): EwsSpec | null => {
+    if (d.kind !== 'csv') return null;
+    try {
+      return parse<EwsSpec>(wasm.suggest_ews(d.text));
+    } catch {
+      return null;
+    }
+  },
+  /** Early warning: NEWS2, qSOFA and trajectories, computed in Rust. */
+  analyzeEws: (d: DataInput, spec: EwsSpec) => {
+    const s = JSON.stringify(spec);
+    const json = d.kind === 'csv' ? wasm.analyze_ews(d.text, s) : wasm.analyze_ews_parquet(d.bytes, s);
+    const r = parse<EwsReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  ewsJson: (r: EwsReport) => rawJson.get(r) ?? JSON.stringify(r),
+  ewsMarkdown: (r: EwsReport) => textOrThrow(wasm.ews_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  ewsTableExport: (r: EwsReport, table: 'cohort' | 'patients', format: 'markdown' | 'html' | 'latex' | 'csv') =>
+    textOrThrow(wasm.ews_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
   /** Sample size and power: solve a plan of calculations in Rust. */
   planPower: (calculations: PowerSpec[]) => {
     const json = wasm.plan_power(JSON.stringify({ calculations }));
