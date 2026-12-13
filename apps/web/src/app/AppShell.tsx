@@ -148,7 +148,12 @@ export default function AppShell() {
           <main className="app-content" id="main">
             {engineState === 'failed' && (
               <div className="alert alert-danger" role="alert">
-                The WebAssembly engine failed to load: {engineMessage}. Your browser may not support WebAssembly.
+                The WebAssembly engine failed to load: {engineMessage}.{' '}
+                {engineMessage?.includes('older than the published site') ? (
+                  <button type="button" className="btn btn-sm btn-danger ms-1" onClick={() => location.reload()}>Reload</button>
+                ) : (
+                  'Your browser may not support WebAssembly.'
+                )}
               </div>
             )}
             {error && (

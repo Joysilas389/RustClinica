@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { engine, loadEngine, parseRecord, type DataInput } from './engine';
+import { StaleEngineError, engine, loadEngine, parseRecord, type DataInput } from './engine';
 import { keepOwnData, recordStore } from './recordStore';
 import type { ExperimentRecord, HistoryEntry, Inspection, PipelineConfig, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
@@ -110,7 +110,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       .then(() => setEngineState('ready'))
       .catch((e) => {
         setEngineState('failed');
-        setEngineMessage(String(e));
+        setEngineMessage(e instanceof StaleEngineError ? e.message : String(e));
       });
   }, []);
 

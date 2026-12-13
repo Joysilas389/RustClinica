@@ -6,8 +6,50 @@ import type { ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSp
 
 let ready: Promise<void> | null = null;
 
+/** Thrown when the engine file the page asks for is no longer published (see `loadEngine`). */
+export class StaleEngineError extends Error {}
+
+const RELOAD_KEY = 'rustclinica.engine-reload';
+const session = {
+  get: (): string | null => {
+    try {
+      return sessionStorage.getItem(RELOAD_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set: (v: string | null) => {
+    try {
+      if (v === null) sessionStorage.removeItem(RELOAD_KEY);
+      else sessionStorage.setItem(RELOAD_KEY, v);
+    } catch {
+      // Storage blocked: no automatic reload, the message below still explains.
+    }
+  },
+};
+
+async function start(): Promise<void> {
+  try {
+    await init({ module_or_path: wasmUrl });
+    session.set(null);
+  } catch (e) {
+    // Every deploy publishes the engine under a new hashed name. A page kept from before a
+    // deploy (an open or restored tab, a cached index) asks for the old name, and GitHub Pages
+    // answers with its HTML "not found" page, which is not WebAssembly ("expected magic word
+    // 00 61 73 6d, found 3c 21 44 4f", i.e. "<!DO"). Reload once to fetch the current site.
+    const stale = /magic word|404|Incorrect response MIME type|Failed to fetch/i.test(String(e));
+    if (stale && session.get() === null && typeof location !== 'undefined') {
+      session.set(String(Date.now()));
+      location.reload();
+      await new Promise<never>(() => {});
+    }
+    if (stale) throw new StaleEngineError('this page is older than the published site, so the engine file it asks for no longer exists. Reload the page (or clear the browser cache for this site) to get the current version');
+    throw e;
+  }
+}
+
 export function loadEngine(): Promise<void> {
-  ready ??= init({ module_or_path: wasmUrl }).then(() => undefined);
+  ready ??= start();
   return ready;
 }
 
