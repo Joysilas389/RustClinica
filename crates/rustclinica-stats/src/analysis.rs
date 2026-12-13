@@ -6,6 +6,7 @@
 //! plan runs identically from Rust, the CLI, the REST API and the browser.
 
 use crate::regression::{regression, Family, RegressionResult, RegressionSpec};
+use crate::survival::{cox, kaplan_meier, CoxResult, CoxSpec, SurvivalResult, SurvivalSpec};
 use crate::table_one::{labels, ordered_levels, table_one, TableOne, TableOneSpec};
 use crate::tests::{self as t, adjust_p, Adjustment, Estimate, TestResult};
 use rustclinica_core::{Column, Dataset};
@@ -15,6 +16,7 @@ use std::collections::BTreeMap;
 
 const TESTS_FILE: &str = "crates/rustclinica-stats/src/tests.rs";
 const TABLE_FILE: &str = "crates/rustclinica-stats/src/table_one.rs";
+const SURVIVAL_FILE: &str = "crates/rustclinica-stats/src/survival.rs";
 
 /// How to compare a numeric variable between groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -122,6 +124,22 @@ pub enum AnalysisSpec {
     },
     /// Linear, logistic or Poisson regression.
     Regression(RegressionSpec),
+    /// Kaplan–Meier curves, with a log-rank test when grouped.
+    KaplanMeier(SurvivalSpec),
+    /// Cox proportional-hazards regression.
+    Cox(CoxSpec),
+}
+
+impl From<SurvivalSpec> for AnalysisSpec {
+    fn from(s: SurvivalSpec) -> Self {
+        AnalysisSpec::KaplanMeier(s)
+    }
+}
+
+impl From<CoxSpec> for AnalysisSpec {
+    fn from(s: CoxSpec) -> Self {
+        AnalysisSpec::Cox(s)
+    }
 }
 
 impl From<RegressionSpec> for AnalysisSpec {
@@ -208,6 +226,8 @@ pub enum AnalysisOutput {
         tests: Vec<(String, TestResult)>,
     },
     Regression(RegressionResult),
+    Survival(SurvivalResult),
+    Cox(CoxResult),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -441,6 +461,30 @@ fn run_one(d: &Dataset, spec: &AnalysisSpec, step: &mut StepBuilder) -> Res<Anal
                 step.warn(n.clone());
             }
             Ok(AnalysisOutput::Regression(r))
+        }
+        AnalysisSpec::KaplanMeier(s) => {
+            step.add_implementation(Implementation::new(
+                "rustclinica_stats::survival::kaplan_meier",
+                SURVIVAL_FILE,
+                crate::survival::SOURCE,
+            ));
+            let r = kaplan_meier(d, s)?;
+            for n in &r.notes {
+                step.warn(n.clone());
+            }
+            Ok(AnalysisOutput::Survival(r))
+        }
+        AnalysisSpec::Cox(s) => {
+            step.add_implementation(Implementation::new(
+                "rustclinica_stats::survival::cox",
+                SURVIVAL_FILE,
+                crate::survival::SOURCE,
+            ));
+            let r = cox(d, s)?;
+            for n in &r.notes {
+                step.warn(n.clone());
+            }
+            Ok(AnalysisOutput::Cox(r))
         }
         AnalysisSpec::TableOne(s) => {
             step.add_implementation(Implementation::new(
@@ -783,6 +827,15 @@ pub fn title(spec: &AnalysisSpec) -> String {
             r.outcome,
             r.predictors.join(", ")
         ),
+        AnalysisSpec::KaplanMeier(s) => match &s.group {
+            Some(g) => format!("Survival ({}) by {g}", s.time),
+            None => format!("Survival ({})", s.time),
+        },
+        AnalysisSpec::Cox(s) => format!(
+            "Cox regression of time to {} on {}",
+            s.event,
+            s.predictors.join(", ")
+        ),
     }
 }
 
@@ -796,8 +849,11 @@ fn adjustable(results: &mut [AnalysisResult]) -> Vec<&mut TestResult> {
                 out.extend(pairs.iter_mut().map(|p| &mut p.result))
             }
             AnalysisOutput::Tests { tests } => out.extend(tests.iter_mut().map(|(_, t)| t)),
+            AnalysisOutput::Survival(s) => out.extend(s.test.as_mut()),
             // Regression coefficients are estimates within one model and are not adjusted.
-            AnalysisOutput::TableOne(_) | AnalysisOutput::Regression(_) => {}
+            AnalysisOutput::TableOne(_)
+            | AnalysisOutput::Regression(_)
+            | AnalysisOutput::Cox(_) => {}
         }
     }
     out
@@ -950,6 +1006,8 @@ pub fn results_markdown(results: &[AnalysisResult]) -> String {
         out.push_str(&format!("## {}\n\n", r.title));
         match &r.output {
             AnalysisOutput::Regression(m) => out.push_str(&crate::regression::to_markdown(m)),
+            AnalysisOutput::Survival(m) => out.push_str(&crate::survival::km_markdown(m)),
+            AnalysisOutput::Cox(m) => out.push_str(&crate::survival::cox_markdown(m)),
             AnalysisOutput::TableOne(t) => out.push_str(&crate::table_one::to_markdown(t)),
             AnalysisOutput::Test {
                 test,

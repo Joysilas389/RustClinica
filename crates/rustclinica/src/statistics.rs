@@ -8,6 +8,9 @@ use rustclinica_stats::analysis::{
     CorrelationMethod, GroupMethod, PairedMethod,
 };
 use rustclinica_stats::regression::{Family, RegressionResult, RegressionSpec};
+use rustclinica_stats::survival::{
+    CoxResult, CoxSpec, LogRankWeight, SurvivalResult, SurvivalSpec,
+};
 use rustclinica_stats::table_one::{
     format_p, render, to_markdown, TableFormat, TableOne, TableOneSpec,
 };
@@ -172,6 +175,42 @@ impl Analysis {
         r.exposure = exposure.map(Into::into);
         AnalysisSpec::Regression(r)
     }
+
+    /// Kaplan–Meier curves of `time` to `event` (the last event value counts
+    /// as the event), by `group` with a log-rank test when given. Customise the
+    /// returned [`SurvivalSpec`] for weighted tests or survival at fixed times.
+    pub fn survival(time: &str, event: &str, group: Option<&str>) -> SurvivalSpec {
+        SurvivalSpec {
+            time: time.into(),
+            event: event.into(),
+            event_level: None,
+            group: group.map(Into::into),
+            weight: LogRankWeight::LogRank,
+            times: vec![],
+        }
+    }
+
+    /// Kaplan–Meier curves by `group` with a log-rank test.
+    pub fn kaplan_meier(time: &str, event: &str, group: Option<&str>) -> AnalysisSpec {
+        AnalysisSpec::KaplanMeier(Self::survival(time, event, group))
+    }
+
+    /// Cox proportional-hazards regression of `time` to `event` on `predictors`
+    /// (Efron ties), with the proportional-hazards check.
+    pub fn cox<I, S>(time: &str, event: &str, predictors: I) -> AnalysisSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        AnalysisSpec::Cox(CoxSpec {
+            time: time.into(),
+            event: event.into(),
+            event_level: None,
+            predictors: predictors.into_iter().map(Into::into).collect(),
+            categorical: vec![],
+            reference: Default::default(),
+        })
+    }
 }
 
 /// The result of a statistics plan, with its complete reproducible report.
@@ -231,7 +270,32 @@ impl Statistics {
             .collect()
     }
 
-    /// Every test in the plan with its title (Table 1 tests and regression models excluded).
+    /// Every Kaplan–Meier analysis in the plan, with its title.
+    pub fn survival(&self) -> Vec<(String, &SurvivalResult)> {
+        self.report
+            .results
+            .iter()
+            .filter_map(|r| match &r.output {
+                AnalysisOutput::Survival(m) => Some((r.title.clone(), m)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every Cox model in the plan, with its title.
+    pub fn cox_models(&self) -> Vec<(String, &CoxResult)> {
+        self.report
+            .results
+            .iter()
+            .filter_map(|r| match &r.output {
+                AnalysisOutput::Cox(m) => Some((r.title.clone(), m)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every test in the plan with its title, including log-rank tests (Table 1
+    /// tests and regression and Cox models excluded).
     pub fn tests(&self) -> Vec<(String, &TestResult)> {
         let mut out = Vec::new();
         for r in &self.report.results {
@@ -247,7 +311,14 @@ impl Statistics {
                         out.push((n.clone(), t));
                     }
                 }
-                AnalysisOutput::TableOne(_) | AnalysisOutput::Regression(_) => {}
+                AnalysisOutput::Survival(s) => {
+                    if let Some(t) = &s.test {
+                        out.push((r.title.clone(), t));
+                    }
+                }
+                AnalysisOutput::TableOne(_)
+                | AnalysisOutput::Regression(_)
+                | AnalysisOutput::Cox(_) => {}
             }
         }
         out
@@ -290,7 +361,8 @@ impl Statistics {
     }
 }
 
-fn p_text(name: &str, p: f64) -> String {
+/// A p-value as text for reports: `"p = 0.012"` or `"p < 0.001"`, with `name` as the label.
+pub fn p_text(name: &str, p: f64) -> String {
     let f = format_p(p);
     match f.strip_prefix('<') {
         Some(v) => format!("{name} < {v}"),

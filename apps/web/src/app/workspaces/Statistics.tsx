@@ -5,7 +5,7 @@ import { engine } from '../../lib/engine';
 import { EmptyState, PageHeader, Stat } from '../../components/ui';
 import Figure from '../../components/Figure';
 import TraceView from '../../components/TraceView';
-import { BoxSummaryChart, CalibrationChart, CoefficientForest, CorrelationHeatmap, ScatterChart, SmdPlot, StackedProportions, formatPValue } from '../../components/charts';
+import { BoxSummaryChart, CalibrationChart, CoefficientForest, CorrelationHeatmap, KaplanMeierChart, ScatterChart, SmdPlot, StackedProportions, formatPValue } from '../../components/charts';
 import { download, shortHash } from '../../lib/format';
 import type {
   Adjustment,
@@ -15,6 +15,9 @@ import type {
   AssociationMethod,
   ColumnProfile,
   CorrelationMethod,
+  CoxResult,
+  LogRankWeight,
+  SurvivalResult,
   Estimate,
   Family,
   RegressionResult,
@@ -51,6 +54,13 @@ const TYPES: { type: AnalysisType; label: string; icon: string; hint: string }[]
   { type: 'proportion', label: 'Proportion against a reference', icon: 'bi-percent', hint: 'Exact binomial test with Clopper–Pearson and Wilson intervals.' },
   { type: 'goodness_of_fit', label: 'Distribution against expected proportions', icon: 'bi-pie-chart', hint: 'Chi-square goodness-of-fit test.' },
   { type: 'regression', label: 'Regression model', icon: 'bi-graph-up-arrow', hint: 'Linear (continuous outcome), logistic (odds ratios) or Poisson (rate ratios) regression, with term tests and diagnostics.' },
+  { type: 'kaplan_meier', label: 'Survival curves (Kaplan–Meier)', icon: 'bi-graph-down', hint: 'Kaplan–Meier curves with 95% bands, median survival, survival at chosen times and the number at risk; log-rank, Gehan–Breslow or Tarone–Ware test between groups.' },
+  { type: 'cox', label: 'Cox proportional-hazards model', icon: 'bi-heart-pulse', hint: "Hazard ratios (Efron ties), likelihood-ratio, Wald and score tests, Harrell's C and a proportional-hazards check on Schoenfeld residuals." },
+];
+const WEIGHTS: [LogRankWeight, string][] = [
+  ['log_rank', 'Log-rank (proportional hazards)'],
+  ['wilcoxon', 'Gehan–Breslow (early differences)'],
+  ['tarone_ware', 'Tarone–Ware (intermediate)'],
 ];
 const FAMILIES: [Family, string][] = [
   ['linear', 'Linear (continuous outcome)'],
@@ -109,6 +119,10 @@ function describe(s: AnalysisSpec): string {
       return `Distribution of ${s.variable}`;
     case 'regression':
       return `${s.family[0].toUpperCase()}${s.family.slice(1)} regression of ${s.outcome} on ${s.predictors.join(', ') || '…'}`;
+    case 'kaplan_meier':
+      return `Survival (${s.time}) ${s.group ? `by ${s.group}` : 'overall'}`;
+    case 'cox':
+      return `Cox model of ${s.event} on ${s.predictors.join(', ') || '…'}`;
   }
 }
 
@@ -155,6 +169,9 @@ interface Columns {
   groupable: string[];
   binary: string[];
   levels: (c: string) => string[];
+  /** The likely follow-up time and event columns, for survival analyses. */
+  time: string;
+  event: string;
 }
 
 function useColumns(profiles: ColumnProfile[]): Columns {
@@ -163,7 +180,9 @@ function useColumns(profiles: ColumnProfile[]): Columns {
     const groupable = profiles.filter((c) => c.unique >= 2 && c.unique <= 12).map((c) => c.name);
     const binary = profiles.filter((c) => c.unique === 2).map((c) => c.name);
     const levels = (name: string) => profiles.find((c) => c.name === name)?.top_values.map((t) => t[0]) ?? [];
-    return { all: profiles, numeric, groupable, binary, levels };
+    const time = numeric.find((n) => /time|day|month|year|follow|durat|surv|los/i.test(n)) ?? numeric[0] ?? '';
+    const event = binary.find((n) => /died|death|dead|event|status|mortal|outcome|relapse/i.test(n)) ?? binary[0] ?? '';
+    return { all: profiles, numeric, groupable, binary, levels, time, event };
   }, [profiles]);
 }
 
@@ -203,6 +222,16 @@ function defaultSpec(t: AnalysisType, c: Columns, target: string | null): Analys
       const out = target && c.binary.includes(target) ? target : c.binary[0] ?? '';
       const lv = c.levels(out);
       return { type: 'regression', family: 'logistic', outcome: out, positive_level: lv[lv.length - 1] ?? '1', predictors: c.all.filter((x) => x.name !== out && c.numeric.includes(x.name)).slice(0, 3).map((x) => x.name), categorical: [], reference: {} };
+    }
+    case 'kaplan_meier': {
+      const lv = c.levels(c.event);
+      const grp = c.groupable.find((x) => x !== c.event && c.levels(x).length <= 6) ?? null;
+      return { type: 'kaplan_meier', time: c.time, event: c.event, event_level: lv.includes('1') ? '1' : lv[lv.length - 1] ?? null, group: grp, weight: 'log_rank', times: [] };
+    }
+    case 'cox': {
+      const lv = c.levels(c.event);
+      const preds = c.all.filter((x) => x.name !== c.time && x.name !== c.event && x.unique > 1 && (c.numeric.includes(x.name) || x.unique <= 12)).slice(0, 3).map((x) => x.name);
+      return { type: 'cox', time: c.time, event: c.event, event_level: lv.includes('1') ? '1' : lv[lv.length - 1] ?? null, predictors: preds, categorical: [], reference: {} };
     }
   }
 }
@@ -342,6 +371,56 @@ function SpecForm({ spec, set, c, idp }: { spec: AnalysisSpec; set: (s: Analysis
         </>
       );
     }
+    case 'kaplan_meier':
+    case 'cox': {
+      const lv = c.levels(spec.event);
+      const setEvent = (v: string) => {
+        const l = c.levels(v);
+        const base = { ...spec, event: v, event_level: l.includes('1') ? '1' : l[l.length - 1] ?? null };
+        set(base.type === 'cox' ? { ...base, predictors: base.predictors.filter((p) => p !== v) } : { ...base, group: base.group === v ? null : base.group });
+      };
+      const common = (
+        <>
+          <Select id={`${idp}-t`} label="Follow-up time" value={spec.time} options={col(c.numeric.length ? c.numeric : [spec.time])} onChange={(v) => set(spec.type === 'cox' ? { ...spec, time: v, predictors: spec.predictors.filter((p) => p !== v) } : { ...spec, time: v })} />
+          <Select id={`${idp}-ev`} label="Event indicator" value={spec.event} options={col(c.binary.length ? c.binary : [spec.event])} onChange={setEvent} />
+          <Select id={`${idp}-el`} label="Value meaning the event happened" value={spec.event_level ?? ''} options={col(lv.length ? lv : [spec.event_level ?? ''])} onChange={(v) => set({ ...spec, event_level: v })} />
+        </>
+      );
+      if (spec.type === 'kaplan_meier') {
+        const times = (spec.times ?? []).join(', ');
+        return (
+          <>
+            {common}
+            <Select id={`${idp}-g`} label="Compare groups" value={spec.group ?? ''} options={[['', 'No grouping (one curve)'], ...col(c.groupable.filter((g) => g !== spec.event))]} onChange={(v) => set({ ...spec, group: v || null })} />
+            {spec.group && <Select id={`${idp}-w`} label="Test" value={spec.weight} options={WEIGHTS} onChange={(v) => set({ ...spec, weight: v })} />}
+            <div className="mb-2">
+              <label className="form-label small mb-1" htmlFor={`${idp}-at`}>Report survival at times (comma-separated)</label>
+              <input id={`${idp}-at`} className="form-control form-control-sm" placeholder="e.g. 365, 730" defaultValue={times} onBlur={(e) => set({ ...spec, times: e.target.value.split(/[,;\s]+/).map(Number).filter((v) => Number.isFinite(v) && v > 0) })} />
+            </div>
+          </>
+        );
+      }
+      const candidates = c.all.map((x) => x.name).filter((n) => n !== spec.time && n !== spec.event);
+      const cats = spec.predictors.filter((p) => !c.numeric.includes(p) || (spec.categorical ?? []).includes(p));
+      return (
+        <>
+          {common}
+          <div className="small mb-1">Predictors</div>
+          <MultiToggle label="Predictors" options={candidates} value={spec.predictors} onChange={(v) => set({ ...spec, predictors: v })} />
+          {spec.predictors.some((p) => c.numeric.includes(p)) && (
+            <>
+              <div className="small mb-1 mt-2">Treat as categories</div>
+              <MultiToggle label="Numeric predictors treated as categories" options={spec.predictors.filter((p) => c.numeric.includes(p))} value={spec.categorical ?? []} onChange={(v) => set({ ...spec, categorical: v })} />
+            </>
+          )}
+          {cats.map((p) => {
+            const levels = c.levels(p);
+            if (levels.length < 2) return null;
+            return <Select key={p} id={`${idp}-ref-${p}`} label={`Reference level of ${p}`} value={spec.reference?.[p] ?? levels[0]} options={col(levels)} onChange={(v) => set({ ...spec, reference: { ...(spec.reference ?? {}), [p]: v } })} />;
+          })}
+        </>
+      );
+    }
     case 'goodness_of_fit': {
       const lv = Object.keys(spec.proportions);
       const total = lv.reduce((a, k) => a + (spec.proportions[k] || 0), 0);
@@ -363,6 +442,7 @@ function SpecForm({ spec, set, c, idp }: { spec: AnalysisSpec; set: (s: Analysis
 }
 
 function PlanBuilder({ cfg, setCfg, c, target, suggestedCleaning }: { cfg: StatisticsConfig; setCfg: (c: StatisticsConfig) => void; c: Columns; target: string | null; suggestedCleaning: StatisticsConfig['cleaning'] }) {
+  const { loadSurvivalSample, dataset } = useStore();
   const [adding, setAdding] = useState<AnalysisType>('compare_groups');
   const [draft, setDraft] = useState<AnalysisSpec>(() => defaultSpec('compare_groups', c, target));
   const [editing, setEditing] = useState<number | null>(null);
@@ -407,6 +487,12 @@ function PlanBuilder({ cfg, setCfg, c, target, suggestedCleaning }: { cfg: Stati
         <div className="border rounded-3 p-2 bg-body-tertiary">
           <Select id="st-add" label="Add an analysis" value={adding} options={TYPES.map((t) => [t.type, t.label] as [AnalysisType, string])} onChange={(t) => { setAdding(t); setDraft(defaultSpec(t, c, target)); }} />
           <p className="small text-body-secondary">{typeInfo(adding).hint}</p>
+          {(adding === 'kaplan_meier' || adding === 'cox') && !dataset?.name.startsWith('synthetic_follow_up') && (
+            <p className="small">
+              Needs a follow-up time and an event column.{' '}
+              <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={loadSurvivalSample}>Load the synthetic follow-up cohort</button> to try it.
+            </p>
+          )}
           <SpecForm spec={draft} set={setDraft} c={c} idp="new" />
           <button type="button" className="btn btn-sm btn-outline-primary w-100 mt-2" onClick={() => { setCfg({ ...cfg, analyses: [...cfg.analyses, draft] }); setDraft(defaultSpec(adding, c, target)); }}>
             <i className="bi bi-plus-lg me-1" aria-hidden="true" />Add to plan
@@ -760,6 +846,164 @@ function RegressionView({ m, title, report, index }: { m: RegressionResult; titl
   );
 }
 
+const timeText = (v: number | null) => (v === null ? 'NR' : num(v));
+const pctText = (v: number | null) => (v === null ? '—' : `${(100 * v).toFixed(1)}%`);
+
+function HeadlineGrid({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <div className="result-headline mb-3">
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <div className="k text-truncate" title={k}>{k}</div>
+          <div className="v">{v}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SurvivalView({ m, title, report, index }: { m: SurvivalResult; title: string; report: StatisticsReport; index: number }) {
+  const [bands, setBands] = useState(true);
+  const t = m.test;
+  const at = m.curves[0]?.at_times.map((a) => a.time) ?? [];
+  const head: [string, ReactNode][] = [
+    ['n', <>{m.n}{m.n_excluded > 0 && <span className="fw-normal text-body-secondary"> · {m.n_excluded} excluded</span>}</>],
+    [`Events (${m.event} = ${m.event_level})`, m.curves.reduce((a, c) => a + c.events, 0)],
+  ];
+  if (t) {
+    head.push([t.test.replace(' (generalised Wilcoxon)', ''), <>{t.statistic_name} {num(t.statistic)} <span className="fw-normal text-body-secondary">· df {t.df}</span></>]);
+    head.push(['p-value', formatPValue(t.p_value)]);
+    if (t.p_adjusted !== undefined) head.push(['Adjusted p', formatPValue(t.p_adjusted)]);
+  } else if (m.curves[0]) {
+    head.push(['Median survival (95% CI)', `${timeText(m.curves[0].median)} (${timeText(m.curves[0].median_ci[0])} to ${timeText(m.curves[0].median_ci[1])})`]);
+  }
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`survival_${slug(m.group ?? m.time)}`} />
+      <div className="table-responsive mb-3">
+        <table className="table table-sm small mb-0 stat-figure">
+          <thead>
+            <tr>
+              <th scope="col">{m.group ?? 'Cohort'}</th>
+              <th scope="col">n</th>
+              <th scope="col">Events</th>
+              <th scope="col">Median (95% CI)</th>
+              {at.map((x) => <th scope="col" key={x}>S({num(x)}) (95% CI)</th>)}
+              {t && <th scope="col">Observed / expected</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {m.curves.map((c) => (
+              <tr key={c.label}>
+                <td className="text-break">{c.label}</td>
+                <td>{c.n}</td>
+                <td>{c.events}</td>
+                <td className="text-nowrap">{c.median === null ? 'Not reached' : `${num(c.median)} (${timeText(c.median_ci[0])} to ${timeText(c.median_ci[1])})`}</td>
+                {c.at_times.map((a) => <td key={a.time} className="text-nowrap">{a.survival === null ? '—' : `${pctText(a.survival)} (${pctText(a.lower)} to ${pctText(a.upper)})`}</td>)}
+                {t && <td>{c.observed_expected ? `${c.observed_expected[0]} / ${num(c.observed_expected[1], 2)}` : '—'}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="form-check form-switch small mb-2">
+        <input className="form-check-input" type="checkbox" id={`km-bands-${index}`} checked={bands} onChange={(e) => setBands(e.target.checked)} />
+        <label className="form-check-label" htmlFor={`km-bands-${index}`}>Show 95% confidence bands</label>
+      </div>
+      <div style={{ maxWidth: 640 }}>
+        <Figure title={title} filename={`kaplan_meier_${slug(title)}`} caption={<>Kaplan–Meier estimates{bands ? ' with 95% bands (log(−log) Greenwood)' : ''}; ticks mark censored observations. {t ? `${t.test}: p = ${formatPValue(t.p_value)}.` : ''}</>}>
+          <KaplanMeierChart curves={m.curves} showCi={bands} xLabel={m.time} label={`Kaplan–Meier curves: ${title}`} />
+        </Figure>
+      </div>
+      {t && <p className="small text-body-secondary mt-2 mb-0">{t.notes[0]} Median survival is the first time the curve reaches 50%; NR means it was not reached during follow-up.</p>}
+    </>
+  );
+}
+
+function CoxView({ m, title, report, index }: { m: CoxResult; title: string; report: StatisticsReport; index: number }) {
+  const [which, setWhich] = useState(0);
+  const lr = m.tests[0];
+  const head: [string, ReactNode][] = [
+    ['n', <>{m.n}{m.n_excluded > 0 && <span className="fw-normal text-body-secondary"> · {m.n_excluded} excluded</span>}</>],
+    [`Events (${m.event} = ${m.event_level})`, m.events],
+    ['Likelihood ratio', <>χ² {num(lr.statistic)} <span className="fw-normal text-body-secondary">· df {lr.df}</span></>],
+    ['Model p', formatPValue(lr.p_value)],
+  ];
+  if (m.concordance !== null) head.push(["Harrell's C", num(m.concordance)]);
+  head.push(['AIC', m.aic.toFixed(1)]);
+  const rows = m.coefficients.map((c) => ({ name: c.name, value: c.hazard_ratio, lower: c.ci[0], upper: c.ci[1], p: c.p_value }));
+  const j = Math.min(which, m.coefficients.length - 1);
+  const resid = m.schoenfeld.map(([t, r]) => [t, r[j]] as [number, number]);
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`cox_${slug(m.event)}`} />
+      <div className="table-responsive mb-3">
+        <table className="table table-sm small mb-0 stat-figure">
+          <thead><tr><th scope="col">Term</th><th scope="col">Hazard ratio (95% CI)</th><th scope="col">Coefficient</th><th scope="col">SE</th><th scope="col">z</th><th scope="col">p</th></tr></thead>
+          <tbody>
+            {m.coefficients.map((c) => (
+              <tr key={c.name}>
+                <td className="text-break">{c.name}</td>
+                <td className="text-nowrap fw-semibold">{num(c.hazard_ratio)} ({num(c.ci[0])} to {num(c.ci[1])})</td>
+                <td>{num(c.coefficient)}</td>
+                <td>{num(c.std_error)}</td>
+                <td>{c.z.toFixed(2)}</td>
+                <td>{formatPValue(c.p_value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row g-3">
+        <div className="col-12" style={{ maxWidth: 640 }}>
+          <Figure title={`Hazard ratios: ${title}`} filename={`forest_${slug(title)}`} caption="Filled squares: p < 0.05. Dashed line: no effect (hazard ratio 1). Log scale.">
+            <CoefficientForest rows={rows} ratio metric="Hazard ratio" label="Hazard ratios with 95% confidence intervals" />
+          </Figure>
+        </div>
+        <div className="col-12">
+          <div className="small fw-semibold mb-1">Tests</div>
+          <div className="table-responsive">
+            <table className="table table-sm small mb-0 stat-figure">
+              <thead><tr><th scope="col">Test</th><th scope="col">df</th><th scope="col">χ²</th><th scope="col">p</th></tr></thead>
+              <tbody>
+                {[...m.term_tests, ...m.tests].map((t) => <tr key={t.test}><td>{t.test}</td><td>{t.df}</td><td>{num(t.statistic)}</td><td>{formatPValue(t.p_value)}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+          <p className="small text-body-secondary mt-1 mb-0">Per-predictor tests compare the model with and without the predictor. The score test equals the log-rank test for a single binary predictor.</p>
+        </div>
+        <div className="col-lg-6">
+          <div className="small fw-semibold mb-1">Proportional-hazards check <span className="fw-normal text-body-secondary">(Grambsch–Therneau, rank of time)</span></div>
+          <div className="table-responsive">
+            <table className="table table-sm small mb-0 stat-figure">
+              <thead><tr><th scope="col">Predictor</th><th scope="col">χ²</th><th scope="col">p</th></tr></thead>
+              <tbody>
+                {m.ph_tests.map((t, k) => (
+                  <tr key={t.name} className={k === j ? 'table-active' : ''}>
+                    <td><button type="button" className="btn btn-link btn-sm p-0 text-start text-break" onClick={() => setWhich(k)} aria-pressed={k === j}>{t.name}</button></td>
+                    <td>{num(t.statistic)}</td>
+                    <td className={t.p_value < 0.05 ? 'fw-semibold text-danger' : ''}>{formatPValue(t.p_value)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="small text-body-secondary mt-1 mb-0">Each test has 1 df. A small p suggests the hazard ratio changes over time. Choose a predictor to plot its residuals.</p>
+        </div>
+        {resid.length > 0 && (
+          <div className="col-lg-6" style={{ maxWidth: 520 }}>
+            <Figure title={`Scaled Schoenfeld residuals: ${m.coefficients[j].name}`} filename={`schoenfeld_${slug(m.coefficients[j].name)}`} caption="β(t) estimates at each event time, with a running mean. A flat trend around the dashed line (the fitted log hazard ratio) supports proportional hazards.">
+              <ScatterChart points={resid} reference={m.coefficients[j].coefficient} trend xLabel={m.time} yLabel={`β(t) for ${m.coefficients[j].name}`.slice(0, 40)} label={`Scaled Schoenfeld residuals for ${m.coefficients[j].name}`} />
+            </Figure>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 function ResultCard({ r, report, index }: { r: AnalysisResult; report: StatisticsReport; index: number }) {
   const o = r.output;
   return (
@@ -779,6 +1023,8 @@ function ResultCard({ r, report, index }: { r: AnalysisResult; report: Statistic
         {o.kind === 'correlation' && <CorrelationView r={r as AnalysisResult & { output: { kind: 'correlation' } }} />}
         {o.kind === 'tests' && <TestsView r={r as AnalysisResult & { output: { kind: 'tests' } }} />}
         {o.kind === 'regression' && <RegressionView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'survival' && <SurvivalView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'cox' && <CoxView m={o} title={r.title} report={report} index={index} />}
       </div>
     </section>
   );
@@ -787,7 +1033,7 @@ function ResultCard({ r, report, index }: { r: AnalysisResult; report: Statistic
 // ---------------------------------------------------------------- page
 
 export default function Statistics() {
-  const { dataset, inspection, statsConfig, setStatsConfig, statsReport, statsReportPlan, runStatistics, busy, error, engineState } = useStore();
+  const { dataset, inspection, statsConfig, setStatsConfig, statsReport, statsReportPlan, runStatistics, busy, error, engineState, loadSurvivalSample } = useStore();
   const [view, setView] = useState<'results' | 'trace'>('results');
   const suggested = useRef<StatisticsConfig['cleaning']>(undefined);
   if (statsConfig?.cleaning && !suggested.current) suggested.current = statsConfig.cleaning;
@@ -798,15 +1044,18 @@ export default function Statistics() {
         <PageHeader icon="bi-calculator" title="Statistical Studio" />
         <EmptyState icon="bi-calculator" title="Load a cohort to analyse" to="/app/data" cta="Open Data Studio">
           Build Table 1, compare groups, test associations and correlations, and export publication-ready tables and figures. Every
-          number is computed by the Rust engine and checked against SciPy and statsmodels.
+          number is computed by the Rust engine and checked against SciPy, statsmodels and lifelines.
         </EmptyState>
+        <p className="text-center small">
+          Or start from the <button type="button" className="btn btn-link btn-sm p-0 align-baseline" disabled={engineState !== 'ready'} onClick={loadSurvivalSample}>synthetic follow-up cohort</button> for survival analysis.
+        </p>
       </>
     );
   }
   const target = inspection.suggested_config.target ?? null;
   const notComputed = statsReport ? statsReport.trace.steps.flatMap((s) => s.warnings.filter((w) => w.startsWith('Not computed')).map((w) => `${s.title}: ${w.replace('Not computed: ', '')}`)) : [];
-  const nTests = statsReport ? statsReport.results.reduce((a, r) => a + (r.output.kind === 'test' ? 1 : r.output.kind === 'correlation' ? r.output.pairs.length : r.output.kind === 'tests' ? r.output.tests.length : 0), 0) : 0;
-  const nModels = statsReport ? statsReport.results.filter((r) => r.output.kind === 'regression').length : 0;
+  const nTests = statsReport ? statsReport.results.reduce((a, r) => a + (r.output.kind === 'test' ? 1 : r.output.kind === 'correlation' ? r.output.pairs.length : r.output.kind === 'tests' ? r.output.tests.length : r.output.kind === 'survival' && r.output.test ? 1 : 0), 0) : 0;
+  const nModels = statsReport ? statsReport.results.filter((r) => r.output.kind === 'regression' || r.output.kind === 'cox').length : 0;
   const adjLabel = statsReport?.config.adjustment === 'none' ? 'no adjustment' : `${ADJUSTMENTS.find((x) => x[0] === statsReport?.config.adjustment)?.[1].split(' (')[0]} adjustment`;
   const stale = statsReport && statsReportPlan !== JSON.stringify(statsConfig);
   return (
@@ -814,7 +1063,7 @@ export default function Statistics() {
       <PageHeader
         icon="bi-calculator"
         title="Statistical Studio"
-        subtitle={<>Descriptive statistics and hypothesis tests on <span className="fw-semibold">{dataset.name}</span>, computed in Rust</>}
+        subtitle={<>Descriptive statistics, tests, regression and survival analysis on <span className="fw-semibold">{dataset.name}</span>, computed in Rust</>}
         actions={
           <>
             <button type="button" className="btn btn-primary" onClick={() => { void runStatistics(); setView('results'); }} disabled={busy || engineState !== 'ready' || statsConfig.analyses.length === 0}>

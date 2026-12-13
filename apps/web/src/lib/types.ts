@@ -406,7 +406,9 @@ export type AnalysisSpec =
   | { type: 'equal_variances'; variable: string; group: string }
   | { type: 'proportion'; variable: string; level: string; p0: number }
   | { type: 'goodness_of_fit'; variable: string; proportions: Record<string, number> }
-  | ({ type: 'regression' } & RegressionSpec);
+  | ({ type: 'regression' } & RegressionSpec)
+  | ({ type: 'kaplan_meier' } & SurvivalSpec)
+  | ({ type: 'cox' } & CoxSpec);
 export type AnalysisType = AnalysisSpec['type'];
 
 export interface StatisticsCleaning {
@@ -474,7 +476,9 @@ export type AnalysisOutput =
   | { kind: 'test'; test: TestResult; groups?: GroupStats[]; table?: Contingency; measures?: Estimate[]; checks?: TestResult[] }
   | { kind: 'correlation'; method: CorrelationMethod; variables: string[]; pairs: { a: string; b: string; result: TestResult }[] }
   | { kind: 'tests'; tests: [string, TestResult][] }
-  | ({ kind: 'regression' } & RegressionResult);
+  | ({ kind: 'regression' } & RegressionResult)
+  | ({ kind: 'survival' } & SurvivalResult)
+  | ({ kind: 'cox' } & CoxResult);
 export interface AnalysisResult {
   title: string;
   spec: AnalysisSpec;
@@ -556,5 +560,84 @@ export interface RegressionResult {
   calibration?: { n: number; mean_predicted: number; observed: number; expected: number }[];
   residuals: [number, number][];
   qq?: [number, number][];
+  notes: string[];
+}
+
+export type LogRankWeight = 'log_rank' | 'wilcoxon' | 'tarone_ware';
+export interface SurvivalSpec {
+  time: string;
+  event: string;
+  event_level?: string | null;
+  group?: string | null;
+  weight: LogRankWeight;
+  times?: number[];
+}
+export interface KmStep {
+  time: number;
+  at_risk: number;
+  events: number;
+  censored: number;
+  survival: number;
+  lower: number | null;
+  upper: number | null;
+}
+export interface KmCurve {
+  label: string;
+  n: number;
+  events: number;
+  median: number | null;
+  median_ci: [number | null, number | null];
+  steps: KmStep[];
+  at_times: { time: number; survival: number | null; lower: number | null; upper: number | null; at_risk: number }[];
+  observed_expected?: [number, number];
+}
+export interface SurvivalResult {
+  time: string;
+  event: string;
+  event_level: string;
+  group?: string;
+  n: number;
+  n_excluded: number;
+  curves: KmCurve[];
+  test?: TestResult;
+  notes: string[];
+}
+export interface CoxSpec {
+  time: string;
+  event: string;
+  event_level?: string | null;
+  predictors: string[];
+  categorical?: string[];
+  reference?: Record<string, string>;
+}
+export interface HazardRatio {
+  name: string;
+  term: string;
+  level?: string;
+  coefficient: number;
+  std_error: number;
+  z: number;
+  p_value: number;
+  hazard_ratio: number;
+  ci: [number, number];
+}
+export interface CoxResult {
+  time: string;
+  event: string;
+  event_level: string;
+  n: number;
+  n_excluded: number;
+  events: number;
+  coefficients: HazardRatio[];
+  log_likelihood: number;
+  null_log_likelihood: number;
+  tests: TestResult[];
+  term_tests: TestResult[];
+  concordance: number | null;
+  aic: number;
+  ph_tests: { name: string; statistic: number; p_value: number }[];
+  schoenfeld: [number, number[]][];
+  iterations: number;
+  converged: boolean;
   notes: string[];
 }

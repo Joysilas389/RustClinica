@@ -22,6 +22,7 @@ interface Store {
   busy: boolean;
   error: string | null;
   loadSample: () => void;
+  loadSurvivalSample: () => void;
   loadData: (name: string, data: DataInput) => void;
   setConfig: (c: PipelineConfig) => void;
   runExperiment: () => Promise<ExperimentRecord | null>;
@@ -46,6 +47,7 @@ interface Store {
 const Ctx = createContext<Store | null>(null);
 const HISTORY_KEY = 'rustclinica.history.v1';
 const SAMPLE_NAME = 'synthetic_deterioration.csv (synthetic sample)';
+const SURVIVAL_SAMPLE_NAME = 'synthetic_follow_up.csv (synthetic sample)';
 
 function readHistory(): HistoryEntry[] {
   try {
@@ -145,6 +147,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadSample = useCallback(() => loadData(SAMPLE_NAME, { kind: 'csv', text: engine.sampleDataset() }), [loadData]);
+  const loadSurvivalSample = useCallback(() => loadData(SURVIVAL_SAMPLE_NAME, { kind: 'csv', text: engine.survivalSampleDataset() }), [loadData]);
 
   const runExperiment = useCallback(async () => {
     if (!dataset || !config) return null;
@@ -218,6 +221,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       busy,
       error,
       loadSample,
+      loadSurvivalSample,
       loadData,
       setConfig,
       runExperiment,
@@ -240,7 +244,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       statsReportPlan,
       runStatistics,
     }),
-    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadData, runExperiment, setRecord, openStored, keepOwn, setKeepOwn, statsConfig, statsReport, statsReportPlan, runStatistics],
+    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadSurvivalSample, loadData, runExperiment, setRecord, openStored, keepOwn, setKeepOwn, statsConfig, statsReport, statsReportPlan, runStatistics],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -8,12 +8,16 @@
 //!   binomial, McNemar, correlation, Shapiro–Wilk) and multiple-comparison adjustment.
 //! * [`table_one`]: the baseline characteristics table with tests and standardised mean
 //!   differences, rendered as Markdown, HTML, LaTeX or CSV.
+//! * [`regression`]: linear, logistic and Poisson regression with diagnostics.
+//! * [`survival`]: Kaplan–Meier curves, weighted log-rank tests and Cox proportional hazards
+//!   with the Grambsch–Therneau check.
 //! * [`analysis`]: serialisable analysis plans run on dataset columns, one GlassBox step each.
 //!
 //! Every method is checked in the unit tests against reference values computed with SciPy and
-//! statsmodels (`reference/generate_tests.py`, a development tool never run at runtime).
+//! statsmodels or lifelines (`reference/generate_*.py`, a development tool never run at runtime).
 pub mod analysis;
 pub mod dist;
 pub mod regression;
+pub mod survival;
 pub mod table_one;
 pub mod tests;

@@ -196,3 +196,93 @@ fn inject_problems(rows: &mut Vec<Vec<String>>) {
         rows.push(d);
     }
 }
+
+pub const SURVIVAL_SEED: u64 = 2028;
+pub const SURVIVAL_ROWS: usize = 600;
+/// Administrative end of follow-up, in days.
+pub const SURVIVAL_HORIZON: f64 = 730.0;
+
+/// Generate a synthetic follow-up cohort (two years after discharge) as CSV text,
+/// for survival analysis.
+///
+/// Columns: `patient_id, age, sex, admission_type, diabetes, lactate, creatinine,
+/// follow_up` (`standard` or `enhanced` post-discharge follow-up), `time_days`
+/// and `died` (1 = died, 0 = censored). Times follow a Weibull proportional-hazards
+/// model (shape 0.9, scale 1,400 days) with known log hazard ratios: age 0.03 per
+/// year above 60, lactate 0.25 per mmol/L, diabetes 0.30, emergency admission
+/// 0.50 and enhanced follow-up −0.35. Follow-up ends at 730 days, and about
+/// 15% of patients are lost to follow-up at a uniform time before then. About 4%
+/// of lactate values are missing. Entirely simulated.
+pub fn generate_survival() -> String {
+    let mut rng = Rng::new(SURVIVAL_SEED);
+    let mut out = String::from(
+        "patient_id,age,sex,admission_type,diabetes,lactate,creatinine,follow_up,time_days,died\n",
+    );
+    for i in 0..SURVIVAL_ROWS {
+        let age = (30.0 + 55.0 * rng.next_f64()).round();
+        let female = rng.next_f64() < 0.5;
+        let emergency = rng.next_f64() < 0.6;
+        let diabetes = rng.next_f64() < 0.25;
+        let lactate = r1(
+            (0.4 + 0.35 * rng.normal() + if emergency { 0.3 } else { 0.0 })
+                .exp()
+                .min(12.0),
+        );
+        let creat = r2((0.0 + 0.3 * rng.normal()).exp() + if diabetes { 0.2 } else { 0.0 });
+        let enhanced = rng.next_f64() < 0.5;
+        let lp = 0.03 * (age - 60.0)
+            + 0.25 * (lactate - 1.8)
+            + if diabetes { 0.3 } else { 0.0 }
+            + if emergency { 0.5 } else { 0.0 }
+            + if enhanced { -0.35 } else { 0.0 };
+        let u = 1.0 - rng.next_f64();
+        let t_event = 1400.0 * math::powf(-math::ln(u) / math::exp(lp), 1.0 / 0.9);
+        let lost = rng.next_f64() < 0.15;
+        let t_cens = if lost {
+            1.0 + (SURVIVAL_HORIZON - 1.0) * rng.next_f64()
+        } else {
+            SURVIVAL_HORIZON
+        };
+        let died = t_event <= t_cens;
+        let time = if died {
+            t_event.ceil().max(1.0)
+        } else {
+            t_cens.floor()
+        };
+        let lac = if rng.next_f64() < 0.04 {
+            "NA".to_string()
+        } else {
+            format!("{lactate}")
+        };
+        let _ = writeln!(
+            out,
+            "SUR-{:04},{age},{},{},{},{lac},{creat},{},{time},{}",
+            i + 1,
+            if female { "F" } else { "M" },
+            if emergency { "emergency" } else { "elective" },
+            if diabetes { "yes" } else { "no" },
+            if enhanced { "enhanced" } else { "standard" },
+            u8::from(died)
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod survival_sample_tests {
+    use super::*;
+
+    #[test]
+    fn survival_sample_is_deterministic_and_plausible() {
+        let a = generate_survival();
+        assert_eq!(a, generate_survival());
+        let rows: Vec<Vec<&str>> = a.lines().skip(1).map(|l| l.split(',').collect()).collect();
+        assert_eq!(rows.len(), SURVIVAL_ROWS);
+        let deaths = rows.iter().filter(|r| r[9] == "1").count() as f64 / SURVIVAL_ROWS as f64;
+        assert!((0.2..0.6).contains(&deaths), "death proportion {deaths}");
+        for r in &rows {
+            let t: f64 = r[8].parse().unwrap();
+            assert!((1.0..=SURVIVAL_HORIZON).contains(&t) || (r[9] == "0" && t >= 0.0));
+        }
+    }
+}

@@ -93,14 +93,19 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * `regression::{regression(dataset, RegressionSpec) -> RegressionResult, render(&RegressionResult,
     TableFormat), to_markdown}`. `RegressionSpec {outcome, predictors, family: linear | logistic |
     poisson, positive_level?, exposure?, categorical?, reference?}`.
+  * `survival::{kaplan_meier(dataset, SurvivalSpec) -> SurvivalResult, cox(dataset, CoxSpec) ->
+    CoxResult, render_km, render_cox, km_markdown, cox_markdown}`. `SurvivalSpec {time, event,
+    event_level?, group?, weight: log_rank | wilcoxon | tarone_ware, times?}`; `CoxSpec {time,
+    event, event_level?, predictors, categorical?, reference?}`.
 
   Plan types:
   * `AnalysisPlan {analyses: [AnalysisSpec], adjustment}`. `AnalysisSpec` is tagged by `type`:
     `table_one | compare_groups | paired | one_sample | association | mcnemar | correlation |
-    normality | equal_variances | proportion | goodness_of_fit | regression`.
+    normality | equal_variances | proportion | goodness_of_fit | regression | kaplan_meier | cox`.
   * `AnalysisResult {title, spec, output, warnings?}`. `output` is tagged by `kind`:
     `table_one | test {test, groups?, table?, measures?, checks?} | correlation {method, variables,
-    pairs} | tests {tests: [[name, TestResult]]} | regression (RegressionResult)`.
+    pairs} | tests {tests: [[name, TestResult]]} | regression (RegressionResult) | survival
+    (SurvivalResult) | cox (CoxResult)`.
   * A failed analysis has no result. Its step carries a warning starting "Not computed:".
 
   Engine (`rustclinica_engine::statistics`):
@@ -117,7 +122,9 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * REST: `POST /api/v1/statistics` (`{csv | parquet_base64, config?}` → `StatisticsReport`) and
     `POST /api/v1/statistics/report` (→ `text/markdown`).
   * WASM: `suggest_statistics[_parquet]`, `analyze_statistics[_parquet]`, `statistics_markdown`,
-    `table_export(report_json, index, format)` (Table 1 or regression).
+    `table_export(report_json, index, format)` (Table 1, regression, Kaplan–Meier or Cox),
+    `survival_sample_dataset`.
   * Facade: `Study::{table_one, statistics}`, `Analysis::*`, and
     `Statistics::{report, results, table_one, table_one_markdown, table_one_as, markdown, tests,
-    models, summary, warnings}`, `Analysis::{linear, logistic, poisson, regression}`.
+    models, survival, cox_models, summary, warnings}`, `Analysis::{linear, logistic, poisson,
+    regression, survival, kaplan_meier, cox}`, `p_text`, `survival_sample_dataset`.

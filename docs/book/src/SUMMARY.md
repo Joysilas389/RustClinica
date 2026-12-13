@@ -31,6 +31,7 @@
 - [9. Signed experiment records](tutorials/09-signed-records.md)
 - [10. Describing a cohort and testing hypotheses](tutorials/10-statistics.md)
 - [11. Regression: odds ratios, rate ratios and diagnostics](tutorials/11-regression.md)
+- [12. Survival analysis: Kaplan–Meier, log-rank and Cox](tutorials/12-survival.md)
 
 # Guides
 

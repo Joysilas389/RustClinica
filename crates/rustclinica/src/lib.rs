@@ -15,7 +15,8 @@
 //!   intervals for sensitivity and specificity, calibration slope and intercept.
 //! * **Fairness screen**: performance by patient subgroup with gap flags.
 //! * **Statistical Studio**: Table 1, hypothesis tests with effect sizes and
-//!   intervals, correlations and multiple-comparison adjustment.
+//!   intervals, correlations, multiple-comparison adjustment, linear, logistic and
+//!   Poisson regression, Kaplan–Meier curves and Cox proportional hazards.
 //! * **GlassBox**: each step records its method, parameters, limitations and the
 //!   exact Rust source that ran.
 //! * **Reproducible**: experiment and results hashes; native and WebAssembly runs
@@ -56,7 +57,7 @@ mod validation;
 
 pub use experiment::{Comparison, Experiment};
 pub use model::Model;
-pub use statistics::{Analysis, Statistics};
+pub use statistics::{p_text, Analysis, Statistics};
 pub use study::{Study, Subgroup};
 pub use validation::Validation;
 
@@ -85,6 +86,12 @@ pub fn external_sample_dataset() -> String {
     rustclinica_engine::sample::generate_external()
 }
 
+/// A synthetic two-year follow-up cohort for survival analysis (600 patients,
+/// `time_days` and `died`; no real patients).
+pub fn survival_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_survival()
+}
+
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
     pub use crate::{
@@ -95,6 +102,7 @@ pub mod prelude {
         AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,
     };
     pub use rustclinica_stats::regression::{Family, RegressionSpec};
+    pub use rustclinica_stats::survival::{CoxSpec, LogRankWeight, SurvivalSpec};
     pub use rustclinica_stats::table_one::TableFormat;
     pub use rustclinica_stats::tests::Adjustment;
     pub use rustclinica_store::Store;
