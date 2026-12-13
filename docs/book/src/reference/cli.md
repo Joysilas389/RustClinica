@@ -1,10 +1,12 @@
 # CLI reference
 
 ```text
-rustclinica sample [external|survival|diagnostic]    Print the synthetic sample dataset (CSV); `external`
+rustclinica sample [external|survival|diagnostic|signal]
+                                                     Print the synthetic sample dataset (CSV); `external`
                                                      prints a second hospital's cohort for validation,
                                                      `survival` a two-year follow-up cohort, `diagnostic`
-                                                     a diagnostic accuracy and agreement study
+                                                     a diagnostic accuracy and agreement study, `signal`
+                                                     a two-minute ECG and respiration recording (250 Hz)
 rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
 rustclinica config <data>                            Print a suggested pipeline config (JSON)
 rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);

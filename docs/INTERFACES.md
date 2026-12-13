@@ -117,17 +117,32 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     `PowerResult {design, test, solve_for, alpha, sided, power, achieved_power?, n_exact, groups:
     [{name, n}], n_total, dropout, n_enrol, events?, effect: [Estimate], curve: [[n, power]],
     statement, notes}`. `PowerPlan {calculations}`; `PowerAnalysis {title, spec, result}`.
+  * `signal::{fft, rfft, detrend, hann, welch, periodogram, spectrogram, band_power, butterworth
+    (order, kind, cutoffs, fs) -> Sos, sosfilt, sosfilt_zi, sosfiltfilt, sos_response,
+    autocorrelation, pelt(x, cost, min_size, penalty), default_penalty, noise_sd, r_peaks(ecg, fs),
+    hrv(rr_ms) -> Hrv, synthetic_ecg}`. `Sos {sections: [[b0, b1, b2, 1, a1, a2]]}`.
+  * `signal_analysis::{filter_signal, spectrum, spectrogram_signal, ecg_analysis, hrv_analysis,
+    autocorrelation_signal, change_points}`, with `render_*` and `*_markdown`. `FilterSpec {signal,
+    fs, kind: lowpass | highpass | bandpass | bandstop, low?, high?, order (4), zero_phase
+    (true)}`; `SpectrumSpec {signal, fs, method: welch | periodogram, segment_seconds (4), overlap
+    (0.5), detrend: constant | linear | none, bands: [{name, low, high}]}`; `SpectrogramSpec
+    {signal, fs, segment_seconds (2), overlap (0.5), max_frequency?}`; `EcgSpec {signal, fs,
+    rate_changes (true)}`; `HrvSpec {rr}`; `AutocorrelationSpec {signal, max_lag (40), fs?}`;
+    `ChangePointSpec {signal, fs?, cost: mean | mean_variance, penalty?, min_size (5)}`.
+    `FilterResult` serialises its filter type as `filter_kind`.
 
   Plan types:
   * `AnalysisPlan {analyses: [AnalysisSpec], adjustment}`. `AnalysisSpec` is tagged by `type`:
     `table_one | compare_groups | paired | one_sample | association | mcnemar | correlation |
     normality | equal_variances | proportion | goodness_of_fit | regression | kaplan_meier | cox |
-    diagnostic | roc | kappa | bland_altman | icc`.
+    diagnostic | roc | kappa | bland_altman | icc | filter | spectrum | spectrogram | ecg | hrv |
+    autocorrelation | change_points`.
   * `AnalysisResult {title, spec, output, warnings?}`. `output` is tagged by `kind`:
     `table_one | test {test, groups?, table?, measures?, checks?} | correlation {method, variables,
     pairs} | tests {tests: [[name, TestResult]]} | regression (RegressionResult) | survival
-    (SurvivalResult) | cox (CoxResult) | diagnostic | roc | kappa | bland_altman | icc`. ROC DeLong
-    comparisons are adjusted with the plan's tests.
+    (SurvivalResult) | cox (CoxResult) | diagnostic | roc | kappa | bland_altman | icc | filter |
+    spectrum | spectrogram | ecg | hrv | autocorrelation | change_points`. ROC DeLong comparisons
+    are adjusted with the plan's tests; signal results (including Ljung–Box) are not.
   * A failed analysis has no result. Its step carries a warning starting "Not computed:".
 
   Engine (`rustclinica_engine::statistics`):
@@ -149,8 +164,9 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     `PowerReport`) and `POST /api/v1/power/report` (→ `text/markdown`).
   * WASM: `suggest_statistics[_parquet]`, `analyze_statistics[_parquet]`, `statistics_markdown`,
     `table_export(report_json, index, format)` (Table 1, regression, Kaplan–Meier, Cox,
-    diagnostic accuracy, ROC, kappa, Bland–Altman or ICC), `survival_sample_dataset`,
-    `diagnostic_sample_dataset`, `default_power_plan`, `plan_power`, `power_markdown`,
+    diagnostic accuracy, ROC, kappa, Bland–Altman, ICC, filter, spectrum, ECG, HRV,
+    autocorrelation or change points), `survival_sample_dataset`, `diagnostic_sample_dataset`,
+    `signal_sample_dataset`, `default_power_plan`, `plan_power`, `power_markdown`,
     `power_table_export(report_json, index, format)`.
   * Facade: `Study::{table_one, statistics}`, `Analysis::*`, and
     `Statistics::{report, results, table_one, table_one_markdown, table_one_as, markdown, tests,

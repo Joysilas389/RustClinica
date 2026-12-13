@@ -2,7 +2,7 @@
 
 * Status: accepted
 * Date: 2026-12-13
-* Progress: part 1 (descriptives and tests), part 2 (regression), part 3 (survival), part 4 (diagnostic accuracy and agreement) and part 5 (sample size and power) delivered
+* Progress: all six parts delivered: part 1 (descriptives and tests), part 2 (regression), part 3 (survival), part 4 (diagnostic accuracy and agreement), part 5 (sample size and power) and part 6 (statistical signal processing)
 
 ## Context
 

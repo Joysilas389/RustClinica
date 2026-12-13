@@ -413,7 +413,14 @@ export type AnalysisSpec =
   | ({ type: 'roc' } & RocSpec)
   | ({ type: 'kappa' } & KappaSpec)
   | ({ type: 'bland_altman' } & BlandAltmanSpec)
-  | ({ type: 'icc' } & IccSpec);
+  | ({ type: 'icc' } & IccSpec)
+  | ({ type: 'filter' } & FilterSpec)
+  | ({ type: 'spectrum' } & SpectrumSpec)
+  | ({ type: 'spectrogram' } & SpectrogramSpec)
+  | { type: 'ecg'; signal: string; fs: number; rate_changes: boolean }
+  | { type: 'hrv'; rr: string }
+  | { type: 'autocorrelation'; signal: string; max_lag: number; fs?: number | null }
+  | ({ type: 'change_points' } & ChangePointSpec);
 export type AnalysisType = AnalysisSpec['type'];
 
 export interface StatisticsCleaning {
@@ -488,7 +495,14 @@ export type AnalysisOutput =
   | ({ kind: 'roc' } & RocResult)
   | ({ kind: 'kappa' } & KappaResult)
   | ({ kind: 'bland_altman' } & BlandAltmanResult)
-  | ({ kind: 'icc' } & IccResult);
+  | ({ kind: 'icc' } & IccResult)
+  | ({ kind: 'filter' } & FilterResult)
+  | ({ kind: 'spectrum' } & SpectrumResult)
+  | ({ kind: 'spectrogram' } & SpectrogramResult)
+  | ({ kind: 'ecg' } & EcgResult)
+  | ({ kind: 'hrv' } & Hrv)
+  | ({ kind: 'autocorrelation' } & AutocorrelationResult)
+  | ({ kind: 'change_points' } & ChangePointResult);
 export interface AnalysisResult {
   title: string;
   spec: AnalysisSpec;
@@ -809,4 +823,38 @@ export interface PowerReport {
   results: PowerAnalysis[];
   trace: { steps: StepRecord[] };
   results_sha256: string;
+}
+
+// ---- Statistical signal processing (rustclinica_stats::signal, signal_analysis) ----
+export type FilterKind = 'lowpass' | 'highpass' | 'bandpass' | 'bandstop';
+export type Detrend = 'none' | 'constant' | 'linear';
+export type ChangeCost = 'mean' | 'mean_variance';
+export interface FilterSpec { signal: string; fs: number; kind: FilterKind; low?: number | null; high?: number | null; order: number; zero_phase: boolean }
+export interface Band { name: string; low: number; high: number }
+export interface SpectrumSpec { signal: string; fs: number; method: 'welch' | 'periodogram'; segment_seconds: number; overlap: number; detrend: Detrend; bands: Band[] }
+export interface SpectrogramSpec { signal: string; fs: number; segment_seconds: number; overlap: number; max_frequency?: number | null }
+export interface ChangePointSpec { signal: string; fs?: number | null; cost: ChangeCost; penalty?: number | null; min_size: number }
+export interface Psd { frequencies: number[]; power: number[] }
+export interface FilterResult {
+  signal: string; fs: number; filter_kind: FilterKind; cutoffs: number[]; order: number; zero_phase: boolean; n: number;
+  sections: number[][]; response: [number, number][]; preview: [number, number, number][]; rms_raw: number; rms_filtered: number; notes: string[];
+}
+export interface SpectrumResult {
+  signal: string; fs: number; n: number; method: 'welch' | 'periodogram'; segment: number; segments: number; resolution_hz: number;
+  psd: Psd; peak_hz: number; total_power: number; bands: { name: string; low: number; high: number; power: number; relative: number }[]; notes: string[];
+}
+export interface SpectrogramResult { signal: string; fs: number; n: number; segment: number; times: number[]; frequencies: number[]; power_db: number[][]; notes: string[] }
+export interface HrvFrequency { vlf_ms2: number; lf_ms2: number; hf_ms2: number; total_ms2: number; lf_hf: number; lf_nu: number; hf_nu: number; lf_peak_hz: number; hf_peak_hz: number; psd: Psd }
+export interface Hrv {
+  beats: number; nn_intervals: number; excluded: number; duration_s: number; mean_nn_ms: number; sdnn_ms: number; rmssd_ms: number; sdsd_ms: number;
+  nn50: number; pnn50: number; mean_hr_bpm: number; sd_hr_bpm: number; frequency?: HrvFrequency; tachogram: [number, number][]; notes: string[];
+}
+export interface EcgResult {
+  signal: string; fs: number; n: number; peaks: number[]; hrv: Hrv; preview: [number, number][]; preview_peaks: [number, number][];
+  rate_segments: { start_s: number; end_s: number; mean_hr_bpm: number }[]; notes: string[];
+}
+export interface AutocorrelationResult { signal: string; n: number; fs?: number; acf: number[]; band: number[]; ljung_box: TestResult; notes: string[] }
+export interface ChangePointResult {
+  signal: string; n: number; fs?: number; cost: ChangeCost; penalty: number; change_points: number[];
+  segments: { start: number; end: number; mean: number; sd: number }[]; preview: [number, number][]; notes: string[];
 }

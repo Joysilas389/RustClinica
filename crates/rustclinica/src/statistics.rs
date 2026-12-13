@@ -12,6 +12,12 @@ use rustclinica_stats::diagnostic::{
     IccSpec, KappaResult, KappaSpec, KappaWeights, RocResult, RocSpec,
 };
 use rustclinica_stats::regression::{Family, RegressionResult, RegressionSpec};
+use rustclinica_stats::signal::{ChangeCost, Detrend, FilterKind, Hrv};
+use rustclinica_stats::signal_analysis::{
+    AutocorrelationResult, AutocorrelationSpec, ChangePointResult, ChangePointSpec, EcgResult,
+    EcgSpec, FilterResult, FilterSpec, HrvSpec, SpectrogramResult, SpectrogramSpec, SpectrumMethod,
+    SpectrumResult, SpectrumSpec,
+};
 use rustclinica_stats::survival::{
     CoxResult, CoxSpec, LogRankWeight, SurvivalResult, SurvivalSpec,
 };
@@ -266,6 +272,86 @@ impl Analysis {
         })
     }
 
+    /// A Butterworth filter (order 4, zero phase) on a signal sampled at `fs` Hz. Low-pass
+    /// uses `high`, high-pass uses `low`, band filters use both.
+    pub fn filter(
+        signal: &str,
+        fs: f64,
+        kind: FilterKind,
+        low: Option<f64>,
+        high: Option<f64>,
+    ) -> FilterSpec {
+        FilterSpec {
+            signal: signal.into(),
+            fs,
+            kind,
+            low,
+            high,
+            order: 4,
+            zero_phase: true,
+        }
+    }
+
+    /// Welch power spectral density (4-second Hann segments, 50% overlap); add bands to the
+    /// returned spec.
+    pub fn spectrum(signal: &str, fs: f64) -> SpectrumSpec {
+        SpectrumSpec {
+            signal: signal.into(),
+            fs,
+            method: SpectrumMethod::Welch,
+            segment_seconds: 4.0,
+            overlap: 0.5,
+            detrend: Detrend::Constant,
+            bands: Vec::new(),
+        }
+    }
+
+    /// Spectrogram with 2-second segments and 50% overlap.
+    pub fn spectrogram(signal: &str, fs: f64) -> AnalysisSpec {
+        AnalysisSpec::Spectrogram(SpectrogramSpec {
+            signal: signal.into(),
+            fs,
+            segment_seconds: 2.0,
+            overlap: 0.5,
+            max_frequency: None,
+        })
+    }
+
+    /// R peaks, heart rate variability and heart-rate change points from an ECG column.
+    pub fn ecg(signal: &str, fs: f64) -> AnalysisSpec {
+        AnalysisSpec::Ecg(EcgSpec {
+            signal: signal.into(),
+            fs,
+            rate_changes: true,
+        })
+    }
+
+    /// Heart rate variability from a column of RR intervals in milliseconds.
+    pub fn hrv(rr: &str) -> AnalysisSpec {
+        AnalysisSpec::Hrv(HrvSpec { rr: rr.into() })
+    }
+
+    /// Autocorrelation up to `max_lag` with the Ljung–Box test.
+    pub fn autocorrelation(signal: &str, max_lag: usize) -> AnalysisSpec {
+        AnalysisSpec::Autocorrelation(AutocorrelationSpec {
+            signal: signal.into(),
+            max_lag,
+            fs: None,
+        })
+    }
+
+    /// Change points in the mean by PELT, with the default penalty; set `cost`, `penalty`,
+    /// `min_size` or `fs` on the returned spec.
+    pub fn change_points(signal: &str) -> ChangePointSpec {
+        ChangePointSpec {
+            signal: signal.into(),
+            fs: None,
+            cost: ChangeCost::Mean,
+            penalty: None,
+            min_size: 5,
+        }
+    }
+
     /// Cox proportional-hazards regression of `time` to `event` on `predictors`
     /// (Efron ties), with the proportional-hazards check.
     pub fn cox<I, S>(time: &str, event: &str, predictors: I) -> AnalysisSpec
@@ -405,6 +491,63 @@ impl Statistics {
         })
     }
 
+    /// Every filter in the plan, with its title.
+    pub fn filters(&self) -> Vec<(String, &FilterResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Filter(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every power spectrum in the plan, with its title.
+    pub fn spectra(&self) -> Vec<(String, &SpectrumResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Spectrum(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every spectrogram in the plan, with its title.
+    pub fn spectrograms(&self) -> Vec<(String, &SpectrogramResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Spectrogram(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every ECG analysis in the plan, with its title.
+    pub fn ecgs(&self) -> Vec<(String, &EcgResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Ecg(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every heart rate variability result (from RR columns and from ECGs), with its title.
+    pub fn hrvs(&self) -> Vec<(String, &Hrv)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Hrv(m) => Some(m),
+            AnalysisOutput::Ecg(m) => Some(&m.hrv),
+            _ => None,
+        })
+    }
+
+    /// Every autocorrelation in the plan, with its title.
+    pub fn autocorrelations(&self) -> Vec<(String, &AutocorrelationResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Autocorrelation(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every change-point analysis in the plan, with its title.
+    pub fn change_points(&self) -> Vec<(String, &ChangePointResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::ChangePoints(m) => Some(m),
+            _ => None,
+        })
+    }
+
     fn outputs<'a, T>(
         &'a self,
         f: impl Fn(&'a AnalysisOutput) -> Option<&'a T>,
@@ -443,6 +586,13 @@ impl Statistics {
                         out.push((format!("AUC {} vs {}", c.a, c.b), &c.test));
                     }
                 }
+                AnalysisOutput::Autocorrelation(m) => out.push((r.title.clone(), &m.ljung_box)),
+                AnalysisOutput::Filter(_)
+                | AnalysisOutput::Spectrum(_)
+                | AnalysisOutput::Spectrogram(_)
+                | AnalysisOutput::Ecg(_)
+                | AnalysisOutput::Hrv(_)
+                | AnalysisOutput::ChangePoints(_) => {}
                 AnalysisOutput::TableOne(_)
                 | AnalysisOutput::Regression(_)
                 | AnalysisOutput::Cox(_)

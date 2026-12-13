@@ -11,6 +11,13 @@ use crate::diagnostic::{
     RocSpec,
 };
 use crate::regression::{regression, Family, RegressionResult, RegressionSpec};
+use crate::signal::Hrv;
+use crate::signal_analysis::{
+    autocorrelation_signal, change_points, ecg_analysis, filter_signal, hrv_analysis,
+    spectrogram_signal, spectrum, AutocorrelationResult, AutocorrelationSpec, ChangePointResult,
+    ChangePointSpec, EcgResult, EcgSpec, FilterResult, FilterSpec, HrvSpec, SpectrogramResult,
+    SpectrogramSpec, SpectrumResult, SpectrumSpec,
+};
 use crate::survival::{cox, kaplan_meier, CoxResult, CoxSpec, SurvivalResult, SurvivalSpec};
 use crate::table_one::{labels, ordered_levels, table_one, TableOne, TableOneSpec};
 use crate::tests::{self as t, adjust_p, Adjustment, Estimate, TestResult};
@@ -144,6 +151,20 @@ pub enum AnalysisSpec {
     BlandAltman(BlandAltmanSpec),
     /// Intraclass correlation coefficients across raters.
     Icc(IccSpec),
+    /// A Butterworth filter applied to a signal column.
+    Filter(FilterSpec),
+    /// Power spectral density of a signal column (Welch or periodogram), with band powers.
+    Spectrum(SpectrumSpec),
+    /// Time–frequency map of a signal column.
+    Spectrogram(SpectrogramSpec),
+    /// R peaks, heart rate variability and heart-rate changes from an ECG column.
+    Ecg(EcgSpec),
+    /// Heart rate variability from a column of RR intervals (ms).
+    Hrv(HrvSpec),
+    /// Autocorrelation with the Ljung–Box test.
+    Autocorrelation(AutocorrelationSpec),
+    /// Change points in the mean (or mean and variance) by PELT.
+    ChangePoints(ChangePointSpec),
 }
 
 impl From<DiagnosticSpec> for AnalysisSpec {
@@ -167,6 +188,24 @@ impl From<KappaSpec> for AnalysisSpec {
 impl From<BlandAltmanSpec> for AnalysisSpec {
     fn from(s: BlandAltmanSpec) -> Self {
         AnalysisSpec::BlandAltman(s)
+    }
+}
+
+impl From<FilterSpec> for AnalysisSpec {
+    fn from(s: FilterSpec) -> Self {
+        AnalysisSpec::Filter(s)
+    }
+}
+
+impl From<SpectrumSpec> for AnalysisSpec {
+    fn from(s: SpectrumSpec) -> Self {
+        AnalysisSpec::Spectrum(s)
+    }
+}
+
+impl From<ChangePointSpec> for AnalysisSpec {
+    fn from(s: ChangePointSpec) -> Self {
+        AnalysisSpec::ChangePoints(s)
     }
 }
 
@@ -279,6 +318,13 @@ pub enum AnalysisOutput {
     Kappa(KappaResult),
     BlandAltman(BlandAltmanResult),
     Icc(IccResult),
+    Filter(FilterResult),
+    Spectrum(SpectrumResult),
+    Spectrogram(SpectrogramResult),
+    Ecg(EcgResult),
+    Hrv(Hrv),
+    Autocorrelation(AutocorrelationResult),
+    ChangePoints(ChangePointResult),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -509,6 +555,51 @@ fn diag_step<T>(step: &mut StepBuilder, function: &str, r: Res<T>) -> Res<T> {
     r
 }
 
+/// Record the signal functions that ran (plan layer and DSP layer) and pass the result on;
+/// the result's notes become step warnings.
+fn sig_step<T: HasNotes>(
+    step: &mut StepBuilder,
+    plan_fns: &[&str],
+    dsp_fns: &[&str],
+    r: Res<T>,
+) -> Res<T> {
+    for f in plan_fns {
+        step.add_implementation(Implementation::new(
+            &format!("rustclinica_stats::signal_analysis::{f}"),
+            "crates/rustclinica-stats/src/signal_analysis.rs",
+            crate::signal_analysis::SOURCE,
+        ));
+    }
+    for f in dsp_fns {
+        step.add_implementation(Implementation::new(
+            &format!("rustclinica_stats::signal::{f}"),
+            "crates/rustclinica-stats/src/signal.rs",
+            crate::signal::SOURCE,
+        ));
+    }
+    let r = r?;
+    for n in r.notes() {
+        step.warn(n.clone());
+    }
+    Ok(r)
+}
+
+trait HasNotes {
+    fn notes(&self) -> &[String];
+}
+macro_rules! has_notes {
+    ($($t:ty),*) => {$(impl HasNotes for $t { fn notes(&self) -> &[String] { &self.notes } })*};
+}
+has_notes!(
+    FilterResult,
+    SpectrumResult,
+    SpectrogramResult,
+    EcgResult,
+    Hrv,
+    AutocorrelationResult,
+    ChangePointResult
+);
+
 fn run_one(d: &Dataset, spec: &AnalysisSpec, step: &mut StepBuilder) -> Res<AnalysisOutput> {
     match spec {
         AnalysisSpec::Regression(s) => {
@@ -575,6 +666,49 @@ fn run_one(d: &Dataset, spec: &AnalysisSpec, step: &mut StepBuilder) -> Res<Anal
         AnalysisSpec::Icc(s) => {
             let r = diag_step(step, "icc", icc(d, s))?;
             Ok(AnalysisOutput::Icc(r))
+        }
+        AnalysisSpec::Filter(s) => {
+            let r = sig_step(
+                step,
+                &["filter_signal"],
+                &["butterworth", "filtfilt"],
+                filter_signal(d, s),
+            )?;
+            Ok(AnalysisOutput::Filter(r))
+        }
+        AnalysisSpec::Spectrum(s) => {
+            let r = sig_step(step, &["spectrum"], &[], spectrum(d, s))?;
+            Ok(AnalysisOutput::Spectrum(r))
+        }
+        AnalysisSpec::Spectrogram(s) => {
+            let r = sig_step(step, &["spectrogram_signal"], &[], spectrogram_signal(d, s))?;
+            Ok(AnalysisOutput::Spectrogram(r))
+        }
+        AnalysisSpec::Ecg(s) => {
+            let r = sig_step(
+                step,
+                &["ecg_analysis"],
+                &["r_peaks", "hrv", "pelt"],
+                ecg_analysis(d, s),
+            )?;
+            Ok(AnalysisOutput::Ecg(r))
+        }
+        AnalysisSpec::Hrv(s) => {
+            let r = sig_step(step, &[], &["hrv"], hrv_analysis(d, s))?;
+            Ok(AnalysisOutput::Hrv(r))
+        }
+        AnalysisSpec::Autocorrelation(s) => {
+            let r = sig_step(
+                step,
+                &[],
+                &["autocorrelation"],
+                autocorrelation_signal(d, s),
+            )?;
+            Ok(AnalysisOutput::Autocorrelation(r))
+        }
+        AnalysisSpec::ChangePoints(s) => {
+            let r = sig_step(step, &["change_points"], &["pelt"], change_points(d, s))?;
+            Ok(AnalysisOutput::ChangePoints(r))
         }
         AnalysisSpec::TableOne(s) => {
             step.add_implementation(Implementation::new(
@@ -931,6 +1065,17 @@ pub fn title(spec: &AnalysisSpec) -> String {
         AnalysisSpec::Kappa(s) => format!("Agreement of {} and {} (kappa)", s.a, s.b),
         AnalysisSpec::BlandAltman(s) => format!("Agreement of {} and {} (Bland–Altman)", s.a, s.b),
         AnalysisSpec::Icc(s) => format!("Reliability across {} (ICC)", s.raters.join(", ")),
+        AnalysisSpec::Filter(s) => format!("Filter {} ({:?})", s.signal, s.kind)
+            .replace("(Lowpass)", "(low-pass)")
+            .replace("(Highpass)", "(high-pass)")
+            .replace("(Bandpass)", "(band-pass)")
+            .replace("(Bandstop)", "(band-stop)"),
+        AnalysisSpec::Spectrum(s) => format!("Power spectrum of {}", s.signal),
+        AnalysisSpec::Spectrogram(s) => format!("Spectrogram of {}", s.signal),
+        AnalysisSpec::Ecg(s) => format!("R peaks and heart rate variability from {}", s.signal),
+        AnalysisSpec::Hrv(s) => format!("Heart rate variability from {}", s.rr),
+        AnalysisSpec::Autocorrelation(s) => format!("Autocorrelation of {}", s.signal),
+        AnalysisSpec::ChangePoints(s) => format!("Change points in {}", s.signal),
     }
 }
 
@@ -946,6 +1091,15 @@ fn adjustable(results: &mut [AnalysisResult]) -> Vec<&mut TestResult> {
             AnalysisOutput::Tests { tests } => out.extend(tests.iter_mut().map(|(_, t)| t)),
             AnalysisOutput::Survival(s) => out.extend(s.test.as_mut()),
             AnalysisOutput::Roc(r) => out.extend(r.comparisons.iter_mut().map(|c| &mut c.test)),
+            // Ljung–Box is a check of an assumption, like Shapiro–Wilk; signal results are
+            // descriptions.
+            AnalysisOutput::Filter(_)
+            | AnalysisOutput::Spectrum(_)
+            | AnalysisOutput::Spectrogram(_)
+            | AnalysisOutput::Ecg(_)
+            | AnalysisOutput::Hrv(_)
+            | AnalysisOutput::Autocorrelation(_)
+            | AnalysisOutput::ChangePoints(_) => {}
             // Regression coefficients are estimates within one model and are not adjusted.
             // Accuracy and agreement are estimates with intervals, not hypothesis tests.
             AnalysisOutput::TableOne(_)
@@ -1118,6 +1272,25 @@ pub fn results_markdown(results: &[AnalysisResult]) -> String {
                 out.push_str(&crate::diagnostic::bland_altman_markdown(m))
             }
             AnalysisOutput::Icc(m) => out.push_str(&crate::diagnostic::icc_markdown(m)),
+            AnalysisOutput::Filter(m) => out.push_str(&crate::signal_analysis::filter_markdown(m)),
+            AnalysisOutput::Spectrum(m) => {
+                out.push_str(&crate::signal_analysis::spectrum_markdown(m))
+            }
+            AnalysisOutput::Spectrogram(m) => out.push_str(&format!(
+                "Spectrogram of `{}`: {} segments of {} samples, {} frequency rows.\n",
+                m.signal,
+                m.times.len(),
+                m.segment,
+                m.frequencies.len()
+            )),
+            AnalysisOutput::Ecg(m) => out.push_str(&crate::signal_analysis::ecg_markdown(m)),
+            AnalysisOutput::Hrv(m) => out.push_str(&crate::signal_analysis::hrv_markdown(m)),
+            AnalysisOutput::Autocorrelation(m) => {
+                out.push_str(&crate::signal_analysis::autocorrelation_markdown(m))
+            }
+            AnalysisOutput::ChangePoints(m) => {
+                out.push_str(&crate::signal_analysis::change_points_markdown(m))
+            }
             AnalysisOutput::TableOne(t) => out.push_str(&crate::table_one::to_markdown(t)),
             AnalysisOutput::Test {
                 test,
@@ -1298,5 +1471,47 @@ mod tests {
             }
             _ => panic!(),
         }
+    }
+
+    #[test]
+    fn signal_outputs_round_trip_through_json() {
+        let e = crate::signal::synthetic_ecg(250.0, 70.0, (66.0, 80.0), 0.25, 7);
+        let n = e.ecg.len();
+        let mut rr: Vec<Option<f64>> = e.rr_ms.iter().map(|&v| Some(v)).collect();
+        rr.resize(n, None);
+        let d = Dataset::new(
+            vec!["ecg".into(), "resp".into(), "rr".into()],
+            vec![
+                Column::Numeric(e.ecg.iter().map(|&v| Some(v)).collect()),
+                Column::Numeric(e.respiration.iter().map(|&v| Some(v)).collect()),
+                Column::Numeric(rr),
+            ],
+            (0..n).collect(),
+        )
+        .unwrap();
+        let plan: AnalysisPlan = serde_json::from_value(serde_json::json!({
+            "adjustment": "holm",
+            "analyses": [
+                { "type": "filter", "signal": "ecg", "fs": 250.0, "kind": "bandstop", "low": 48.0, "high": 52.0 },
+                { "type": "spectrum", "signal": "resp", "fs": 250.0, "segment_seconds": 20.0 },
+                { "type": "spectrogram", "signal": "ecg", "fs": 250.0, "max_frequency": 40.0 },
+                { "type": "ecg", "signal": "ecg", "fs": 250.0 },
+                { "type": "hrv", "rr": "rr" },
+                { "type": "autocorrelation", "signal": "rr", "max_lag": 20 },
+                { "type": "change_points", "signal": "rr" }
+            ]
+        }))
+        .unwrap();
+        let (res, _) = run_plan(&d, &plan);
+        assert_eq!(res.len(), 7);
+        for r in &res {
+            let v = serde_json::to_value(r).unwrap();
+            let back: AnalysisResult = serde_json::from_value(v.clone())
+                .unwrap_or_else(|err| panic!("{}: {err}", r.title));
+            assert_eq!(serde_json::to_value(&back).unwrap(), v, "{}", r.title);
+        }
+        let v = serde_json::to_value(&res[0]).unwrap();
+        assert_eq!(v["output"]["kind"], "filter");
+        assert_eq!(v["output"]["filter_kind"], "bandstop");
     }
 }

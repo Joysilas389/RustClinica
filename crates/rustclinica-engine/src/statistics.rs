@@ -13,6 +13,8 @@ use rustclinica_data::{profile_dataset, DatasetProfile};
 use rustclinica_glassbox::Trace;
 use rustclinica_quality::{clean, CleaningConfig, ImplausibleAction, PlausibilityRule};
 use rustclinica_stats::analysis::{run_plan, AnalysisPlan, AnalysisResult, AnalysisSpec};
+use rustclinica_stats::signal::Detrend;
+use rustclinica_stats::signal_analysis::{EcgSpec, SpectrumMethod, SpectrumSpec};
 use rustclinica_stats::survival::{LogRankWeight, SurvivalSpec};
 use rustclinica_stats::table_one::TableOneSpec;
 use rustclinica_stats::tests::Adjustment;
@@ -60,6 +62,9 @@ pub struct StatisticsReport {
 /// A suggested starting plan: Table 1 by the likely outcome, identifiers left
 /// out, with the experiment's default cleaning rules.
 pub fn default_statistics_config(d: &Dataset) -> StatisticsConfig {
+    if let Some(cfg) = signal_config(d) {
+        return cfg;
+    }
     let p = crate::default_config(d);
     StatisticsConfig {
         cleaning: Some(StatisticsCleaning {
@@ -95,6 +100,69 @@ pub fn default_statistics_config(d: &Dataset) -> StatisticsConfig {
             adjustment: Adjustment::None,
         },
     }
+}
+
+/// The sampling rate of a recording: a column named like time (`time`, `time_s`, `t`,
+/// `seconds`) rising in equal steps over at least 500 rows.
+pub fn sampling_rate(d: &Dataset) -> Option<(String, f64)> {
+    if d.n_rows() < 500 {
+        return None;
+    }
+    d.names().iter().find_map(|n| {
+        let lower = n.to_lowercase();
+        if !(lower == "t" || lower.starts_with("time") || lower == "seconds" || lower == "sec") {
+            return None;
+        }
+        let Column::Numeric(v) = d.column(n).ok()? else {
+            return None;
+        };
+        let t: Vec<f64> = v.iter().map(|x| x.unwrap_or(f64::NAN)).collect();
+        let step = (t[t.len() - 1] - t[0]) / (t.len() - 1) as f64;
+        if step.is_nan()
+            || step <= 0.0
+            || t.windows(2)
+                .any(|w| ((w[1] - w[0]) - step).abs() > 0.01 * step + 1e-9)
+        {
+            return None;
+        }
+        Some((n.clone(), (1.0 / step * 1e6).round() / 1e6))
+    })
+}
+
+/// For a recording (see [`sampling_rate`]): R peaks and HRV for an ECG-named column, and a
+/// power spectrum of every other numeric signal. No cleaning and no Table 1.
+fn signal_config(d: &Dataset) -> Option<StatisticsConfig> {
+    let (time, fs) = sampling_rate(d)?;
+    let mut analyses = Vec::new();
+    for n in d.names() {
+        if *n == time || !matches!(d.column(n), Ok(Column::Numeric(_))) {
+            continue;
+        }
+        if n.to_lowercase().contains("ecg") {
+            analyses.push(AnalysisSpec::Ecg(EcgSpec {
+                signal: n.clone(),
+                fs,
+                rate_changes: true,
+            }));
+        } else {
+            analyses.push(AnalysisSpec::Spectrum(SpectrumSpec {
+                signal: n.clone(),
+                fs,
+                method: SpectrumMethod::Welch,
+                segment_seconds: (d.n_rows() as f64 / fs / 4.0).clamp(1.0, 60.0),
+                overlap: 0.5,
+                detrend: Detrend::Constant,
+                bands: vec![],
+            }));
+        }
+    }
+    Some(StatisticsConfig {
+        cleaning: None,
+        plan: AnalysisPlan {
+            analyses,
+            adjustment: Adjustment::None,
+        },
+    })
 }
 
 /// A numeric, non-negative column named like a follow-up time (time, days, follow-up,
@@ -274,5 +342,26 @@ mod tests {
         assert_eq!(r.results.len(), 1, "the failed analysis has no result");
         let md = statistics_markdown(&r);
         assert!(md.contains("## Analyses not computed"), "{md}");
+    }
+
+    #[test]
+    fn recordings_get_a_signal_plan() {
+        let csv = crate::sample::generate_signal();
+        let (d, _) = DataSource::Csv(&csv).load().unwrap();
+        assert_eq!(sampling_rate(&d), Some(("time_s".to_string(), 250.0)));
+        let cfg = default_statistics_config(&d);
+        assert!(cfg.cleaning.is_none());
+        assert!(matches!(cfg.plan.analyses[0], AnalysisSpec::Ecg(_)));
+        let r = analyze(&csv, &cfg).unwrap();
+        assert_eq!(
+            r.results.len(),
+            2,
+            "{:?}",
+            r.trace
+                .steps
+                .iter()
+                .map(|s| &s.warnings)
+                .collect::<Vec<_>>()
+        );
     }
 }
