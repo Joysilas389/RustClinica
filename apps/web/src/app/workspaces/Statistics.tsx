@@ -5,7 +5,7 @@ import { engine } from '../../lib/engine';
 import { EmptyState, PageHeader, Stat } from '../../components/ui';
 import Figure from '../../components/Figure';
 import TraceView from '../../components/TraceView';
-import { BoxSummaryChart, CalibrationChart, CoefficientForest, CorrelationHeatmap, KaplanMeierChart, ScatterChart, SmdPlot, StackedProportions, formatPValue } from '../../components/charts';
+import { BlandAltmanChart, BoxSummaryChart, CalibrationChart, CoefficientForest, CorrelationHeatmap, KaplanMeierChart, RocCurves, ScatterChart, SmdPlot, StackedProportions, formatPValue } from '../../components/charts';
 import { download, shortHash } from '../../lib/format';
 import type {
   Adjustment,
@@ -15,7 +15,14 @@ import type {
   AssociationMethod,
   ColumnProfile,
   CorrelationMethod,
+  BlandAltmanResult,
   CoxResult,
+  DiagnosticResult,
+  Direction,
+  IccResult,
+  KappaResult,
+  KappaWeights,
+  RocResult,
   LogRankWeight,
   SurvivalResult,
   Estimate,
@@ -55,8 +62,23 @@ const TYPES: { type: AnalysisType; label: string; icon: string; hint: string }[]
   { type: 'goodness_of_fit', label: 'Distribution against expected proportions', icon: 'bi-pie-chart', hint: 'Chi-square goodness-of-fit test.' },
   { type: 'regression', label: 'Regression model', icon: 'bi-graph-up-arrow', hint: 'Linear (continuous outcome), logistic (odds ratios) or Poisson (rate ratios) regression, with term tests and diagnostics.' },
   { type: 'kaplan_meier', label: 'Survival curves (Kaplan–Meier)', icon: 'bi-graph-down', hint: 'Kaplan–Meier curves with 95% bands, median survival, survival at chosen times and the number at risk; log-rank, Gehan–Breslow or Tarone–Ware test between groups.' },
+  { type: 'diagnostic', label: 'Diagnostic accuracy (2×2)', icon: 'bi-clipboard2-pulse', hint: 'Sensitivity, specificity, predictive values, likelihood ratios and diagnostic odds ratio of an index test against a reference standard, with exact intervals.' },
+  { type: 'roc', label: 'ROC curves and AUC', icon: 'bi-bezier2', hint: 'ROC curves of numeric markers against a reference standard: AUC with DeLong intervals, the Youden threshold, and DeLong tests between markers measured on the same patients.' },
+  { type: 'kappa', label: "Agreement of two raters (Cohen's kappa)", icon: 'bi-people', hint: 'Unweighted, linear or quadratic weighted kappa with its interval, and the agreement table.' },
+  { type: 'bland_altman', label: 'Agreement of two methods (Bland–Altman)', icon: 'bi-arrows-collapse', hint: 'Bias and 95% limits of agreement with their intervals, proportional bias and the Bland–Altman plot.' },
+  { type: 'icc', label: 'Reliability across raters (ICC)', icon: 'bi-grid-1x2', hint: 'The six Shrout–Fleiss intraclass correlations with F-tests and intervals; one column per rater.' },
   { type: 'cox', label: 'Cox proportional-hazards model', icon: 'bi-heart-pulse', hint: "Hazard ratios (Efron ties), likelihood-ratio, Wald and score tests, Harrell's C and a proportional-hazards check on Schoenfeld residuals." },
 ];
+const DIRECTIONS: [Direction, string][] = [
+  ['higher', 'Higher values point to disease'],
+  ['lower', 'Lower values point to disease'],
+];
+const KAPPA_WEIGHTS: [KappaWeights, string][] = [
+  ['none', 'Unweighted (categories not ordered)'],
+  ['linear', 'Linear weights (ordered categories)'],
+  ['quadratic', 'Quadratic weights (ordered; like an ICC)'],
+];
+const DIAGNOSTIC_TYPES: AnalysisType[] = ['diagnostic', 'roc', 'kappa', 'bland_altman', 'icc'];
 const WEIGHTS: [LogRankWeight, string][] = [
   ['log_rank', 'Log-rank (proportional hazards)'],
   ['wilcoxon', 'Gehan–Breslow (early differences)'],
@@ -123,6 +145,16 @@ function describe(s: AnalysisSpec): string {
       return `Survival (${s.time}) ${s.group ? `by ${s.group}` : 'overall'}`;
     case 'cox':
       return `Cox model of ${s.event} on ${s.predictors.join(', ') || '…'}`;
+    case 'diagnostic':
+      return `Accuracy of ${s.test}${s.threshold !== null && s.threshold !== undefined ? ` ${s.direction === 'lower' ? '≤' : '≥'} ${s.threshold}` : ''} against ${s.reference}`;
+    case 'roc':
+      return `ROC of ${s.markers.join(', ') || '…'} for ${s.reference}`;
+    case 'kappa':
+      return `Kappa: ${s.a} vs ${s.b}${s.weights !== 'none' ? ` (${s.weights})` : ''}`;
+    case 'bland_altman':
+      return `Bland–Altman: ${s.a} vs ${s.b}`;
+    case 'icc':
+      return `ICC across ${s.raters.join(', ') || '…'}`;
   }
 }
 
@@ -227,6 +259,41 @@ function defaultSpec(t: AnalysisType, c: Columns, target: string | null): Analys
       const lv = c.levels(c.event);
       const grp = c.groupable.find((x) => x !== c.event && c.levels(x).length <= 6) ?? null;
       return { type: 'kaplan_meier', time: c.time, event: c.event, event_level: lv.includes('1') ? '1' : lv[lv.length - 1] ?? null, group: grp, weight: 'log_rank', times: [] };
+    }
+    case 'diagnostic': {
+      const ref = c.binary.find((n) => /sepsis|disease|diagnos|reference|outcome|infect|positive/i.test(n)) ?? (target && c.binary.includes(target) ? target : c.binary[0] ?? '');
+      const test = c.binary.find((n) => n !== ref) ?? c.numeric[0] ?? '';
+      const numericTest = !c.binary.includes(test);
+      const med = c.all.find((x) => x.name === test)?.median ?? null;
+      return { type: 'diagnostic', test, reference: ref, threshold: numericTest ? med : null, direction: 'higher', prevalence: null };
+    }
+    case 'roc': {
+      const ref = c.binary.find((n) => /sepsis|disease|diagnos|reference|outcome|infect/i.test(n)) ?? (target && c.binary.includes(target) ? target : c.binary[0] ?? '');
+      const cands = c.numeric.filter((n) => n !== ref);
+      const likely = cands.filter((n) => !/^(age|id|.*_id|year|time.*|.*days?)$/i.test(n));
+      return { type: 'roc', reference: ref, markers: (likely.length ? likely : cands).slice(0, 2), directions: [] };
+    }
+    case 'kappa': {
+      const ord = c.groupable.filter((n) => !c.binary.includes(n));
+      const a = ord.find((n) => /triage|rater|grade|score|a$/i.test(n)) ?? ord[0] ?? c.groupable[0] ?? '';
+      const b = ord.find((n) => n !== a && n.replace(/[_ ]?(a|1)$/i, '') === a.replace(/[_ ]?(a|1)$/i, '')) ?? ord.find((n) => n !== a) ?? a;
+      return { type: 'kappa', a, b, weights: 'none', levels: [] };
+    }
+    case 'bland_altman': {
+      // Two columns measuring the same thing, e.g. lactate_lab and lactate_poc.
+      const stem = (n: string) => n.split(/[_ ]/)[0].toLowerCase();
+      const a = c.numeric.find((n) => c.numeric.some((x) => x !== n && stem(x) === stem(n))) ?? c.numeric[0] ?? '';
+      const pair = c.numeric.find((n) => n !== a && stem(n) === stem(a));
+      return { type: 'bland_altman', a, b: pair ?? c.numeric[1] ?? a, relative: false };
+    }
+    case 'icc': {
+      const groups = new Map<string, string[]>();
+      for (const n of c.numeric) {
+        const key = n.replace(/[_ ]?\d+$/, '');
+        groups.set(key, [...(groups.get(key) ?? []), n]);
+      }
+      const best = [...groups.values()].filter((g) => g.length >= 2).sort((x, y) => y.length - x.length)[0];
+      return { type: 'icc', raters: best ?? c.numeric.slice(0, 3) };
     }
     case 'cox': {
       const lv = c.levels(c.event);
@@ -421,6 +488,75 @@ function SpecForm({ spec, set, c, idp }: { spec: AnalysisSpec; set: (s: Analysis
         </>
       );
     }
+    case 'diagnostic': {
+      const numericTest = c.numeric.includes(spec.test) && !c.binary.includes(spec.test);
+      const tl = c.levels(spec.test);
+      const rl = c.levels(spec.reference);
+      const tests = c.all.map((x) => x.name).filter((n) => n !== spec.reference && (c.binary.includes(n) || c.numeric.includes(n)));
+      return (
+        <>
+          <Select id={`${idp}-r`} label="Reference standard" value={spec.reference} options={col(c.binary.length ? c.binary : [spec.reference])} onChange={(v) => set({ ...spec, reference: v, reference_positive: null })} />
+          <Select id={`${idp}-rp`} label="Value meaning diseased" value={spec.reference_positive ?? rl[rl.length - 1] ?? ''} options={col(rl.length ? rl : [''])} onChange={(v) => set({ ...spec, reference_positive: v })} />
+          <Select id={`${idp}-t`} label="Index test" value={spec.test} options={col(tests.length ? tests : [spec.test])} onChange={(v) => { const num = c.numeric.includes(v) && !c.binary.includes(v); set({ ...spec, test: v, test_positive: null, threshold: num ? c.all.find((x) => x.name === v)?.median ?? 0 : null }); }} />
+          {numericTest ? (
+            <>
+              <div className="mb-2">
+                <label className="form-label small mb-1" htmlFor={`${idp}-th`}>Positive threshold (pre-specified)</label>
+                <input id={`${idp}-th`} type="number" step="any" className="form-control form-control-sm" value={spec.threshold ?? ''} onChange={(e) => set({ ...spec, threshold: e.target.value === '' ? null : Number(e.target.value) })} />
+              </div>
+              <Select id={`${idp}-d`} label="Positive when" value={spec.direction ?? 'higher'} options={[['higher', 'At or above the threshold'], ['lower', 'At or below the threshold']]} onChange={(v) => set({ ...spec, direction: v })} />
+            </>
+          ) : (
+            <Select id={`${idp}-tp`} label="Value meaning test positive" value={spec.test_positive ?? tl[tl.length - 1] ?? ''} options={col(tl.length ? tl : [''])} onChange={(v) => set({ ...spec, test_positive: v })} />
+          )}
+          <div className="mb-2">
+            <label className="form-label small mb-1" htmlFor={`${idp}-pv`}>Also report PPV and NPV at prevalence (optional, 0–1)</label>
+            <input id={`${idp}-pv`} type="number" min={0} max={1} step={0.01} className="form-control form-control-sm" placeholder="e.g. 0.1" value={spec.prevalence ?? ''} onChange={(e) => set({ ...spec, prevalence: e.target.value === '' ? null : Number(e.target.value) })} />
+          </div>
+        </>
+      );
+    }
+    case 'roc': {
+      const rl = c.levels(spec.reference);
+      const markers = c.numeric.filter((n) => n !== spec.reference);
+      return (
+        <>
+          <Select id={`${idp}-r`} label="Reference standard" value={spec.reference} options={col(c.binary.length ? c.binary : [spec.reference])} onChange={(v) => set({ ...spec, reference: v, reference_positive: null, markers: spec.markers.filter((m) => m !== v) })} />
+          <Select id={`${idp}-rp`} label="Value meaning diseased" value={spec.reference_positive ?? rl[rl.length - 1] ?? ''} options={col(rl.length ? rl : [''])} onChange={(v) => set({ ...spec, reference_positive: v })} />
+          <div className="small mb-1">Markers (one curve each; two or more are compared)</div>
+          <MultiToggle label="Markers" options={markers} value={spec.markers} onChange={(v) => set({ ...spec, markers: v, directions: v.map((m) => spec.directions?.[spec.markers.indexOf(m)] ?? 'higher') })} />
+          {spec.markers.map((m, k) => (
+            <Select key={m} id={`${idp}-dir-${m}`} label={`Direction of ${m}`} value={spec.directions?.[k] ?? 'higher'} options={DIRECTIONS} onChange={(v) => set({ ...spec, directions: spec.markers.map((_, j) => (j === k ? v : spec.directions?.[j] ?? 'higher')) })} />
+          ))}
+        </>
+      );
+    }
+    case 'kappa':
+      return (
+        <>
+          <Select id={`${idp}-a`} label="Rater A" value={spec.a} options={col(c.groupable)} onChange={(v) => set({ ...spec, a: v })} />
+          <Select id={`${idp}-b`} label="Rater B" value={spec.b} options={col(c.groupable)} onChange={(v) => set({ ...spec, b: v })} />
+          <Select id={`${idp}-w`} label="Weights" value={spec.weights} options={KAPPA_WEIGHTS} onChange={(v) => set({ ...spec, weights: v })} />
+        </>
+      );
+    case 'bland_altman':
+      return (
+        <>
+          <Select id={`${idp}-a`} label="New method (A)" value={spec.a} options={col(c.numeric)} onChange={(v) => set({ ...spec, a: v })} />
+          <Select id={`${idp}-b`} label="Comparison method (B)" value={spec.b} options={col(c.numeric)} onChange={(v) => set({ ...spec, b: v })} />
+          <div className="form-check form-switch small mb-2">
+            <input className="form-check-input" type="checkbox" id={`${idp}-rel`} checked={spec.relative} onChange={(e) => set({ ...spec, relative: e.target.checked })} />
+            <label className="form-check-label" htmlFor={`${idp}-rel`}>Differences as % of the mean</label>
+          </div>
+        </>
+      );
+    case 'icc':
+      return (
+        <>
+          <div className="small mb-1">Rater columns (one row per subject)</div>
+          <MultiToggle label="Rater columns" options={c.numeric} value={spec.raters} onChange={(v) => set({ ...spec, raters: v })} />
+        </>
+      );
     case 'goodness_of_fit': {
       const lv = Object.keys(spec.proportions);
       const total = lv.reduce((a, k) => a + (spec.proportions[k] || 0), 0);
@@ -442,7 +578,7 @@ function SpecForm({ spec, set, c, idp }: { spec: AnalysisSpec; set: (s: Analysis
 }
 
 function PlanBuilder({ cfg, setCfg, c, target, suggestedCleaning }: { cfg: StatisticsConfig; setCfg: (c: StatisticsConfig) => void; c: Columns; target: string | null; suggestedCleaning: StatisticsConfig['cleaning'] }) {
-  const { loadSurvivalSample, dataset } = useStore();
+  const { loadSurvivalSample, loadDiagnosticSample, dataset } = useStore();
   const [adding, setAdding] = useState<AnalysisType>('compare_groups');
   const [draft, setDraft] = useState<AnalysisSpec>(() => defaultSpec('compare_groups', c, target));
   const [editing, setEditing] = useState<number | null>(null);
@@ -487,6 +623,11 @@ function PlanBuilder({ cfg, setCfg, c, target, suggestedCleaning }: { cfg: Stati
         <div className="border rounded-3 p-2 bg-body-tertiary">
           <Select id="st-add" label="Add an analysis" value={adding} options={TYPES.map((t) => [t.type, t.label] as [AnalysisType, string])} onChange={(t) => { setAdding(t); setDraft(defaultSpec(t, c, target)); }} />
           <p className="small text-body-secondary">{typeInfo(adding).hint}</p>
+          {DIAGNOSTIC_TYPES.includes(adding) && !dataset?.name.startsWith('synthetic_diagnostic_study') && (
+            <p className="small">
+              <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={loadDiagnosticSample}>Load the synthetic diagnostic study</button> to try it: a reference standard, a rapid test, markers, two lactate methods and repeated ratings.
+            </p>
+          )}
           {(adding === 'kaplan_meier' || adding === 'cox') && !dataset?.name.startsWith('synthetic_follow_up') && (
             <p className="small">
               Needs a follow-up time and an event column.{' '}
@@ -1004,6 +1145,213 @@ function CoxView({ m, title, report, index }: { m: CoxResult; title: string; rep
   );
 }
 
+const pctCi = (e: Estimate) => (e.ci ? `${(100 * e.value).toFixed(1)}% (${(100 * e.ci[0]).toFixed(1)} to ${(100 * e.ci[1]).toFixed(1)})` : `${(100 * e.value).toFixed(1)}%`);
+const isRatio = (e: Estimate) => /ratio|Youden/.test(e.name);
+
+function DiagnosticView({ m, report, index }: { m: DiagnosticResult; report: StatisticsReport; index: number }) {
+  const get = (name: string) => m.measures.find((x) => x.name === name);
+  const head: [string, ReactNode][] = [
+    ['Index test', <span className="text-break">{m.rule}</span>],
+    ['n', <>{m.n}{m.n_excluded > 0 && <span className="fw-normal text-body-secondary"> · {m.n_excluded} excluded</span>}</>],
+  ];
+  for (const k of ['Sensitivity', 'Specificity']) {
+    const e = get(k);
+    if (e) head.push([k, pctCi(e)]);
+  }
+  for (const k of ['Positive likelihood ratio', 'Negative likelihood ratio']) {
+    const e = get(k);
+    if (e) head.push([k.replace('likelihood ratio', 'LR'), estText(e)]);
+  }
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`accuracy_${slug(m.test)}`} />
+      <div className="row g-3">
+        <div className="col-md-5">
+          <div className="table-responsive">
+            <table className="table table-sm small mb-0 stat-figure text-center">
+              <thead><tr><th scope="col" className="text-start">{m.test}</th><th scope="col">{m.reference} +</th><th scope="col">{m.reference} −</th><th scope="col">Total</th></tr></thead>
+              <tbody>
+                <tr><th scope="row" className="text-start fw-normal">Test +</th><td className="fw-semibold">{m.true_positive}</td><td>{m.false_positive}</td><td>{m.true_positive + m.false_positive}</td></tr>
+                <tr><th scope="row" className="text-start fw-normal">Test −</th><td>{m.false_negative}</td><td className="fw-semibold">{m.true_negative}</td><td>{m.false_negative + m.true_negative}</td></tr>
+                <tr><th scope="row" className="text-start fw-normal">Total</th><td>{m.true_positive + m.false_negative}</td><td>{m.false_positive + m.true_negative}</td><td>{m.n}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="small text-body-secondary mt-1 mb-0">Positive reference: {m.reference} = {m.reference_positive}.</p>
+        </div>
+        <div className="col-md-7">
+          <div className="table-responsive">
+            <table className="table table-sm small mb-0 stat-figure">
+              <thead><tr><th scope="col">Measure</th><th scope="col">Estimate (95% CI)</th></tr></thead>
+              <tbody>
+                {[...m.measures, ...(m.at_prevalence ?? [])].map((e) => (
+                  <tr key={e.name}><td>{e.name}</td><td className="text-nowrap">{isRatio(e) ? estText(e) : pctCi(e)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="small text-body-secondary mt-1 mb-0">Clopper–Pearson (exact) intervals for proportions; log-method intervals for ratios.</p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function RocView({ m, title, report, index }: { m: RocResult; title: string; report: StatisticsReport; index: number }) {
+  const series = m.markers.map((k) => ({
+    name: k.name,
+    auc: k.auc,
+    points: k.points.map((p) => [p[0], p[1], p[2] ?? Infinity] as [number, number, number]),
+    best: [1 - k.youden_specificity, k.youden_sensitivity] as [number, number],
+  }));
+  const head: [string, ReactNode][] = [
+    ['Diseased / non-diseased', `${m.n_positive} / ${m.n_negative}`],
+    ...m.markers.slice(0, 3).map((k) => [`AUC ${k.name}`, `${k.auc.toFixed(3)} (${k.ci[0].toFixed(3)} to ${k.ci[1].toFixed(3)})`] as [string, ReactNode]),
+  ];
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`roc_${slug(m.reference)}`} />
+      <div className="table-responsive mb-3">
+        <table className="table table-sm small mb-0 stat-figure">
+          <thead><tr><th scope="col">Marker</th><th scope="col">AUC (95% CI)</th><th scope="col">SE</th><th scope="col">Youden threshold</th><th scope="col">Sensitivity</th><th scope="col">Specificity</th></tr></thead>
+          <tbody>
+            {m.markers.map((k) => (
+              <tr key={k.name}>
+                <td className="text-break">{k.name}{k.direction === 'lower' && <span className="text-body-secondary"> (lower = disease)</span>}</td>
+                <td className="text-nowrap fw-semibold">{k.auc.toFixed(3)} ({k.ci[0].toFixed(3)} to {k.ci[1].toFixed(3)})</td>
+                <td>{k.se.toFixed(4)}</td>
+                <td className="text-nowrap">{k.direction === 'lower' ? '≤' : '≥'} {num(k.youden_threshold, 4)}</td>
+                <td>{(100 * k.youden_sensitivity).toFixed(1)}%</td>
+                <td>{(100 * k.youden_specificity).toFixed(1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row g-3">
+        <div className="col-12" style={{ maxWidth: 520 }}>
+          <Figure title={title} filename={`roc_${slug(title)}`} caption="Empirical ROC curves; the open circle marks each marker's Youden threshold. Dashed diagonal: no discrimination.">
+            <RocCurves series={series} label={`ROC curves: ${title}`} />
+          </Figure>
+        </div>
+        {m.comparisons.length > 0 && (
+          <div className="col-12" style={{ maxWidth: 720 }}>
+            <div className="small fw-semibold mb-1">DeLong comparisons <span className="fw-normal text-body-secondary">(paired, same patients)</span></div>
+            <div className="table-responsive">
+              <table className="table table-sm small mb-0 stat-figure">
+                <thead><tr><th scope="col">Markers</th><th scope="col">ΔAUC (95% CI)</th><th scope="col">p</th><th scope="col">Adj. p</th></tr></thead>
+                <tbody>
+                  {m.comparisons.map((c) => (
+                    <tr key={`${c.a}-${c.b}`}><td className="text-break">{c.a} vs {c.b}</td><td className="text-nowrap">{estText(c.difference)}</td><td>{formatPValue(c.test.p_value)}</td><td>{c.test.p_adjusted === undefined ? '—' : formatPValue(c.test.p_adjusted)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function KappaView({ m, report, index }: { m: KappaResult; report: StatisticsReport; index: number }) {
+  const max = Math.max(1, ...m.table.flat());
+  const head: [string, ReactNode][] = [
+    [m.kappa.name, estText(m.kappa)],
+    [m.weights === 'none' ? 'Observed agreement' : 'Weighted agreement', `${(100 * m.observed).toFixed(1)}%`],
+    ['Chance agreement', `${(100 * m.expected).toFixed(1)}%`],
+    ['n', m.n],
+  ];
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`kappa_${slug(m.a)}_${slug(m.b)}`} />
+      <div className="table-responsive" style={{ maxWidth: 640 }}>
+        <table className="table table-sm small mb-0 stat-figure text-center">
+          <thead><tr><th scope="col" className="text-start">{m.a} \ {m.b}</th>{m.levels.map((l) => <th scope="col" key={l}>{l}</th>)}<th scope="col">Total</th></tr></thead>
+          <tbody>
+            {m.levels.map((l, i) => (
+              <tr key={l}>
+                <th scope="row" className="text-start fw-normal">{l}</th>
+                {m.table[i].map((v, j) => (
+                  <td key={j} style={{ background: `rgba(37, 125, 224, ${(0.45 * v) / max})` }} className={i === j ? 'fw-semibold' : ''}>{v}</td>
+                ))}
+                <td>{m.table[i].reduce((a, b) => a + b, 0)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small text-body-secondary mt-1 mb-0">Diagonal cells are exact agreement; shading is proportional to the count. Test of κ = 0: z = {num(m.test.statistic)}, p = {formatPValue(m.test.p_value)}.</p>
+    </>
+  );
+}
+
+function BlandAltmanView({ m, title, report, index }: { m: BlandAltmanResult; title: string; report: StatisticsReport; index: number }) {
+  const tri = (e: Estimate): [number, number, number] => [e.value, e.ci?.[0] ?? e.value, e.ci?.[1] ?? e.value];
+  const unit = m.relative ? '%' : '';
+  const pb = m.proportional_bias;
+  const head: [string, ReactNode][] = [
+    ['Bias (95% CI)', `${num(m.bias.value)}${unit} (${num(m.bias.ci?.[0])} to ${num(m.bias.ci?.[1])})`],
+    ['Limits of agreement', `${num(m.lower.value)}${unit} to ${num(m.upper.value)}${unit}`],
+    ['SD of differences', num(m.sd)],
+    ['Proportional bias p', formatPValue(pb.p_value)],
+    ['n', m.n],
+  ];
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`bland_altman_${slug(m.a)}`} />
+      <div className="row g-3">
+        <div className="col-12" style={{ maxWidth: 600 }}>
+          <Figure title={title} filename={`bland_altman_${slug(title)}`} caption={`Differences (${m.a} − ${m.b}${m.relative ? ', % of the mean' : ''}) against the mean of the two methods. Lines: bias and 95% limits of agreement; bands: their 95% confidence intervals.`}>
+            <BlandAltmanChart points={m.points} bias={tri(m.bias)} lower={tri(m.lower)} upper={tri(m.upper)} xLabel={`Mean of ${m.a} and ${m.b}`} yLabel={`${m.a} − ${m.b}${m.relative ? ' (%)' : ''}`.slice(0, 44)} label={`Bland–Altman plot: ${title}`} />
+          </Figure>
+        </div>
+        <div className="col-12" style={{ maxWidth: 600 }}>
+          <div className="table-responsive">
+            <table className="table table-sm small mb-0 stat-figure">
+              <thead><tr><th scope="col">Quantity</th><th scope="col">Estimate (95% CI)</th></tr></thead>
+              <tbody>{[m.bias, m.lower, m.upper].map((e) => <tr key={e.name}><td>{e.name}</td><td className="text-nowrap">{estText(e)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <ul className="small mt-2 mb-0 ps-3">
+            <li>Slope of the difference on the mean: {estText(pb.estimate)}, p = {formatPValue(pb.p_value)}</li>
+            {m.normality && <li>Shapiro–Wilk of the differences: W = {num(m.normality.statistic, 4)}, p = {formatPValue(m.normality.p_value)}</li>}
+          </ul>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function IccView({ m, report, index }: { m: IccResult; report: StatisticsReport; index: number }) {
+  const rows = m.rows.map((r) => ({ name: r.kind, value: r.value, lower: r.ci[0], upper: r.ci[1], p: r.p_value }));
+  return (
+    <>
+      <HeadlineGrid items={[['Subjects × raters', `${m.n} × ${m.k}`], ['ICC2 (absolute)', `${m.rows[1].value.toFixed(3)} (${m.rows[1].ci[0].toFixed(3)} to ${m.rows[1].ci[1].toFixed(3)})`], ['ICC3 (consistency)', `${m.rows[2].value.toFixed(3)} (${m.rows[2].ci[0].toFixed(3)} to ${m.rows[2].ci[1].toFixed(3)})`]]} />
+      <TableExports report={report} index={index} name="icc" />
+      <div className="table-responsive mb-3">
+        <table className="table table-sm small mb-0 stat-figure">
+          <thead><tr><th scope="col">Form</th><th scope="col">Model</th><th scope="col">ICC (95% CI)</th><th scope="col">F (df)</th><th scope="col">p</th></tr></thead>
+          <tbody>
+            {m.rows.map((r) => (
+              <tr key={r.kind}><td className="fw-semibold">{r.kind}</td><td>{r.description}</td><td className="text-nowrap">{r.value.toFixed(3)} ({r.ci[0].toFixed(3)} to {r.ci[1].toFixed(3)})</td><td className="text-nowrap">{num(r.f)} ({num(r.df1)}, {num(r.df2)})</td><td>{formatPValue(r.p_value)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div style={{ maxWidth: 560 }}>
+        <Figure title="Intraclass correlation coefficients" filename="icc" caption="Each ICC with its 95% interval. Single-rater forms (ICC1–3) describe one rating; the k forms describe the mean of all raters.">
+          <CoefficientForest rows={rows} ratio={false} metric="ICC" label="Intraclass correlation coefficients" />
+        </Figure>
+      </div>
+    </>
+  );
+}
+
 function ResultCard({ r, report, index }: { r: AnalysisResult; report: StatisticsReport; index: number }) {
   const o = r.output;
   return (
@@ -1025,6 +1373,11 @@ function ResultCard({ r, report, index }: { r: AnalysisResult; report: Statistic
         {o.kind === 'regression' && <RegressionView m={o} title={r.title} report={report} index={index} />}
         {o.kind === 'survival' && <SurvivalView m={o} title={r.title} report={report} index={index} />}
         {o.kind === 'cox' && <CoxView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'diagnostic' && <DiagnosticView m={o} report={report} index={index} />}
+        {o.kind === 'roc' && <RocView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'kappa' && <KappaView m={o} report={report} index={index} />}
+        {o.kind === 'bland_altman' && <BlandAltmanView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'icc' && <IccView m={o} report={report} index={index} />}
       </div>
     </section>
   );
@@ -1033,7 +1386,7 @@ function ResultCard({ r, report, index }: { r: AnalysisResult; report: Statistic
 // ---------------------------------------------------------------- page
 
 export default function Statistics() {
-  const { dataset, inspection, statsConfig, setStatsConfig, statsReport, statsReportPlan, runStatistics, busy, error, engineState, loadSurvivalSample } = useStore();
+  const { dataset, inspection, statsConfig, setStatsConfig, statsReport, statsReportPlan, runStatistics, busy, error, engineState, loadSurvivalSample, loadDiagnosticSample } = useStore();
   const [view, setView] = useState<'results' | 'trace'>('results');
   const suggested = useRef<StatisticsConfig['cleaning']>(undefined);
   if (statsConfig?.cleaning && !suggested.current) suggested.current = statsConfig.cleaning;
@@ -1047,14 +1400,15 @@ export default function Statistics() {
           number is computed by the Rust engine and checked against SciPy, statsmodels and lifelines.
         </EmptyState>
         <p className="text-center small">
-          Or start from the <button type="button" className="btn btn-link btn-sm p-0 align-baseline" disabled={engineState !== 'ready'} onClick={loadSurvivalSample}>synthetic follow-up cohort</button> for survival analysis.
+          Or start from the <button type="button" className="btn btn-link btn-sm p-0 align-baseline" disabled={engineState !== 'ready'} onClick={loadSurvivalSample}>synthetic follow-up cohort</button> for survival analysis, or the{' '}
+          <button type="button" className="btn btn-link btn-sm p-0 align-baseline" disabled={engineState !== 'ready'} onClick={loadDiagnosticSample}>synthetic diagnostic study</button> for accuracy and agreement.
         </p>
       </>
     );
   }
   const target = inspection.suggested_config.target ?? null;
   const notComputed = statsReport ? statsReport.trace.steps.flatMap((s) => s.warnings.filter((w) => w.startsWith('Not computed')).map((w) => `${s.title}: ${w.replace('Not computed: ', '')}`)) : [];
-  const nTests = statsReport ? statsReport.results.reduce((a, r) => a + (r.output.kind === 'test' ? 1 : r.output.kind === 'correlation' ? r.output.pairs.length : r.output.kind === 'tests' ? r.output.tests.length : r.output.kind === 'survival' && r.output.test ? 1 : 0), 0) : 0;
+  const nTests = statsReport ? statsReport.results.reduce((a, r) => a + (r.output.kind === 'test' ? 1 : r.output.kind === 'correlation' ? r.output.pairs.length : r.output.kind === 'tests' ? r.output.tests.length : r.output.kind === 'survival' && r.output.test ? 1 : r.output.kind === 'roc' ? r.output.comparisons.length : 0), 0) : 0;
   const nModels = statsReport ? statsReport.results.filter((r) => r.output.kind === 'regression' || r.output.kind === 'cox').length : 0;
   const adjLabel = statsReport?.config.adjustment === 'none' ? 'no adjustment' : `${ADJUSTMENTS.find((x) => x[0] === statsReport?.config.adjustment)?.[1].split(' (')[0]} adjustment`;
   const stale = statsReport && statsReportPlan !== JSON.stringify(statsConfig);
@@ -1063,7 +1417,7 @@ export default function Statistics() {
       <PageHeader
         icon="bi-calculator"
         title="Statistical Studio"
-        subtitle={<>Descriptive statistics, tests, regression and survival analysis on <span className="fw-semibold">{dataset.name}</span>, computed in Rust</>}
+        subtitle={<>Tests, regression, survival, diagnostic accuracy and agreement on <span className="fw-semibold">{dataset.name}</span>, computed in Rust</>}
         actions={
           <>
             <button type="button" className="btn btn-primary" onClick={() => { void runStatistics(); setView('results'); }} disabled={busy || engineState !== 'ready' || statsConfig.analyses.length === 0}>

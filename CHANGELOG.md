@@ -5,6 +5,25 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Statistical Studio part 4, diagnostic accuracy and agreement (`rustclinica_stats::diagnostic`):
+  * **Accuracy at a threshold:** the 2×2 table, sensitivity, specificity, predictive values,
+    accuracy and prevalence with Clopper–Pearson intervals; likelihood ratios; diagnostic odds
+    ratio; Youden's J; predictive values at a stated prevalence.
+  * **ROC:** empirical curves for one or more markers, AUC with DeLong intervals, Youden-optimal
+    thresholds and DeLong tests between paired AUCs (joining the plan's adjustment).
+  * **Agreement:** Cohen's kappa and linear or quadratic weighted kappa; Bland–Altman bias and
+    limits of agreement with their intervals, proportional bias and a relative (%) option; ICC(1),
+    ICC(2), ICC(3) and their k-rater forms with F tests.
+  * **Checking:** every number matches SciPy, statsmodels and pingouin (`generate_diagnostic.py`).
+  * **Data:** a synthetic sepsis diagnostic study with a rapid test, paired lactate devices, two
+    triage raters and three repeated respiratory-rate readings (`sample::generate_diagnostic`,
+    `rustclinica sample diagnostic`, `diagnostic_sample_dataset`).
+  * **Interfaces:** `Analysis::{diagnostic, accuracy_at, roc, kappa, bland_altman, icc}` and
+    `Statistics::{accuracy, rocs, kappas, bland_altman, iccs}`; `diagnostic`, `roc`, `kappa`,
+    `bland_altman` and `icc` in analysis plans (CLI, REST, WASM).
+  * **Exports:** each result as Markdown, HTML, LaTeX or CSV; ROC curves, Bland–Altman plots and an
+    ICC forest plot as SVG or PNG at 300 or 600 dpi.
+  * **Docs:** tutorial 13 and example 13.
 * Statistical Studio part 3, survival analysis (`rustclinica_stats::survival`):
   * **Kaplan–Meier:** survival with log(−log) Greenwood 95% intervals, median survival and its
     interval, survival at chosen times, numbers at risk, overall or by group.

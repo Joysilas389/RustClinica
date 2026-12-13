@@ -7,6 +7,10 @@ use rustclinica_stats::analysis::{
     AnalysisOutput, AnalysisPlan, AnalysisResult, AnalysisSpec, AssociationMethod,
     CorrelationMethod, GroupMethod, PairedMethod,
 };
+use rustclinica_stats::diagnostic::{
+    BlandAltmanResult, BlandAltmanSpec, DiagnosticResult, DiagnosticSpec, Direction, IccResult,
+    IccSpec, KappaResult, KappaSpec, KappaWeights, RocResult, RocSpec,
+};
 use rustclinica_stats::regression::{Family, RegressionResult, RegressionSpec};
 use rustclinica_stats::survival::{
     CoxResult, CoxSpec, LogRankWeight, SurvivalResult, SurvivalSpec,
@@ -195,6 +199,73 @@ impl Analysis {
         AnalysisSpec::KaplanMeier(Self::survival(time, event, group))
     }
 
+    /// Accuracy of a binary index `test` against a binary `reference` standard (the last
+    /// value of each counts as positive). Customise the returned [`DiagnosticSpec`] for a
+    /// numeric test's threshold, other positive values or a target prevalence.
+    pub fn diagnostic(test: &str, reference: &str) -> DiagnosticSpec {
+        DiagnosticSpec {
+            test: test.into(),
+            reference: reference.into(),
+            test_positive: None,
+            threshold: None,
+            direction: Direction::Higher,
+            reference_positive: None,
+            prevalence: None,
+        }
+    }
+
+    /// Accuracy of a numeric test read as positive at or above `threshold`.
+    pub fn accuracy_at(test: &str, threshold: f64, reference: &str) -> AnalysisSpec {
+        let mut s = Self::diagnostic(test, reference);
+        s.threshold = Some(threshold);
+        AnalysisSpec::Diagnostic(s)
+    }
+
+    /// ROC curves and AUCs of numeric `markers` (higher values pointing to disease), with
+    /// DeLong comparisons when there are several.
+    pub fn roc<I, S>(reference: &str, markers: I) -> AnalysisSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        AnalysisSpec::Roc(RocSpec {
+            reference: reference.into(),
+            reference_positive: None,
+            markers: markers.into_iter().map(Into::into).collect(),
+            directions: vec![],
+        })
+    }
+
+    /// Cohen's kappa between two raters: unweighted, or linear or quadratic for ordered scales.
+    pub fn kappa(a: &str, b: &str, weights: KappaWeights) -> AnalysisSpec {
+        AnalysisSpec::Kappa(KappaSpec {
+            a: a.into(),
+            b: b.into(),
+            weights,
+            levels: vec![],
+        })
+    }
+
+    /// Bland–Altman agreement of method `a` with method `b` (differences a − b).
+    pub fn bland_altman(a: &str, b: &str) -> AnalysisSpec {
+        AnalysisSpec::BlandAltman(BlandAltmanSpec {
+            a: a.into(),
+            b: b.into(),
+            relative: false,
+        })
+    }
+
+    /// Intraclass correlation across rater columns (one row per subject).
+    pub fn icc<I, S>(raters: I) -> AnalysisSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        AnalysisSpec::Icc(IccSpec {
+            raters: raters.into_iter().map(Into::into).collect(),
+        })
+    }
+
     /// Cox proportional-hazards regression of `time` to `event` on `predictors`
     /// (Efron ties), with the proportional-hazards check.
     pub fn cox<I, S>(time: &str, event: &str, predictors: I) -> AnalysisSpec
@@ -294,8 +365,59 @@ impl Statistics {
             .collect()
     }
 
-    /// Every test in the plan with its title, including log-rank tests (Table 1
-    /// tests and regression and Cox models excluded).
+    /// Every diagnostic accuracy analysis in the plan, with its title.
+    pub fn accuracy(&self) -> Vec<(String, &DiagnosticResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Diagnostic(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every ROC analysis in the plan, with its title.
+    pub fn rocs(&self) -> Vec<(String, &RocResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Roc(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every kappa in the plan, with its title.
+    pub fn kappas(&self) -> Vec<(String, &KappaResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Kappa(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every Bland–Altman analysis in the plan, with its title.
+    pub fn bland_altman(&self) -> Vec<(String, &BlandAltmanResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::BlandAltman(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// Every ICC analysis in the plan, with its title.
+    pub fn iccs(&self) -> Vec<(String, &IccResult)> {
+        self.outputs(|o| match o {
+            AnalysisOutput::Icc(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    fn outputs<'a, T>(
+        &'a self,
+        f: impl Fn(&'a AnalysisOutput) -> Option<&'a T>,
+    ) -> Vec<(String, &'a T)> {
+        self.report
+            .results
+            .iter()
+            .filter_map(|r| f(&r.output).map(|m| (r.title.clone(), m)))
+            .collect()
+    }
+
+    /// Every test in the plan with its title, including log-rank tests and DeLong comparisons
+    /// (Table 1 tests, models and agreement statistics excluded).
     pub fn tests(&self) -> Vec<(String, &TestResult)> {
         let mut out = Vec::new();
         for r in &self.report.results {
@@ -316,9 +438,18 @@ impl Statistics {
                         out.push((r.title.clone(), t));
                     }
                 }
+                AnalysisOutput::Roc(m) => {
+                    for c in &m.comparisons {
+                        out.push((format!("AUC {} vs {}", c.a, c.b), &c.test));
+                    }
+                }
                 AnalysisOutput::TableOne(_)
                 | AnalysisOutput::Regression(_)
-                | AnalysisOutput::Cox(_) => {}
+                | AnalysisOutput::Cox(_)
+                | AnalysisOutput::Diagnostic(_)
+                | AnalysisOutput::Kappa(_)
+                | AnalysisOutput::BlandAltman(_)
+                | AnalysisOutput::Icc(_) => {}
             }
         }
         out

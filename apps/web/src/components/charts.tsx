@@ -534,7 +534,7 @@ export function CorrelationHeatmap({ variables, value, pValue, label, symbol }: 
 }
 
 export function formatPValue(p: number): string {
-  if (p === 0) return '< 1e-300';
+  if (p < 1e-300) return '< 1e-300';
   if (p < 0.001) return p.toExponential(1);
   return p.toFixed(3);
 }
@@ -832,6 +832,134 @@ export function KaplanMeierChart({ curves, label, xLabel, showCi = true }: { cur
           </div>
         </foreignObject>
       )}
+    </svg>
+  );
+}
+
+export interface RocSeries {
+  name: string;
+  auc: number;
+  points: [number, number, number][];
+  /** The Youden-optimal point (1 − specificity, sensitivity), marked on the curve. */
+  best?: [number, number];
+}
+
+/** One or more empirical ROC curves on the unit square, with the chance diagonal and a legend. */
+export function RocCurves({ series, label }: { series: RocSeries[]; label: string }) {
+  const [hover, setHover] = useState<{ k: number; i: number } | null>(null);
+  const multi = series.length > 1;
+  const top = multi ? 14 + 16 * Math.ceil(series.length / 2) : 0;
+  const color = (k: number) => (multi ? CATEGORICAL[k % CATEGORICAL.length] : SERIES);
+  const Yp = (v: number) => top + sy(v);
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width;
+    const fy = 1 - (e.clientY - r.top) / r.height;
+    let best = { k: 0, i: 0, d: Infinity };
+    series.forEach((s, k) =>
+      s.points.forEach((p, i) => {
+        const dd = (p[0] - fx) ** 2 + (p[1] - fy) ** 2;
+        if (dd < best.d) best = { k, i, d: dd };
+      }),
+    );
+    setHover({ k: best.k, i: best.i });
+  };
+  const hp = hover ? series[hover.k].points[hover.i] : null;
+  return (
+    <svg viewBox={`0 0 ${W} ${H + top}`} className="viz" role="img" aria-label={label}>
+      {multi &&
+        series.map((s, k) => {
+          const x = M.l + (k % 2) * ((W - M.l) / 2);
+          const y = 12 + 16 * Math.floor(k / 2);
+          const name = s.name.length > 16 ? s.name.slice(0, 15) + '…' : s.name;
+          return (
+            <g key={s.name}>
+              <line x1={x} x2={x + 14} y1={y - 4} y2={y - 4} stroke={color(k)} strokeWidth={2.5} strokeLinecap="round" />
+              <text x={x + 18} y={y} className="viz-label">{name} ({s.auc.toFixed(3)})</text>
+            </g>
+          );
+        })}
+      <g transform={`translate(0 ${top})`}>
+        <UnitAxes xLabel="1 − specificity" yLabel="Sensitivity" />
+        <line x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} stroke={REF} strokeDasharray="4 4" strokeWidth={1} />
+      </g>
+      {series.map((s, k) => (
+        <g key={s.name}>
+          <path d={s.points.map((p, i) => `${i ? 'L' : 'M'}${sx(p[0])},${Yp(p[1])}`).join('')} fill="none" stroke={color(k)} strokeWidth={2} strokeLinejoin="round" />
+          {s.best && <circle cx={sx(s.best[0])} cy={Yp(s.best[1])} r={4} fill="var(--viz-surface)" stroke={color(k)} strokeWidth={2} />}
+        </g>
+      ))}
+      {!multi && series[0] && <text x={sx(0.97)} y={Yp(0.06)} textAnchor="end" className="viz-label">AUC {series[0].auc.toFixed(3)}</text>}
+      {hp && hover && (
+        <g>
+          <circle cx={sx(hp[0])} cy={Yp(hp[1])} r={5} fill={color(hover.k)} stroke="var(--viz-surface)" strokeWidth={2} />
+          <foreignObject x={sx(hp[0]) > W * 0.6 ? sx(hp[0]) - 160 : sx(hp[0]) + 10} y={Math.max(0, Math.min(Yp(hp[1]) - 20, H + top - 74))} width={150} height={70} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div><b>{series[hover.k].name}</b></div>
+              <div>Threshold {Number.isFinite(hp[2]) ? fmt(hp[2]) : 'none'}</div>
+              <div>Sens. {(100 * hp[1]).toFixed(1)}% · Spec. {(100 * (1 - hp[0])).toFixed(1)}%</div>
+            </div>
+          </foreignObject>
+        </g>
+      )}
+      <rect x={sx(0)} y={Yp(1)} width={iw} height={ih} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+    </svg>
+  );
+}
+
+/**
+ * Bland–Altman plot: differences against means, with the bias and 95% limits of agreement
+ * as lines and their confidence intervals as shaded bands.
+ */
+export function BlandAltmanChart({ points, bias, lower, upper, xLabel, yLabel, label }: { points: [number, number][]; bias: [number, number, number]; lower: [number, number, number]; upper: [number, number, number]; xLabel: string; yLabel: string; label: string }) {
+  const fin = points.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (fin.length === 0) return null;
+  const right = 64;
+  const width = W + 30;
+  const pw = width - M.l - right;
+  const xs = fin.map((p) => p[0]);
+  const ys = fin.map((p) => p[1]);
+  let [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+  let [y0, y1] = [Math.min(...ys, lower[1]), Math.max(...ys, upper[2])];
+  const px = (x1 - x0 || 1) * 0.05;
+  const py = (y1 - y0 || 1) * 0.08;
+  x0 -= px;
+  x1 += px;
+  y0 -= py;
+  y1 += py;
+  const X = (v: number) => M.l + ((v - x0) / (x1 - x0)) * pw;
+  const Y = (v: number) => M.t + (1 - (v - y0) / (y1 - y0)) * ih;
+  const band = (v: [number, number, number], key: string) => (
+    <rect key={key} x={M.l} width={pw} y={Y(v[2])} height={Math.max(0.5, Y(v[1]) - Y(v[2]))} fill={SERIES} fillOpacity={0.1} />
+  );
+  const line = (v: [number, number, number], name: string, dash: boolean) => (
+    <g key={name}>
+      <line x1={M.l} x2={M.l + pw} y1={Y(v[0])} y2={Y(v[0])} stroke={dash ? 'var(--viz-text)' : SERIES} strokeWidth={1.5} strokeDasharray={dash ? '5 4' : undefined} />
+      <text x={M.l + pw + 4} y={Y(v[0]) - 2} className="viz-label">{name}</text>
+      <text x={M.l + pw + 4} y={Y(v[0]) + 10} className="viz-label">{tick(Number(v[0].toPrecision(3)))}</text>
+    </g>
+  );
+  return (
+    <svg viewBox={`0 0 ${width} ${H}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {linearAxis(y0, y1).map((t) => (
+          <g key={`y${t}`}>
+            <line x1={M.l} x2={M.l + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={M.l - 6} y={Y(t) + 4} textAnchor="end">{tick(t)}</text>
+          </g>
+        ))}
+        {linearAxis(x0, x1).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={H - M.b + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <text x={M.l + pw / 2} y={H - 4} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
+        <text transform={`translate(12 ${M.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
+      </g>
+      {[band(lower, 'bl'), band(bias, 'bb'), band(upper, 'bu')]}
+      {y0 < 0 && y1 > 0 && <line x1={M.l} x2={M.l + pw} y1={Y(0)} y2={Y(0)} stroke={REF} strokeWidth={1} />}
+      {fin.map((p, i) => (
+        <circle key={i} cx={X(p[0])} cy={Y(p[1])} r={2.4} fill={SERIES} fillOpacity={0.45} />
+      ))}
+      {[line(upper, '+1.96 SD', true), line(bias, 'Bias', false), line(lower, '−1.96 SD', true)]}
     </svg>
   );
 }

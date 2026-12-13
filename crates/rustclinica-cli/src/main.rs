@@ -16,9 +16,10 @@ use std::process::ExitCode;
 const USAGE: &str = "rustclinica — Rust-native clinical ML engine
 
 USAGE:
-  rustclinica sample [external|survival]               Print the synthetic sample dataset (CSV); `external`
+  rustclinica sample [external|survival|diagnostic]    Print the synthetic sample dataset (CSV); `external`
                                                        prints a second hospital's cohort for validation,
-                                                       `survival` a two-year follow-up cohort
+                                                       `survival` a two-year follow-up cohort, `diagnostic`
+                                                       a diagnostic accuracy and agreement study
   rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
   rustclinica config <data>                            Print a suggested pipeline config (JSON)
   rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -322,6 +323,11 @@ fn run(args: &[String]) -> Result<String, String> {
             .to_string()),
         Some("sample") if args.len() == 2 && args[1] == "external" => {
             Ok(rustclinica_engine::sample::generate_external()
+                .trim_end()
+                .to_string())
+        }
+        Some("sample") if args.len() == 2 && args[1] == "diagnostic" => {
+            Ok(rustclinica_engine::sample::generate_diagnostic()
                 .trim_end()
                 .to_string())
         }

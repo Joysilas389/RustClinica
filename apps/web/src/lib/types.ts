@@ -408,7 +408,12 @@ export type AnalysisSpec =
   | { type: 'goodness_of_fit'; variable: string; proportions: Record<string, number> }
   | ({ type: 'regression' } & RegressionSpec)
   | ({ type: 'kaplan_meier' } & SurvivalSpec)
-  | ({ type: 'cox' } & CoxSpec);
+  | ({ type: 'cox' } & CoxSpec)
+  | ({ type: 'diagnostic' } & DiagnosticSpec)
+  | ({ type: 'roc' } & RocSpec)
+  | ({ type: 'kappa' } & KappaSpec)
+  | ({ type: 'bland_altman' } & BlandAltmanSpec)
+  | ({ type: 'icc' } & IccSpec);
 export type AnalysisType = AnalysisSpec['type'];
 
 export interface StatisticsCleaning {
@@ -478,7 +483,12 @@ export type AnalysisOutput =
   | { kind: 'tests'; tests: [string, TestResult][] }
   | ({ kind: 'regression' } & RegressionResult)
   | ({ kind: 'survival' } & SurvivalResult)
-  | ({ kind: 'cox' } & CoxResult);
+  | ({ kind: 'cox' } & CoxResult)
+  | ({ kind: 'diagnostic' } & DiagnosticResult)
+  | ({ kind: 'roc' } & RocResult)
+  | ({ kind: 'kappa' } & KappaResult)
+  | ({ kind: 'bland_altman' } & BlandAltmanResult)
+  | ({ kind: 'icc' } & IccResult);
 export interface AnalysisResult {
   title: string;
   spec: AnalysisSpec;
@@ -639,5 +649,112 @@ export interface CoxResult {
   schoenfeld: [number, number[]][];
   iterations: number;
   converged: boolean;
+  notes: string[];
+}
+
+export type Direction = 'higher' | 'lower';
+export type KappaWeights = 'none' | 'linear' | 'quadratic';
+export interface DiagnosticSpec {
+  test: string;
+  reference: string;
+  test_positive?: string | null;
+  threshold?: number | null;
+  direction?: Direction;
+  reference_positive?: string | null;
+  prevalence?: number | null;
+}
+export interface DiagnosticResult {
+  test: string;
+  reference: string;
+  rule: string;
+  reference_positive: string;
+  true_positive: number;
+  false_positive: number;
+  false_negative: number;
+  true_negative: number;
+  n: number;
+  n_excluded: number;
+  measures: Estimate[];
+  at_prevalence?: Estimate[];
+  notes: string[];
+}
+export interface RocSpec {
+  reference: string;
+  reference_positive?: string | null;
+  markers: string[];
+  directions?: Direction[];
+}
+export interface RocMarker {
+  name: string;
+  direction: Direction;
+  auc: number;
+  se: number;
+  ci: [number, number];
+  points: [number, number, number | null][];
+  youden_threshold: number;
+  youden_sensitivity: number;
+  youden_specificity: number;
+}
+export interface RocResult {
+  reference: string;
+  reference_positive: string;
+  n: number;
+  n_positive: number;
+  n_negative: number;
+  n_excluded: number;
+  markers: RocMarker[];
+  comparisons: { a: string; b: string; difference: Estimate; test: TestResult }[];
+  notes: string[];
+}
+export interface KappaSpec {
+  a: string;
+  b: string;
+  weights: KappaWeights;
+  levels?: string[];
+}
+export interface KappaResult {
+  a: string;
+  b: string;
+  weights: KappaWeights;
+  levels: string[];
+  table: number[][];
+  n: number;
+  n_excluded: number;
+  observed: number;
+  expected: number;
+  kappa: Estimate;
+  se: number;
+  test: TestResult;
+  notes: string[];
+}
+export interface BlandAltmanSpec {
+  a: string;
+  b: string;
+  relative: boolean;
+}
+export interface BlandAltmanResult {
+  a: string;
+  b: string;
+  relative: boolean;
+  n: number;
+  n_excluded: number;
+  bias: Estimate;
+  sd: number;
+  lower: Estimate;
+  upper: Estimate;
+  proportional_bias: TestResult;
+  normality?: TestResult;
+  points: [number, number][];
+  notes: string[];
+}
+export interface IccSpec {
+  raters: string[];
+}
+export interface IccResult {
+  raters: string[];
+  n: number;
+  k: number;
+  n_excluded: number;
+  rows: { kind: string; description: string; value: number; ci: [number, number]; f: number; df1: number; df2: number; p_value: number }[];
   notes: string[];
 }

@@ -286,3 +286,72 @@ mod survival_sample_tests {
         }
     }
 }
+
+pub const DIAGNOSTIC_SEED: u64 = 2029;
+pub const DIAGNOSTIC_ROWS: usize = 400;
+
+/// Generate a synthetic diagnostic-accuracy and method-comparison study as CSV text.
+///
+/// 400 simulated emergency patients assessed for sepsis (reference standard: `sepsis`,
+/// adjudicated, about 30% `yes`). Columns:
+///
+/// * `rapid_test`: a binary point-of-care test (sensitivity about 0.80, specificity about 0.88).
+/// * `lactate_lab`, `lactate_poc`: laboratory and point-of-care lactate (mmol/L). The point-of-care
+///   device reads about 0.15 higher, with a small proportional error, for Bland–Altman.
+/// * `crp`, `procalcitonin`: continuous markers, higher in sepsis, for ROC analysis.
+/// * `triage_a`, `triage_b`: two clinicians' 1–5 acuity ratings, for weighted kappa.
+/// * `resp_rate_1` to `resp_rate_3`: three nurses' respiratory-rate counts, for the ICC.
+///
+/// About 3% of procalcitonin values are missing. Entirely simulated.
+pub fn generate_diagnostic() -> String {
+    let mut rng = Rng::new(DIAGNOSTIC_SEED);
+    let mut out = String::from("patient_id,age,sepsis,rapid_test,lactate_lab,lactate_poc,crp,procalcitonin,triage_a,triage_b,resp_rate_1,resp_rate_2,resp_rate_3\n");
+    for i in 0..DIAGNOSTIC_ROWS {
+        let age = (25.0 + 60.0 * rng.next_f64()).round();
+        let sepsis = rng.next_f64() < 0.3;
+        let s = if sepsis { 1.0 } else { 0.0 };
+        let rapid = rng.next_f64() < if sepsis { 0.8 } else { 0.12 };
+        let lactate = r1((0.3 + 0.35 * rng.normal() + 0.7 * s).exp());
+        let poc = r1(lactate * 1.04 + 0.1 + 0.25 * rng.normal());
+        let crp = r1((3.0 + 0.9 * rng.normal() + 1.1 * s).exp().min(400.0));
+        let pct = r2((-1.2 + 1.0 * rng.normal() + 1.8 * s).exp());
+        let acuity = 3.0 - 1.2 * s + 0.9 * rng.normal();
+        let ta = acuity.round().clamp(1.0, 5.0);
+        let tb = (acuity + 0.6 * rng.normal()).round().clamp(1.0, 5.0);
+        let rr = 16.0 + 6.0 * s + 3.5 * rng.normal();
+        let nurse = |rng: &mut Rng, bias: f64| (rr + bias + 1.2 * rng.normal()).round().max(6.0);
+        let (n1, n2, n3) = (
+            nurse(&mut rng, 0.0),
+            nurse(&mut rng, 1.0),
+            nurse(&mut rng, -0.5),
+        );
+        let pct = if rng.next_f64() < 0.03 {
+            "NA".to_string()
+        } else {
+            format!("{pct}")
+        };
+        let _ = writeln!(
+            out,
+            "DX-{:04},{age},{},{},{lactate},{poc},{crp},{pct},{ta},{tb},{n1},{n2},{n3}",
+            i + 1,
+            if sepsis { "yes" } else { "no" },
+            if rapid { "positive" } else { "negative" },
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod diagnostic_sample_tests {
+    use super::*;
+
+    #[test]
+    fn diagnostic_sample_is_deterministic() {
+        let a = generate_diagnostic();
+        assert_eq!(a, generate_diagnostic());
+        assert_eq!(a.lines().count(), DIAGNOSTIC_ROWS + 1);
+        let septic =
+            a.lines().filter(|l| l.contains(",yes,")).count() as f64 / DIAGNOSTIC_ROWS as f64;
+        assert!((0.2..0.4).contains(&septic), "{septic}");
+    }
+}

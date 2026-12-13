@@ -91,7 +91,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 04 Clinical Data Engineering | `rustclinica-data::ingest` (CSV) | Done (CSV only) |
 | 05 Data Quality | `rustclinica-quality` assess/clean, plausibility rules | Done |
 | 07 Preprocessing & Features | `rustclinica-features` split/impute/encode/scale | Done |
-| 08 Statistical Computing | descriptive stats, Wilson, Hanley–McNeil, calibration; Statistical Studio parts 1–3 (`rustclinica-stats`: tests, Table 1, regression, survival, plans, exports) | Parts 1–3 done (Phase 3) |
+| 08 Statistical Computing | descriptive stats, Wilson, Hanley–McNeil, calibration; Statistical Studio parts 1–4 (`rustclinica-stats`: tests, Table 1, regression, survival, diagnostic accuracy and agreement, plans, exports) | Parts 1–4 done (Phase 3) |
 | 09 Classical ML | logistic regression (IRLS), CART | Done |
 | 15 Explainable AI | permutation importance, local explanations | Done |
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
