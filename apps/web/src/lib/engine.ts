@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { ExperimentRecord, Inspection, PipelineConfig, ReproductionReport, SignatureCheck, ValidationReport } from './types';
+import type { ExperimentRecord, Inspection, PipelineConfig, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -19,6 +19,12 @@ function parse<T>(json: string): T {
     throw new EngineError(String(v.error));
   }
   return v as T;
+}
+
+// Functions that return text on success and a JSON {"error": ...} object on failure.
+function textOrThrow(s: string): string {
+  if (s.startsWith('{"error"')) parse<unknown>(s);
+  return s;
 }
 
 // The exact JSON text the engine produced for each record. Re-serialising a parsed record in
@@ -61,6 +67,24 @@ export const engine = {
   verifySignature: (r: ExperimentRecord, signatureJson: string, trusted: string[]) =>
     parse<SignatureCheck>(wasm.verify_signature(recordJson(r), signatureJson, JSON.stringify(trusted))),
   checkRecord: (json: string) => parse<{ intact: boolean; results_sha256: string; recomputed: string }>(wasm.check_record(json)),
+  /** Statistical Studio: the suggested plan (Table 1 by the likely outcome) for a dataset. */
+  suggestStatistics: (d: DataInput) =>
+    parse<StatisticsConfig>(d.kind === 'csv' ? wasm.suggest_statistics(d.text) : wasm.suggest_statistics_parquet(d.bytes)),
+  /** Statistical Studio: run an analysis plan in Rust. */
+  analyzeStatistics: (d: DataInput, cfg: StatisticsConfig) => {
+    const c = JSON.stringify(cfg);
+    const json = d.kind === 'csv' ? wasm.analyze_statistics(d.text, c) : wasm.analyze_statistics_parquet(d.bytes, c);
+    const r = parse<StatisticsReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  /** The engine's own JSON for a statistics report. */
+  reportJson: (r: StatisticsReport) => rawJson.get(r) ?? JSON.stringify(r),
+  /** The whole report as Markdown, rendered in Rust. */
+  statisticsMarkdown: (r: StatisticsReport) => textOrThrow(wasm.statistics_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  /** A Table 1 result in a publication format, rendered in Rust. */
+  tableOneExport: (r: StatisticsReport, index: number, format: 'markdown' | 'html' | 'latex' | 'csv') =>
+    textOrThrow(wasm.table_one_export(rawJson.get(r) ?? JSON.stringify(r), index, format)),
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {
     const r = recordJson(record);

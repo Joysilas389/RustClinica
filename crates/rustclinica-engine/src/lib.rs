@@ -14,6 +14,7 @@ pub mod cv;
 pub mod pipeline;
 pub mod sample;
 pub mod signing;
+pub mod statistics;
 pub mod validation;
 
 pub use config::{default_config, PipelineConfig, TuningConfig};
@@ -23,4 +24,8 @@ pub use pipeline::{
     ReproductionReport,
 };
 pub use signing::{verify_record, RecordSignature, RecordSigner, SignatureCheck, SignedStatement};
+pub use statistics::{
+    analyze, analyze_source, default_statistics_config, statistics_hash, statistics_markdown,
+    StatisticsConfig, StatisticsReport,
+};
 pub use validation::{validate_model, validate_model_source, ValidationReport};

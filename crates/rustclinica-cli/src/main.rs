@@ -3,7 +3,9 @@
 //! Data files ending in `.parquet` are read as Apache Parquet; anything else is read as CSV.
 
 use rustclinica_engine::signing::{self, RecordSignature, RecordSigner, SignatureCheck};
-use rustclinica_engine::verify_record;
+use rustclinica_engine::{
+    analyze_source, default_statistics_config, verify_record, StatisticsConfig,
+};
 use rustclinica_engine::{
     default_config, inspect_source, run_pipeline_source, verify_reproduction_source, DataSource,
     ExperimentRecord, PipelineConfig,
@@ -22,6 +24,12 @@ USAGE:
                                                        --save also stores it in the experiment store
   rustclinica reproduce <data> <record.json | id>      Re-run a recorded or saved experiment and compare hashes
   rustclinica validate <data> <record.json | id>       Externally validate a developed model on new patients (JSON)
+  rustclinica stats <data> [plan.json]                 Statistical analyses (Table 1, tests, correlations…) as JSON;
+                                                       without a plan, Table 1 by the likely outcome
+  rustclinica stats-report <data> [plan.json]          The same analyses as a Markdown report
+  rustclinica stats-plan <data>                        Print the suggested statistics plan (JSON) to edit
+  rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
+                                                       F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
   rustclinica experiments show <id>                    Print a saved record (integrity-checked)
   rustclinica experiments compare <id> <id>            Configuration and test-metric differences
@@ -339,6 +347,80 @@ fn run(args: &[String]) -> Result<String, String> {
             s(&v)
         }
         Some("keygen") if args.len() == 2 => keygen(&args[1]),
+        Some("stats-plan") if args.len() == 2 => {
+            let input = read_data(&args[1])?;
+            let (d, _) = input.source().load().map_err(|e| e.to_string())?;
+            s(&default_statistics_config(&d))
+        }
+        Some(cmd @ ("stats" | "stats-report")) if (2..=3).contains(&args.len()) => {
+            let input = read_data(&args[1])?;
+            let cfg: StatisticsConfig = match args.get(2) {
+                Some(p) => {
+                    serde_json::from_str(&read(p)?).map_err(|e| format!("invalid plan: {e}"))?
+                }
+                None => {
+                    let (d, _) = input.source().load().map_err(|e| e.to_string())?;
+                    default_statistics_config(&d)
+                }
+            };
+            let r = analyze_source(input.source(), &cfg).map_err(|e| e.to_string())?;
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            eprintln!(
+                "report {}  results {}",
+                &r.report_id[..12],
+                &r.results_sha256[..12]
+            );
+            if cmd == "stats-report" {
+                Ok(rustclinica_engine::statistics_markdown(&r))
+            } else {
+                s(&r)
+            }
+        }
+        Some("table1") if args.len() >= 2 => {
+            let mut rest: Vec<String> = args[2..].to_vec();
+            let mut format = rustclinica_stats::table_one::TableFormat::Markdown;
+            if let Some(i) = rest.iter().position(|a| a == "--format") {
+                let f = rest
+                    .get(i + 1)
+                    .ok_or("--format needs a value: markdown, html, latex or csv")?;
+                format =
+                    serde_json::from_value(serde_json::Value::String(f.clone())).map_err(|_| {
+                        format!("unknown format '{f}': use markdown, html, latex or csv")
+                    })?;
+                rest.drain(i..i + 2);
+            }
+            if rest.len() > 1 {
+                return Err(
+                    "usage: rustclinica table1 <data> [group] [--format markdown|html|latex|csv]"
+                        .into(),
+                );
+            }
+            let input = read_data(&args[1])?;
+            let (d, _) = input.source().load().map_err(|e| e.to_string())?;
+            let mut cfg = default_statistics_config(&d);
+            if let (Some(g), Some(rustclinica_stats::analysis::AnalysisSpec::TableOne(t))) =
+                (rest.first(), cfg.plan.analyses.first_mut())
+            {
+                t.group = Some(g.clone());
+            }
+            let r = analyze_source(input.source(), &cfg).map_err(|e| e.to_string())?;
+            match r.results.first().map(|x| &x.output) {
+                Some(rustclinica_stats::analysis::AnalysisOutput::TableOne(t)) => {
+                    Ok(rustclinica_stats::table_one::render(t, format))
+                }
+                _ => Err(r
+                    .trace
+                    .steps
+                    .iter()
+                    .flat_map(|s| s.warnings.clone())
+                    .collect::<Vec<_>>()
+                    .join("\n")),
+            }
+        }
         Some("sign") => sign(&args[1..]),
         Some("version") => Ok(format!("rustclinica {}", env!("CARGO_PKG_VERSION"))),
         Some("inspect") if args.len() == 2 => {

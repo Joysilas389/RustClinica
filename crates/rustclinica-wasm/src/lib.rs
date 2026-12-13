@@ -186,3 +186,73 @@ pub fn verify_signature(record_json: &str, signature_json: &str, trusted_json: &
     };
     ok(&rustclinica_engine::verify_record(&rec, &sig, &trusted))
 }
+
+/// Suggested Statistical Studio plan for a CSV dataset (Table 1 by the likely outcome).
+#[wasm_bindgen]
+pub fn suggest_statistics(csv: &str) -> String {
+    match DataSource::Csv(csv).load() {
+        Ok((d, _)) => ok(&rustclinica_engine::default_statistics_config(&d)),
+        Err(e) => err(e),
+    }
+}
+
+/// Suggested Statistical Studio plan for a Parquet dataset.
+#[wasm_bindgen]
+pub fn suggest_statistics_parquet(bytes: &[u8]) -> String {
+    match DataSource::Parquet(bytes).load() {
+        Ok((d, _)) => ok(&rustclinica_engine::default_statistics_config(&d)),
+        Err(e) => err(e),
+    }
+}
+
+fn run_statistics(src: DataSource, config_json: &str) -> String {
+    let cfg: rustclinica_engine::StatisticsConfig = match serde_json::from_str(config_json) {
+        Ok(c) => c,
+        Err(e) => return err(format!("invalid statistics plan: {e}")),
+    };
+    match rustclinica_engine::analyze_source(src, &cfg) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e),
+    }
+}
+
+/// Run a Statistical Studio plan on CSV text. Returns a `StatisticsReport`.
+#[wasm_bindgen]
+pub fn analyze_statistics(csv: &str, config_json: &str) -> String {
+    run_statistics(DataSource::Csv(csv), config_json)
+}
+
+/// Run a Statistical Studio plan on Parquet bytes.
+#[wasm_bindgen]
+pub fn analyze_statistics_parquet(bytes: &[u8], config_json: &str) -> String {
+    run_statistics(DataSource::Parquet(bytes), config_json)
+}
+
+/// A Statistical Studio report as Markdown (provenance header, Table 1, every test).
+#[wasm_bindgen]
+pub fn statistics_markdown(report_json: &str) -> String {
+    match serde_json::from_str::<rustclinica_engine::StatisticsReport>(report_json) {
+        Ok(r) => rustclinica_engine::statistics_markdown(&r),
+        Err(e) => err(format!("invalid statistics report: {e}")),
+    }
+}
+
+/// Table 1 from a Statistical Studio report in a publication format
+/// (`markdown`, `html`, `latex` or `csv`). `index` is the result's position in the report.
+#[wasm_bindgen]
+pub fn table_one_export(report_json: &str, index: usize, format: &str) -> String {
+    use rustclinica_stats::analysis::AnalysisOutput;
+    use rustclinica_stats::table_one::{render, TableFormat};
+    let r: rustclinica_engine::StatisticsReport = match serde_json::from_str(report_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid statistics report: {e}")),
+    };
+    let f: TableFormat = match serde_json::from_value(serde_json::Value::String(format.into())) {
+        Ok(f) => f,
+        Err(_) => return err(format!("unknown table format '{format}'")),
+    };
+    match r.results.get(index).map(|x| &x.output) {
+        Some(AnalysisOutput::TableOne(t)) => render(t, f),
+        _ => err(format!("result {index} is not a Table 1")),
+    }
+}

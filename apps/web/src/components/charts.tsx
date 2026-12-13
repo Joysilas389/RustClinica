@@ -255,3 +255,286 @@ export function ForestPlot({ rows, reference, referenceLabel, label, metric }: {
     </svg>
   );
 }
+
+export interface BoxRow {
+  name: string;
+  n: number;
+  min: number | null;
+  q1: number | null;
+  median: number | null;
+  q3: number | null;
+  max: number | null;
+  mean: number | null;
+  sd: number | null;
+}
+
+/** Five-number summary per group (range whisker, IQR box, median tick, mean dot) on a shared axis. */
+export function BoxSummaryChart({ rows, label, unit }: { rows: BoxRow[]; label: string; unit: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const vals = rows.flatMap((r) => [r.min, r.max]).filter((v): v is number => v !== null && Number.isFinite(v));
+  if (vals.length === 0) return null;
+  let lo = Math.min(...vals);
+  let hi = Math.max(...vals);
+  if (hi === lo) {
+    lo -= 1;
+    hi += 1;
+  }
+  const pad = (hi - lo) * 0.04;
+  lo -= pad;
+  hi += pad;
+  const left = 92;
+  const right = 14;
+  const width = 360;
+  const rowH = 34;
+  const top = 10;
+  const height = top + rows.length * rowH + 34;
+  const x = (v: number) => left + ((v - lo) / (hi - lo)) * (width - left - right);
+  const step = niceStep((hi - lo) / 4);
+  const axis: number[] = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi + 1e-9; t += step) axis.push(Number(t.toPrecision(12)));
+  const dig = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step)));
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {axis.map((t) => (
+          <g key={t}>
+            <line x1={x(t)} x2={x(t)} y1={top} y2={top + rows.length * rowH} className="viz-grid" />
+            <text x={x(t)} y={top + rows.length * rowH + 14} textAnchor="middle">{t.toFixed(dig)}</text>
+          </g>
+        ))}
+        <text x={left + (width - left - right) / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">{unit}</text>
+      </g>
+      {rows.map((r, i) => {
+        const cy = top + i * rowH + rowH / 2;
+        const name = r.name.length > 14 ? r.name.slice(0, 13) + '…' : r.name;
+        const ok = r.min !== null && r.max !== null && r.q1 !== null && r.q3 !== null && r.median !== null;
+        return (
+          <g key={r.name + i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+            {hover === i && <rect x={0} y={cy - rowH / 2} width={width} height={rowH} fill="var(--viz-hover)" />}
+            <text x={left - 8} y={cy + 4} textAnchor="end" className="viz-label">{name}</text>
+            {ok && (
+              <>
+                <line x1={x(r.min!)} x2={x(r.max!)} y1={cy} y2={cy} stroke={SERIES} strokeWidth={1.5} strokeOpacity={0.55} />
+                <rect x={x(r.q1!)} y={cy - 8} width={Math.max(2, x(r.q3!) - x(r.q1!))} height={16} rx={4} fill={SERIES} fillOpacity={0.18} stroke={SERIES} strokeWidth={1.5} />
+                <line x1={x(r.median!)} x2={x(r.median!)} y1={cy - 8} y2={cy + 8} stroke={SERIES} strokeWidth={2.5} />
+                {r.mean !== null && <circle cx={x(r.mean)} cy={cy} r={4} fill="var(--viz-surface)" stroke="var(--viz-text)" strokeWidth={1.5} />}
+              </>
+            )}
+            <rect x={0} y={cy - rowH / 2} width={width} height={rowH} fill="transparent" />
+          </g>
+        );
+      })}
+      {hover !== null && (
+        <foreignObject x={hover !== null && rows[hover].median !== null && x(rows[hover].median!) > width * 0.6 ? 8 : width - 178} y={Math.max(0, Math.min(top + hover * rowH - 30, height - 92))} width={170} height={90} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div><b>{rows[hover].name}</b> · n = {rows[hover].n}</div>
+            <div>Median {fmt(rows[hover].median, 2)} [IQR {fmt(rows[hover].q1, 2)}–{fmt(rows[hover].q3, 2)}]</div>
+            <div>Mean {fmt(rows[hover].mean, 2)} (SD {fmt(rows[hover].sd, 2)})</div>
+            <div>Range {fmt(rows[hover].min, 2)}–{fmt(rows[hover].max, 2)}</div>
+          </div>
+        </foreignObject>
+      )}
+    </svg>
+  );
+}
+
+function niceStep(raw: number): number {
+  if (!(raw > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / p;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+}
+
+/** Categorical slots in fixed order (reference palette); identity never depends on rank. */
+export const CATEGORICAL = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+
+/** Standardised mean differences per variable (a "love plot"), with the 0.1 balance threshold. */
+export function SmdPlot({ rows, label }: { rows: { name: string; smd: number }[]; label: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const left = 120;
+  const right = 16;
+  const width = 400;
+  const rowH = 22;
+  const top = 10;
+  const height = top + rows.length * rowH + 36;
+  const max = Math.max(0.5, ...rows.map((r) => r.smd)) * 1.05;
+  const x = (v: number) => left + (v / max) * (width - left - right);
+  const step = niceStep(max / 4);
+  const axis: number[] = [];
+  for (let t = 0; t <= max + 1e-9; t += step) axis.push(Number(t.toPrecision(10)));
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {axis.map((t) => (
+          <g key={t}>
+            <line x1={x(t)} x2={x(t)} y1={top} y2={top + rows.length * rowH} className="viz-grid" />
+            <text x={x(t)} y={top + rows.length * rowH + 14} textAnchor="middle">{t.toFixed(step < 0.1 ? 2 : 1)}</text>
+          </g>
+        ))}
+        <text x={left + (width - left - right) / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">Absolute standardised mean difference</text>
+      </g>
+      <line x1={x(0.1)} x2={x(0.1)} y1={top - 4} y2={top + rows.length * rowH} stroke={REF} strokeDasharray="4 4" strokeWidth={1}>
+        <title>0.1: conventional threshold for a meaningful imbalance</title>
+      </line>
+      {rows.map((r, i) => {
+        const cy = top + i * rowH + rowH / 2;
+        const name = r.name.length > 18 ? r.name.slice(0, 17) + '…' : r.name;
+        return (
+          <g key={r.name} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+            {hover === i && <rect x={0} y={cy - rowH / 2} width={width} height={rowH} fill="var(--viz-hover)" />}
+            <text x={left - 8} y={cy + 4} textAnchor="end" className="viz-label">{name}</text>
+            <line x1={x(0)} x2={x(r.smd)} y1={cy} y2={cy} stroke={SERIES} strokeWidth={2} strokeOpacity={0.35} />
+            <circle cx={x(r.smd)} cy={cy} r={4.5} fill={r.smd >= 0.1 ? SERIES : 'var(--viz-surface)'} stroke={SERIES} strokeWidth={2} />
+            {hover === i && <text x={Math.min(x(r.smd) + 9, width - 40)} y={cy + 4} className="viz-label">{r.smd.toFixed(3)}</text>}
+            <rect x={0} y={cy - rowH / 2} width={width} height={rowH} fill="transparent" />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** 100% stacked horizontal bars: the column variable's distribution within each row level. */
+export function StackedProportions({ rows, levels, label, legendTitle }: { rows: { name: string; counts: number[] }[]; levels: string[]; label: string; legendTitle: string }) {
+  const [hover, setHover] = useState<{ r: number; k: number } | null>(null);
+  const left = 92;
+  const right = 14;
+  const width = 360;
+  const rowH = 30;
+  const legendH = 22;
+  const top = legendH + 8;
+  const height = top + rows.length * rowH + 34;
+  const iw = width - left - right;
+  const x = (v: number) => left + v * iw;
+  let lx = left;
+  const legend = levels.map((l, k) => {
+    const item = { l, k, x: lx };
+    lx += 22 + Math.min(l.length, 12) * 6.2;
+    return item;
+  });
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <text x={left - 8} y={14} textAnchor="end" className="viz-axis">{legendTitle}</text>
+      {legend.map((it) => (
+        <g key={it.l}>
+          <rect x={it.x} y={5} width={10} height={10} rx={2} fill={CATEGORICAL[it.k % CATEGORICAL.length]} />
+          <text x={it.x + 14} y={14} className="viz-label">{it.l.length > 12 ? it.l.slice(0, 11) + '…' : it.l}</text>
+        </g>
+      ))}
+      <g className="viz-axis">
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={x(t)} x2={x(t)} y1={top} y2={top + rows.length * rowH} className="viz-grid" />
+            <text x={x(t)} y={top + rows.length * rowH + 14} textAnchor="middle">{Math.round(t * 100)}%</text>
+          </g>
+        ))}
+        <text x={left + iw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">Share of row</text>
+      </g>
+      {rows.map((r, i) => {
+        const cy = top + i * rowH + rowH / 2;
+        const total = r.counts.reduce((a, b) => a + b, 0) || 1;
+        let acc = 0;
+        const name = r.name.length > 14 ? r.name.slice(0, 13) + '…' : r.name;
+        return (
+          <g key={r.name}>
+            <text x={left - 8} y={cy + 4} textAnchor="end" className="viz-label">{name}</text>
+            {r.counts.map((c, k) => {
+              const x0 = x(acc / total);
+              acc += c;
+              const w = Math.max(0, x(acc / total) - x0 - (k < r.counts.length - 1 ? 2 : 0));
+              return (
+                <rect key={k} x={x0} y={cy - 9} width={w} height={18} rx={k === 0 || k === r.counts.length - 1 ? 3 : 0} fill={CATEGORICAL[k % CATEGORICAL.length]} opacity={hover && (hover.r !== i || hover.k !== k) ? 0.55 : 1} onMouseEnter={() => setHover({ r: i, k })} onMouseLeave={() => setHover(null)} />
+              );
+            })}
+          </g>
+        );
+      })}
+      {hover && (
+        <foreignObject x={width - 176} y={Math.max(0, Math.min(top + hover.r * rowH - 40, height - 62))} width={170} height={58} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div><b>{rows[hover.r].name}</b> · {levels[hover.k]}</div>
+            <div>{rows[hover.r].counts[hover.k]} of {rows[hover.r].counts.reduce((a, b) => a + b, 0)} ({((100 * rows[hover.r].counts[hover.k]) / (rows[hover.r].counts.reduce((a, b) => a + b, 0) || 1)).toFixed(1)}%)</div>
+          </div>
+        </foreignObject>
+      )}
+    </svg>
+  );
+}
+
+function mix(a: string, b: string, t: number): string {
+  const p = (h: string, i: number) => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16);
+  const c = [0, 1, 2].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t));
+  return `rgb(${c.join(',')})`;
+}
+
+/** Diverging fill for a correlation in [-1, 1]: red (negative), gray (0), blue (positive). */
+export function divergingFill(r: number): string {
+  const t = Math.min(1, Math.abs(r));
+  return r >= 0 ? mix('#efefef', '#1b64be', t) : mix('#efefef', '#c62f30', t);
+}
+
+/** Correlation matrix as a heatmap with the coefficient in each cell. */
+export function CorrelationHeatmap({ variables, value, pValue, label, symbol }: { variables: string[]; value: (a: number, b: number) => number | null; pValue: (a: number, b: number) => number | null; label: string; symbol: string }) {
+  const [hover, setHover] = useState<[number, number] | null>(null);
+  const n = variables.length;
+  const left = 96;
+  const top = 12;
+  const cell = Math.max(28, Math.min(56, 300 / Math.max(1, n)));
+  const width = left + n * cell + 60;
+  const legendY = top + n * cell + 64;
+  const height = legendY + 30;
+  const short = (s: string) => (s.length > 13 ? s.slice(0, 12) + '…' : s);
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      {variables.map((v, i) => (
+        <g key={v}>
+          <text x={left - 8} y={top + i * cell + cell / 2 + 4} textAnchor="end" className="viz-label">{short(v)}</text>
+          <text transform={`translate(${left + i * cell + cell / 2} ${top + n * cell + 8}) rotate(40)`} className="viz-label">{short(v)}</text>
+        </g>
+      ))}
+      {variables.map((_, i) =>
+        variables.map((__, j) => {
+          const diag = i === j;
+          const r = diag ? 1 : value(i, j);
+          const fill = diag ? '#f7f7f7' : r === null ? '#ffffff' : divergingFill(r);
+          const dark = !diag && r !== null && Math.abs(r) > 0.55;
+          return (
+            <g key={`${i}-${j}`} onMouseEnter={() => setHover([i, j])} onMouseLeave={() => setHover(null)}>
+              <rect x={left + j * cell + 1} y={top + i * cell + 1} width={cell - 2} height={cell - 2} rx={3} fill={fill} stroke={hover && hover[0] === i && hover[1] === j ? 'var(--viz-text)' : 'none'} strokeWidth={1.5} />
+              <text x={left + j * cell + cell / 2} y={top + i * cell + cell / 2 + 4} textAnchor="middle" fontSize={cell < 36 ? 9 : 11} fill={dark ? '#ffffff' : diag ? '#9c9c9c' : 'var(--viz-text)'}>
+                {r === null ? '—' : r.toFixed(2)}
+              </text>
+            </g>
+          );
+        }),
+      )}
+      <defs>
+        <linearGradient id="corr-legend" x1="0" x2="1">
+          <stop offset="0%" stopColor={divergingFill(-1)} />
+          <stop offset="50%" stopColor={divergingFill(0)} />
+          <stop offset="100%" stopColor={divergingFill(1)} />
+        </linearGradient>
+      </defs>
+      <rect x={left} y={legendY} width={n * cell} height={8} rx={2} fill="url(#corr-legend)" />
+      <g className="viz-axis">
+        <text x={left} y={legendY + 22} textAnchor="start">−1</text>
+        <text x={left + (n * cell) / 2} y={legendY + 22} textAnchor="middle">0 ({symbol})</text>
+        <text x={left + n * cell} y={legendY + 22} textAnchor="end">1</text>
+      </g>
+      {hover && hover[0] !== hover[1] && (
+        <foreignObject x={Math.max(0, Math.min(left + hover[1] * cell, width - 170))} y={Math.max(0, top + hover[0] * cell - 56)} width={168} height={54} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div><b>{variables[hover[0]]} × {variables[hover[1]]}</b></div>
+            <div>{symbol} = {fmt(value(hover[0], hover[1]), 3)} · p = {pValue(hover[0], hover[1]) === null ? '—' : formatPValue(pValue(hover[0], hover[1])!)}</div>
+          </div>
+        </foreignObject>
+      )}
+    </svg>
+  );
+}
+
+export function formatPValue(p: number): string {
+  if (p === 0) return '< 1e-300';
+  if (p < 0.001) return p.toExponential(1);
+  return p.toFixed(3);
+}

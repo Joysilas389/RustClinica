@@ -1,0 +1,715 @@
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { useStore } from '../../lib/store';
+import { engine } from '../../lib/engine';
+import { EmptyState, PageHeader, Stat } from '../../components/ui';
+import Figure from '../../components/Figure';
+import TraceView from '../../components/TraceView';
+import { BoxSummaryChart, CorrelationHeatmap, SmdPlot, StackedProportions, formatPValue } from '../../components/charts';
+import { download, shortHash } from '../../lib/format';
+import type {
+  Adjustment,
+  AnalysisResult,
+  AnalysisSpec,
+  AnalysisType,
+  AssociationMethod,
+  ColumnProfile,
+  CorrelationMethod,
+  Estimate,
+  GroupMethod,
+  PairedMethod,
+  StatisticsConfig,
+  StatisticsReport,
+  TableOne,
+  TestResult,
+} from '../../lib/types';
+
+// Statistical Studio: build an analysis plan, run it in the Rust engine, read and export the
+// results. Every number on this page comes from crates/rustclinica-stats via WebAssembly.
+
+const ADJUSTMENTS: [Adjustment, string][] = [
+  ['none', 'None'],
+  ['holm', 'Holm (family-wise error)'],
+  ['bonferroni', 'Bonferroni (family-wise error)'],
+  ['hochberg', 'Hochberg (family-wise error)'],
+  ['benjamini_hochberg', 'Benjamini–Hochberg (false discovery rate)'],
+  ['benjamini_yekutieli', 'Benjamini–Yekutieli (FDR, any dependence)'],
+];
+
+const TYPES: { type: AnalysisType; label: string; icon: string; hint: string }[] = [
+  { type: 'table_one', label: 'Table 1 (baseline characteristics)', icon: 'bi-table', hint: 'Summary of every variable by group, with tests and standardised mean differences.' },
+  { type: 'compare_groups', label: 'Compare a measurement between groups', icon: 'bi-bar-chart-steps', hint: 't-test, Mann–Whitney, ANOVA, Welch ANOVA or Kruskal–Wallis.' },
+  { type: 'paired', label: 'Paired measurements', icon: 'bi-arrow-left-right', hint: 'Paired t-test or Wilcoxon signed-rank test (before and after, two methods).' },
+  { type: 'one_sample', label: 'One measurement against a reference value', icon: 'bi-bullseye', hint: 'One-sample t-test or Wilcoxon signed-rank test.' },
+  { type: 'association', label: 'Association of two categorical variables', icon: 'bi-grid-3x3', hint: 'Chi-square or Fisher exact test, with risk difference, risk ratio and odds ratio for 2×2 tables.' },
+  { type: 'mcnemar', label: 'Paired binary outcomes', icon: 'bi-toggles', hint: "McNemar's test (exact for few discordant pairs)." },
+  { type: 'correlation', label: 'Correlation matrix', icon: 'bi-diagram-3', hint: 'Pearson, Spearman or Kendall, with p-values and intervals.' },
+  { type: 'normality', label: 'Normality check', icon: 'bi-bell', hint: 'Shapiro–Wilk for each variable, overall or within groups.' },
+  { type: 'equal_variances', label: 'Equal variances', icon: 'bi-distribute-vertical', hint: "Levene's test (Brown–Forsythe, median-centred)." },
+  { type: 'proportion', label: 'Proportion against a reference', icon: 'bi-percent', hint: 'Exact binomial test with Clopper–Pearson and Wilson intervals.' },
+  { type: 'goodness_of_fit', label: 'Distribution against expected proportions', icon: 'bi-pie-chart', hint: 'Chi-square goodness-of-fit test.' },
+];
+const typeInfo = (t: AnalysisType) => TYPES.find((x) => x.type === t)!;
+
+const GROUP_METHODS: [GroupMethod, string][] = [
+  ['auto', 'Automatic (by normality and group size)'],
+  ['welch_t', 'Welch t-test (2 groups)'],
+  ['student_t', "Student's t-test (2 groups, equal variances)"],
+  ['mann_whitney', 'Mann–Whitney U (2 groups)'],
+  ['welch_anova', 'Welch ANOVA (2+ groups)'],
+  ['anova', 'One-way ANOVA (2+ groups, equal variances)'],
+  ['kruskal_wallis', 'Kruskal–Wallis (2+ groups)'],
+];
+const PAIRED_METHODS: [PairedMethod, string][] = [
+  ['paired_t', 't-test'],
+  ['wilcoxon', 'Wilcoxon signed-rank'],
+];
+const ASSOC_METHODS: [AssociationMethod, string][] = [
+  ['auto', 'Automatic (Fisher when expected counts are small)'],
+  ['chi_square', 'Chi-square'],
+  ['fisher', 'Fisher exact (2×2)'],
+];
+const CORR_METHODS: [CorrelationMethod, string][] = [
+  ['pearson', 'Pearson (linear)'],
+  ['spearman', 'Spearman (rank, monotonic)'],
+  ['kendall', 'Kendall tau-b (rank, robust to ties)'],
+];
+
+function describe(s: AnalysisSpec): string {
+  switch (s.type) {
+    case 'table_one':
+      return s.group ? `Table 1 by ${s.group}` : 'Table 1 (whole cohort)';
+    case 'compare_groups':
+      return `${s.variable} by ${s.group}`;
+    case 'paired':
+      return `${s.first} vs ${s.second} (paired)`;
+    case 'one_sample':
+      return `${s.variable} vs ${s.mu}`;
+    case 'association':
+      return `${s.row} × ${s.column}`;
+    case 'mcnemar':
+      return `${s.first} vs ${s.second} (paired binary)`;
+    case 'correlation':
+      return `${s.method} correlation of ${s.variables.join(', ')}`;
+    case 'normality':
+      return `Normality of ${s.variables.join(', ')}${s.group ? ` by ${s.group}` : ''}`;
+    case 'equal_variances':
+      return `Variance of ${s.variable} by ${s.group}`;
+    case 'proportion':
+      return `P(${s.variable} = ${s.level}) vs ${s.p0}`;
+    case 'goodness_of_fit':
+      return `Distribution of ${s.variable}`;
+  }
+}
+
+const num = (v: number | null | undefined, d = 3) => {
+  if (v === null || v === undefined || Number.isNaN(v)) return '—';
+  if (v !== 0 && (Math.abs(v) < 0.001 || Math.abs(v) >= 1e6)) return v.toExponential(2);
+  return Number(v.toFixed(d)).toString();
+};
+const estText = (e: Estimate | null | undefined) =>
+  !e ? '—' : e.ci ? `${num(e.value)} (${num(e.ci[0])} to ${num(e.ci[1])})` : num(e.value);
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'figure';
+
+// ---------------------------------------------------------------- plan builder
+
+function MultiToggle({ options, value, onChange, label }: { options: string[]; value: string[]; onChange: (v: string[]) => void; label: string }) {
+  return (
+    <div className="d-flex flex-wrap gap-1" role="group" aria-label={label}>
+      {options.map((o) => {
+        const on = value.includes(o);
+        return (
+          <button key={o} type="button" className={`btn chip-toggle ${on ? 'btn-primary' : 'btn-outline-secondary'}`} aria-pressed={on} onClick={() => onChange(on ? value.filter((v) => v !== o) : [...value, o])}>
+            {o}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Select<T extends string>({ id, label, value, options, onChange }: { id: string; label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="mb-2">
+      <label className="form-label small mb-1" htmlFor={id}>{label}</label>
+      <select id={id} className="form-select form-select-sm" value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </div>
+  );
+}
+
+interface Columns {
+  all: ColumnProfile[];
+  numeric: string[];
+  groupable: string[];
+  binary: string[];
+  levels: (c: string) => string[];
+}
+
+function useColumns(profiles: ColumnProfile[]): Columns {
+  return useMemo(() => {
+    const numeric = profiles.filter((c) => c.kind === 'numeric' && c.unique > 2).map((c) => c.name);
+    const groupable = profiles.filter((c) => c.unique >= 2 && c.unique <= 12).map((c) => c.name);
+    const binary = profiles.filter((c) => c.unique === 2).map((c) => c.name);
+    const levels = (name: string) => profiles.find((c) => c.name === name)?.top_values.map((t) => t[0]) ?? [];
+    return { all: profiles, numeric, groupable, binary, levels };
+  }, [profiles]);
+}
+
+function defaultSpec(t: AnalysisType, c: Columns, target: string | null): AnalysisSpec {
+  const n0 = c.numeric[0] ?? '';
+  const n1 = c.numeric[1] ?? n0;
+  const g = target && c.groupable.includes(target) ? target : c.groupable[0] ?? '';
+  const otherCat = c.groupable.find((x) => x !== g) ?? g;
+  switch (t) {
+    case 'table_one':
+      return { type: 'table_one', group: g || null, variables: [], exclude: [], nonnormal: [], normal: [], tests: true, smd: true };
+    case 'compare_groups':
+      return { type: 'compare_groups', variable: n0, group: g, method: 'auto' };
+    case 'paired':
+      return { type: 'paired', first: n0, second: n1, method: 'paired_t' };
+    case 'one_sample':
+      return { type: 'one_sample', variable: n0, mu: 0, method: 'paired_t' };
+    case 'association':
+      return { type: 'association', row: otherCat, column: g, method: 'auto' };
+    case 'mcnemar':
+      return { type: 'mcnemar', first: c.binary[0] ?? '', second: c.binary[1] ?? c.binary[0] ?? '' };
+    case 'correlation':
+      return { type: 'correlation', variables: c.numeric.slice(0, 4), method: 'spearman' };
+    case 'normality':
+      return { type: 'normality', variables: c.numeric.slice(0, 3), group: null };
+    case 'equal_variances':
+      return { type: 'equal_variances', variable: n0, group: g };
+    case 'proportion': {
+      const lv = c.levels(g);
+      return { type: 'proportion', variable: g, level: lv[lv.length - 1] ?? '1', p0: 0.5 };
+    }
+    case 'goodness_of_fit': {
+      const lv = c.levels(otherCat);
+      return { type: 'goodness_of_fit', variable: otherCat, proportions: Object.fromEntries(lv.map((l) => [l, Number((1 / Math.max(1, lv.length)).toFixed(4))])) };
+    }
+  }
+}
+
+function SpecForm({ spec, set, c, idp }: { spec: AnalysisSpec; set: (s: AnalysisSpec) => void; c: Columns; idp: string }) {
+  const col = (opts: string[]): [string, string][] => opts.map((o) => [o, o]);
+  const allNames = c.all.map((x) => x.name);
+  switch (spec.type) {
+    case 'table_one':
+      return (
+        <>
+          <Select id={`${idp}-g`} label="Group by" value={spec.group ?? ''} options={[['', 'No grouping (whole cohort)'], ...col(c.groupable)]} onChange={(v) => set({ ...spec, group: v || null })} />
+          <div className="form-check form-switch small">
+            <input className="form-check-input" type="checkbox" id={`${idp}-t`} checked={spec.tests} onChange={(e) => set({ ...spec, tests: e.target.checked })} />
+            <label className="form-check-label" htmlFor={`${idp}-t`}>Descriptive p-values</label>
+          </div>
+          <div className="form-check form-switch small mb-2">
+            <input className="form-check-input" type="checkbox" id={`${idp}-s`} checked={spec.smd} onChange={(e) => set({ ...spec, smd: e.target.checked })} />
+            <label className="form-check-label" htmlFor={`${idp}-s`}>Standardised mean differences</label>
+          </div>
+          <div className="small mb-1">Leave out</div>
+          <MultiToggle label="Variables to leave out" options={allNames.filter((n) => n !== spec.group)} value={spec.exclude} onChange={(v) => set({ ...spec, exclude: v })} />
+          <div className="small mb-1 mt-2">Always median [IQR] (skewed)</div>
+          <MultiToggle label="Variables summarised as median and IQR" options={c.numeric.filter((n) => !spec.exclude.includes(n))} value={spec.nonnormal} onChange={(v) => set({ ...spec, nonnormal: v, normal: spec.normal.filter((x) => !v.includes(x)) })} />
+          <div className="small mb-1 mt-2">Always mean (SD)</div>
+          <MultiToggle label="Variables summarised as mean and SD" options={c.numeric.filter((n) => !spec.exclude.includes(n))} value={spec.normal} onChange={(v) => set({ ...spec, normal: v, nonnormal: spec.nonnormal.filter((x) => !v.includes(x)) })} />
+          <p className="small text-body-secondary mt-2 mb-0">Other numeric variables use mean (SD) unless their skewness exceeds 1.</p>
+        </>
+      );
+    case 'compare_groups':
+      return (
+        <>
+          <Select id={`${idp}-v`} label="Measurement" value={spec.variable} options={col(c.numeric)} onChange={(v) => set({ ...spec, variable: v })} />
+          <Select id={`${idp}-g`} label="Groups" value={spec.group} options={col(c.groupable)} onChange={(v) => set({ ...spec, group: v })} />
+          <Select id={`${idp}-m`} label="Test" value={spec.method} options={GROUP_METHODS} onChange={(v) => set({ ...spec, method: v })} />
+        </>
+      );
+    case 'paired':
+      return (
+        <>
+          <Select id={`${idp}-a`} label="First measurement" value={spec.first} options={col(c.numeric)} onChange={(v) => set({ ...spec, first: v })} />
+          <Select id={`${idp}-b`} label="Second measurement" value={spec.second} options={col(c.numeric)} onChange={(v) => set({ ...spec, second: v })} />
+          <Select id={`${idp}-m`} label="Test" value={spec.method} options={PAIRED_METHODS} onChange={(v) => set({ ...spec, method: v })} />
+        </>
+      );
+    case 'one_sample':
+      return (
+        <>
+          <Select id={`${idp}-v`} label="Measurement" value={spec.variable} options={col(c.numeric)} onChange={(v) => set({ ...spec, variable: v })} />
+          <div className="mb-2">
+            <label className="form-label small mb-1" htmlFor={`${idp}-mu`}>Reference value</label>
+            <input id={`${idp}-mu`} type="number" step="any" className="form-control form-control-sm" value={spec.mu} onChange={(e) => set({ ...spec, mu: Number(e.target.value) })} />
+          </div>
+          <Select id={`${idp}-m`} label="Test" value={spec.method} options={PAIRED_METHODS} onChange={(v) => set({ ...spec, method: v })} />
+        </>
+      );
+    case 'association':
+      return (
+        <>
+          <Select id={`${idp}-r`} label="Exposure (rows)" value={spec.row} options={col(c.groupable)} onChange={(v) => set({ ...spec, row: v })} />
+          <Select id={`${idp}-c`} label="Outcome (columns)" value={spec.column} options={col(c.groupable)} onChange={(v) => set({ ...spec, column: v })} />
+          <Select id={`${idp}-m`} label="Test" value={spec.method} options={ASSOC_METHODS} onChange={(v) => set({ ...spec, method: v })} />
+        </>
+      );
+    case 'mcnemar':
+      return (
+        <>
+          <Select id={`${idp}-a`} label="First binary result" value={spec.first} options={col(c.binary)} onChange={(v) => set({ ...spec, first: v })} />
+          <Select id={`${idp}-b`} label="Second binary result (same two values)" value={spec.second} options={col(c.binary)} onChange={(v) => set({ ...spec, second: v })} />
+        </>
+      );
+    case 'correlation':
+      return (
+        <>
+          <Select id={`${idp}-m`} label="Coefficient" value={spec.method} options={CORR_METHODS} onChange={(v) => set({ ...spec, method: v })} />
+          <div className="small mb-1">Variables (two or more)</div>
+          <MultiToggle label="Variables to correlate" options={c.numeric} value={spec.variables} onChange={(v) => set({ ...spec, variables: v })} />
+        </>
+      );
+    case 'normality':
+      return (
+        <>
+          <Select id={`${idp}-g`} label="Within groups of" value={spec.group ?? ''} options={[['', 'No grouping'], ...col(c.groupable)]} onChange={(v) => set({ ...spec, group: v || null })} />
+          <div className="small mb-1">Variables</div>
+          <MultiToggle label="Variables to check" options={c.numeric} value={spec.variables} onChange={(v) => set({ ...spec, variables: v })} />
+        </>
+      );
+    case 'equal_variances':
+      return (
+        <>
+          <Select id={`${idp}-v`} label="Measurement" value={spec.variable} options={col(c.numeric)} onChange={(v) => set({ ...spec, variable: v })} />
+          <Select id={`${idp}-g`} label="Groups" value={spec.group} options={col(c.groupable)} onChange={(v) => set({ ...spec, group: v })} />
+        </>
+      );
+    case 'proportion': {
+      const lv = c.levels(spec.variable);
+      return (
+        <>
+          <Select id={`${idp}-v`} label="Variable" value={spec.variable} options={col(c.groupable)} onChange={(v) => set({ ...spec, variable: v, level: c.levels(v).slice(-1)[0] ?? spec.level })} />
+          <Select id={`${idp}-l`} label="Level counted as success" value={spec.level} options={col(lv.length ? lv : [spec.level])} onChange={(v) => set({ ...spec, level: v })} />
+          <div className="mb-2">
+            <label className="form-label small mb-1" htmlFor={`${idp}-p0`}>Reference proportion</label>
+            <input id={`${idp}-p0`} type="number" min={0} max={1} step={0.01} className="form-control form-control-sm" value={spec.p0} onChange={(e) => set({ ...spec, p0: Number(e.target.value) })} />
+          </div>
+        </>
+      );
+    }
+    case 'goodness_of_fit': {
+      const lv = Object.keys(spec.proportions);
+      const total = lv.reduce((a, k) => a + (spec.proportions[k] || 0), 0);
+      return (
+        <>
+          <Select id={`${idp}-v`} label="Variable" value={spec.variable} options={col(c.groupable)} onChange={(v) => { const l = c.levels(v); set({ ...spec, variable: v, proportions: Object.fromEntries(l.map((x) => [x, Number((1 / Math.max(1, l.length)).toFixed(4))])) }); }} />
+          <div className="small mb-1">Expected proportions</div>
+          {lv.map((l) => (
+            <div className="input-group input-group-sm mb-1" key={l}>
+              <span className="input-group-text text-truncate" style={{ maxWidth: '55%' }}>{l}</span>
+              <input type="number" min={0} max={1} step={0.01} aria-label={`Expected proportion of ${l}`} className="form-control" value={spec.proportions[l]} onChange={(e) => set({ ...spec, proportions: { ...spec.proportions, [l]: Number(e.target.value) } })} />
+            </div>
+          ))}
+          <p className={`small mb-0 ${Math.abs(total - 1) > 1e-6 ? 'text-danger' : 'text-body-secondary'}`}>Sum {total.toFixed(3)}{Math.abs(total - 1) > 1e-6 ? ' (should be 1)' : ''}</p>
+        </>
+      );
+    }
+  }
+}
+
+function PlanBuilder({ cfg, setCfg, c, target, suggestedCleaning }: { cfg: StatisticsConfig; setCfg: (c: StatisticsConfig) => void; c: Columns; target: string | null; suggestedCleaning: StatisticsConfig['cleaning'] }) {
+  const [adding, setAdding] = useState<AnalysisType>('compare_groups');
+  const [draft, setDraft] = useState<AnalysisSpec>(() => defaultSpec('compare_groups', c, target));
+  const [editing, setEditing] = useState<number | null>(null);
+  const update = (i: number, s: AnalysisSpec) => setCfg({ ...cfg, analyses: cfg.analyses.map((a, k) => (k === i ? s : a)) });
+  const move = (i: number, d: -1 | 1) => {
+    const a = [...cfg.analyses];
+    const j = i + d;
+    if (j < 0 || j >= a.length) return;
+    [a[i], a[j]] = [a[j], a[i]];
+    setCfg({ ...cfg, analyses: a });
+    setEditing(null);
+  };
+  return (
+    <div className="card">
+      <div className="card-header"><h2 className="h6 mb-0"><i className="bi bi-list-check me-2" aria-hidden="true" />Analysis plan</h2></div>
+      <div className="card-body">
+        <div className="form-check form-switch small mb-2">
+          <input className="form-check-input" type="checkbox" id="st-clean" checked={!!cfg.cleaning} disabled={!suggestedCleaning} onChange={(e) => setCfg({ ...cfg, cleaning: e.target.checked ? suggestedCleaning : undefined })} />
+          <label className="form-check-label" htmlFor="st-clean">Clean first: drop duplicates, set implausible values missing</label>
+        </div>
+        <Select id="st-adj" label="Multiple-comparison adjustment" value={cfg.adjustment} options={ADJUSTMENTS} onChange={(v) => setCfg({ ...cfg, adjustment: v })} />
+        <ol className="list-unstyled d-grid gap-2 mt-3 mb-3">
+          {cfg.analyses.map((a, i) => (
+            <li key={i} className="plan-item">
+              <div className="d-flex align-items-start gap-2">
+                <i className={`bi ${typeInfo(a.type).icon} mt-1 text-primary`} aria-hidden="true" />
+                <div className="flex-grow-1 min-w-0">
+                  <div className="small fw-semibold text-break">{i + 1}. {describe(a)}</div>
+                  <div className="small text-body-secondary">{typeInfo(a.type).label}</div>
+                </div>
+                <div className="btn-group btn-group-sm flex-shrink-0">
+                  <button type="button" className="btn btn-light border" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move analysis ${i + 1} up`}><i className="bi bi-arrow-up" /></button>
+                  <button type="button" className="btn btn-light border" onClick={() => setEditing(editing === i ? null : i)} aria-label={`Edit analysis ${i + 1}`} aria-expanded={editing === i}><i className="bi bi-pencil" /></button>
+                  <button type="button" className="btn btn-light border" onClick={() => { setCfg({ ...cfg, analyses: cfg.analyses.filter((_, k) => k !== i) }); setEditing(null); }} aria-label={`Remove analysis ${i + 1}`}><i className="bi bi-trash" /></button>
+                </div>
+              </div>
+              {editing === i && <div className="mt-2 pt-2 border-top"><SpecForm spec={a} set={(s) => update(i, s)} c={c} idp={`ed${i}`} /></div>}
+            </li>
+          ))}
+          {cfg.analyses.length === 0 && <li className="small text-body-secondary">No analyses yet. Add one below.</li>}
+        </ol>
+        <div className="border rounded-3 p-2 bg-body-tertiary">
+          <Select id="st-add" label="Add an analysis" value={adding} options={TYPES.map((t) => [t.type, t.label] as [AnalysisType, string])} onChange={(t) => { setAdding(t); setDraft(defaultSpec(t, c, target)); }} />
+          <p className="small text-body-secondary">{typeInfo(adding).hint}</p>
+          <SpecForm spec={draft} set={setDraft} c={c} idp="new" />
+          <button type="button" className="btn btn-sm btn-outline-primary w-100 mt-2" onClick={() => { setCfg({ ...cfg, analyses: [...cfg.analyses, draft] }); setDraft(defaultSpec(adding, c, target)); }}>
+            <i className="bi bi-plus-lg me-1" aria-hidden="true" />Add to plan
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- results
+
+function PCell({ t }: { t: TestResult | null }) {
+  if (!t) return <td />;
+  return <td title={t.test}>{t.p_value < 0.001 ? '<0.001' : t.p_value.toFixed(3)}</td>;
+}
+
+function TableOneView({ t, report, index }: { t: TableOne; report: StatisticsReport; index: number }) {
+  const hasTest = t.rows.some((r) => r.test);
+  const hasSmd = t.rows.some((r) => r.smd !== null);
+  const label = (r: TableOne['rows'][number]) => `${r.variable}, ${r.summary === 'mean_sd' ? 'mean (SD)' : r.summary === 'median_iqr' ? 'median [IQR]' : 'n (%)'}`;
+  const exp = (format: 'markdown' | 'html' | 'latex' | 'csv', ext: string, type: string) => download(`table1.${ext}`, engine.tableOneExport(report, index, format), type);
+  const [copied, setCopied] = useState(false);
+  const copyHtml = async () => {
+    const html = engine.tableOneExport(report, index, 'html');
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([engine.tableOneExport(report, index, 'csv')], { type: 'text/plain' }) })]);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      download('table1.html', html, 'text/html');
+    }
+  };
+  const smdRows = t.rows.filter((r) => r.smd !== null).map((r) => ({ name: r.variable, smd: r.smd! })).sort((a, b) => b.smd - a.smd);
+  return (
+    <>
+      <div className="d-flex flex-wrap gap-1 mb-2">
+        <button type="button" className="btn btn-sm btn-outline-primary" onClick={copyHtml}><i className="bi bi-clipboard me-1" aria-hidden="true" />{copied ? 'Copied' : 'Copy for Word'}</button>
+        <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('html', 'html', 'text/html')}>HTML</button>
+        <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('latex', 'tex', 'application/x-tex')}>LaTeX</button>
+        <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('csv', 'csv', 'text/csv')}>CSV</button>
+        <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('markdown', 'md', 'text/markdown')}>Markdown</button>
+      </div>
+      <div className="table-responsive">
+        <table className="table table-sm small table-one mb-2">
+          <thead>
+            <tr>
+              <th scope="col">Characteristic</th>
+              <th scope="col">Overall<br /><span className="fw-normal text-body-secondary">n = {t.n}</span></th>
+              {t.groups.map((g) => <th scope="col" key={g.label}>{t.group} = {g.label}<br /><span className="fw-normal text-body-secondary">n = {g.n}</span></th>)}
+              {hasTest && <th scope="col">p</th>}
+              {hasSmd && <th scope="col">SMD</th>}
+              <th scope="col">Missing</th>
+            </tr>
+          </thead>
+          <tbody>
+            {t.rows.map((r) => [
+              <tr key={r.variable} className="var-row" title={r.reason}>
+                <td className="fw-semibold">{label(r)}</td>
+                <td>{r.overall.text}</td>
+                {t.groups.map((g, k) => <td key={g.label}>{r.by_group[k]?.text}</td>)}
+                {hasTest && <PCell t={r.test} />}
+                {hasSmd && <td>{r.smd === null ? '' : r.smd.toFixed(3)}</td>}
+                <td>{r.missing > 0 ? r.missing : ''}</td>
+              </tr>,
+              ...r.levels.map((l) => (
+                <tr key={`${r.variable}:${l.level}`} className="level-row">
+                  <td>{l.level}</td>
+                  <td>{l.overall.text}</td>
+                  {t.groups.map((g, k) => <td key={g.label}>{l.by_group[k]?.text}</td>)}
+                  {hasTest && <td />}
+                  {hasSmd && <td />}
+                  <td />
+                </tr>
+              )),
+            ])}
+          </tbody>
+        </table>
+      </div>
+      {t.notes.map((n) => <p className="small text-body-secondary mb-1" key={n}>{n}</p>)}
+      {hasTest && <p className="small text-body-secondary mb-2">Hover a p-value to see its test. Tests are chosen per variable: Welch t / Welch ANOVA for mean (SD) rows, Mann–Whitney / Kruskal–Wallis for median [IQR] rows, chi-square or Fisher for categories.</p>}
+      {smdRows.length > 0 && (
+        <div className="mt-3" style={{ maxWidth: 640 }}>
+          <Figure title="Covariate balance (standardised mean differences)" filename={`smd_${slug(t.group ?? 'cohort')}`} caption={<>Filled points are at or above 0.1, a common threshold for meaningful imbalance. With more than two groups, the largest pairwise SMD is shown.</>}>
+            <SmdPlot rows={smdRows} label={`Standardised mean differences by ${t.group}`} />
+          </Figure>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Headline({ t }: { t: TestResult }) {
+  const items: [string, ReactNode][] = [
+    [t.statistic_name, <>{num(t.statistic)}{t.df !== null && <span className="fw-normal text-body-secondary"> · df {num(t.df, 2)}{t.df2 !== null ? `, ${num(t.df2, 2)}` : ''}</span>}</>],
+    ['p-value', formatPValue(t.p_value)],
+  ];
+  if (t.p_adjusted !== undefined) items.push(['Adjusted p', formatPValue(t.p_adjusted)]);
+  if (t.estimate) items.push([t.estimate.name, estText(t.estimate)]);
+  if (t.effect_size) items.push([t.effect_size.name, estText(t.effect_size)]);
+  items.push(['n', t.n.join(' / ')]);
+  return (
+    <div className="result-headline mb-2">
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <div className="k text-truncate" title={k}>{k}</div>
+          <div className="v">{v}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TestView({ r }: { r: AnalysisResult & { output: { kind: 'test' } } }) {
+  const o = r.output;
+  const t = o.test;
+  const showBoxes = o.groups && o.groups.length > 0 && (r.spec.type === 'compare_groups' || r.spec.type === 'paired' || r.spec.type === 'one_sample' || r.spec.type === 'equal_variances');
+  return (
+    <>
+      <div className="small mb-1"><span className="fw-semibold">{t.test}</span> <span className="text-body-secondary">· H₀: {t.null_hypothesis}</span></div>
+      <Headline t={t} />
+      {t.notes.length > 0 && <ul className="small text-body-secondary mb-2 ps-3">{t.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      <div className="row g-3">
+        {o.groups && o.groups.length > 0 && (
+          <div className="col-12">
+            <div className="table-responsive">
+              <table className="table table-sm small mb-0 stat-figure">
+                <thead><tr><th scope="col">Group</th><th scope="col">n</th><th scope="col">Mean (SD)</th><th scope="col">Median [IQR]</th><th scope="col">Range</th></tr></thead>
+                <tbody>
+                  {o.groups.map((g) => (
+                    <tr key={g.label}><td className="text-break">{g.label}</td><td>{g.n}</td><td className="text-nowrap">{num(g.mean)} ({num(g.sd)})</td><td className="text-nowrap">{num(g.median)} [{num(g.q1)}, {num(g.q3)}]</td><td className="text-nowrap">{num(g.min)} to {num(g.max)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        {showBoxes && (
+          <div className="col-12" style={{ maxWidth: 640 }}>
+            <Figure title={r.title} filename={slug(r.title)} caption="Box: interquartile range; thick line: median; open circle: mean; whisker: range.">
+              <BoxSummaryChart rows={o.groups!.map((g) => ({ ...g, name: g.label }))} label={`Distribution summary: ${r.title}`} unit={'variable' in r.spec ? r.spec.variable : r.spec.type === 'paired' ? `${r.spec.first}, ${r.spec.second}` : 'value'} />
+            </Figure>
+          </div>
+        )}
+        {o.table && (
+          <>
+            <div className="col-12" style={{ maxWidth: 640 }}>
+              <div className="table-responsive">
+                <table className="table table-sm small mb-0 stat-figure">
+                  <thead><tr><th scope="col">{o.table.row_variable} \ {o.table.column_variable}</th>{o.table.column_levels.map((l) => <th scope="col" key={l}>{l}</th>)}<th scope="col">Total</th></tr></thead>
+                  <tbody>
+                    {o.table.row_levels.map((l, i) => {
+                      const tot = o.table!.counts[i].reduce((a, b) => a + b, 0);
+                      return <tr key={l}><th scope="row" className="fw-normal">{l}</th>{o.table!.counts[i].map((v, k) => <td key={k}>{v} <span className="text-body-secondary">({tot ? ((100 * v) / tot).toFixed(1) : '0.0'}%)</span></td>)}<td>{tot}</td></tr>;
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {o.measures && o.measures.length > 0 && (
+                <dl className="row small mt-2 mb-0">
+                  {o.measures.map((m) => [<dt className="col-6 fw-normal text-body-secondary" key={m.name + 'k'}>{m.name}</dt>, <dd className="col-6 mb-1 fw-semibold" key={m.name + 'v'}>{estText(m)}</dd>])}
+                </dl>
+              )}
+            </div>
+            <div className="col-12" style={{ maxWidth: 640 }}>
+              <Figure title={r.title} filename={slug(r.title)} caption={`Distribution of ${o.table.column_variable} within each level of ${o.table.row_variable}.`}>
+                <StackedProportions rows={o.table.row_levels.map((l, i) => ({ name: l, counts: o.table!.counts[i] }))} levels={o.table.column_levels} legendTitle={o.table.column_variable} label={`${o.table.column_variable} by ${o.table.row_variable}`} />
+              </Figure>
+            </div>
+          </>
+        )}
+      </div>
+      {o.checks && o.checks.length > 0 && (
+        <div className="mt-3">
+          <div className="small fw-semibold mb-1">Assumption checks and alternatives <span className="fw-normal text-body-secondary">(for context; not adjusted)</span></div>
+          <ul className="small mb-0 ps-3">
+            {o.checks.map((c) => <li key={c.test}>{c.test}: {c.statistic_name} = {num(c.statistic)}, p = {formatPValue(c.p_value)}</li>)}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+function CorrelationView({ r }: { r: AnalysisResult & { output: { kind: 'correlation' } } }) {
+  const o = r.output;
+  const idx = new Map(o.variables.map((v, i) => [v, i]));
+  const m = new Map<string, TestResult>();
+  for (const p of o.pairs) {
+    const a = idx.get(p.a)!;
+    const b = idx.get(p.b)!;
+    m.set(`${a},${b}`, p.result);
+    m.set(`${b},${a}`, p.result);
+  }
+  const symbol = o.method === 'pearson' ? 'r' : o.method === 'spearman' ? 'ρ' : 'τ';
+  return (
+    <div className="row g-3">
+      <div className="col-12" style={{ maxWidth: 640 }}>
+        <Figure title={r.title} filename={slug(r.title)} caption={`${o.method[0].toUpperCase()}${o.method.slice(1)} coefficients; blue is positive, red negative.`}>
+          <CorrelationHeatmap variables={o.variables} symbol={symbol} label={r.title} value={(a, b) => m.get(`${a},${b}`)?.estimate?.value ?? null} pValue={(a, b) => { const t = m.get(`${a},${b}`); return t ? t.p_adjusted ?? t.p_value : null; }} />
+        </Figure>
+      </div>
+      <div className="col-12" style={{ maxWidth: 640 }}>
+        <div className="table-responsive">
+          <table className="table table-sm small mb-0 stat-figure">
+            <thead><tr><th scope="col">Pair</th><th scope="col">{symbol} (95% CI)</th><th scope="col">p</th><th scope="col">Adj. p</th><th scope="col">n</th></tr></thead>
+            <tbody>
+              {o.pairs.map((p) => (
+                <tr key={`${p.a}-${p.b}`}><td className="text-break">{p.a} × {p.b}</td><td className="text-nowrap">{estText(p.result.estimate)}</td><td>{formatPValue(p.result.p_value)}</td><td>{p.result.p_adjusted === undefined ? '—' : formatPValue(p.result.p_adjusted)}</td><td>{p.result.n[0]}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TestsView({ r }: { r: AnalysisResult & { output: { kind: 'tests' } } }) {
+  return (
+    <div className="table-responsive">
+      <table className="table table-sm small mb-0 stat-figure">
+        <thead><tr><th scope="col">Variable</th><th scope="col">Test</th><th scope="col">Statistic</th><th scope="col">p</th><th scope="col">Adj. p</th><th scope="col">n</th></tr></thead>
+        <tbody>
+          {r.output.tests.map(([name, t]) => (
+            <tr key={name}><td className="text-break">{name}</td><td>{t.test}</td><td>{t.statistic_name} = {num(t.statistic, 4)}</td><td>{formatPValue(t.p_value)}</td><td>{t.p_adjusted === undefined ? '—' : formatPValue(t.p_adjusted)}</td><td>{t.n.join(' / ')}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ResultCard({ r, report, index }: { r: AnalysisResult; report: StatisticsReport; index: number }) {
+  const o = r.output;
+  return (
+    <section className="card" aria-labelledby={`res-${index}`}>
+      <div className="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <h2 className="h6 mb-0" id={`res-${index}`}><i className={`bi ${typeInfo(r.spec.type).icon} me-2 text-primary`} aria-hidden="true" />{r.title}</h2>
+        <span className="badge text-bg-light border">{typeInfo(r.spec.type).label}</span>
+      </div>
+      <div className="card-body">
+        {r.warnings && r.warnings.length > 0 && (
+          <div className="alert alert-warning small py-2">
+            <ul className="mb-0 ps-3">{r.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+          </div>
+        )}
+        {o.kind === 'table_one' && <TableOneView t={o} report={report} index={index} />}
+        {o.kind === 'test' && <TestView r={r as AnalysisResult & { output: { kind: 'test' } }} />}
+        {o.kind === 'correlation' && <CorrelationView r={r as AnalysisResult & { output: { kind: 'correlation' } }} />}
+        {o.kind === 'tests' && <TestsView r={r as AnalysisResult & { output: { kind: 'tests' } }} />}
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- page
+
+export default function Statistics() {
+  const { dataset, inspection, statsConfig, setStatsConfig, statsReport, statsReportPlan, runStatistics, busy, error, engineState } = useStore();
+  const [view, setView] = useState<'results' | 'trace'>('results');
+  const suggested = useRef<StatisticsConfig['cleaning']>(undefined);
+  if (statsConfig?.cleaning && !suggested.current) suggested.current = statsConfig.cleaning;
+  const c = useColumns(inspection?.profile.column_profiles ?? []);
+  if (!dataset || !inspection || !statsConfig) {
+    return (
+      <>
+        <PageHeader icon="bi-calculator" title="Statistical Studio" />
+        <EmptyState icon="bi-calculator" title="Load a cohort to analyse" to="/app/data" cta="Open Data Studio">
+          Build Table 1, compare groups, test associations and correlations, and export publication-ready tables and figures. Every
+          number is computed by the Rust engine and checked against SciPy and statsmodels.
+        </EmptyState>
+      </>
+    );
+  }
+  const target = inspection.suggested_config.target ?? null;
+  const notComputed = statsReport ? statsReport.trace.steps.flatMap((s) => s.warnings.filter((w) => w.startsWith('Not computed')).map((w) => `${s.title}: ${w.replace('Not computed: ', '')}`)) : [];
+  const nTests = statsReport ? statsReport.results.reduce((a, r) => a + (r.output.kind === 'test' ? 1 : r.output.kind === 'correlation' ? r.output.pairs.length : r.output.kind === 'tests' ? r.output.tests.length : 0), 0) : 0;
+  const stale = statsReport && statsReportPlan !== JSON.stringify(statsConfig);
+  return (
+    <>
+      <PageHeader
+        icon="bi-calculator"
+        title="Statistical Studio"
+        subtitle={<>Descriptive statistics and hypothesis tests on <span className="fw-semibold">{dataset.name}</span>, computed in Rust</>}
+        actions={
+          <>
+            <button type="button" className="btn btn-primary" onClick={() => { void runStatistics(); setView('results'); }} disabled={busy || engineState !== 'ready' || statsConfig.analyses.length === 0}>
+              {busy ? <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" /> : <i className="bi bi-play-fill me-1" aria-hidden="true" />}Run analyses
+            </button>
+            <button type="button" className="btn btn-outline-secondary" onClick={() => download('statistics_plan.json', JSON.stringify(statsConfig, null, 2))} title="Run the same plan with: rustclinica stats data.csv statistics_plan.json">
+              <i className="bi bi-filetype-json me-1" aria-hidden="true" />Plan
+            </button>
+          </>
+        }
+      />
+      {error && <div className="alert alert-danger small">{error}</div>}
+      <div className="row g-3">
+        <div className="col-xl-4">
+          <PlanBuilder cfg={statsConfig} setCfg={setStatsConfig} c={c} target={target} suggestedCleaning={suggested.current} />
+          <p className="small text-body-secondary mt-2">
+            The downloaded plan runs unchanged from the command line (<code>rustclinica stats data.csv statistics_plan.json</code>), the REST API
+            (<code>POST /api/v1/statistics</code>) and Rust.
+          </p>
+        </div>
+        <div className="col-xl-8 min-w-0">
+          {!statsReport ? (
+            <EmptyState icon="bi-play-circle" title="Run the plan to see results">
+              The suggested plan starts with Table 1 by the likely outcome. Add analyses on the left, choose an adjustment for multiple
+              comparisons, then run.
+            </EmptyState>
+          ) : (
+            <>
+              {stale && <div className="alert alert-info small py-2"><i className="bi bi-info-circle me-1" aria-hidden="true" />The plan has changed since these results were computed. Run again to update them.</div>}
+              <div className="row g-3 mb-3">
+                <div className="col-6 col-lg-3"><Stat label="Rows analysed" value={statsReport.rows_analysed.toLocaleString()} hint={statsReport.config.cleaning ? 'after cleaning' : 'no cleaning'} icon="bi-people" /></div>
+                <div className="col-6 col-lg-3"><Stat label="Analyses" value={statsReport.results.length} hint={notComputed.length ? `${notComputed.length} not computed` : 'all computed'} icon="bi-list-check" /></div>
+                <div className="col-6 col-lg-3"><Stat label="Tests" value={nTests} hint={`${ADJUSTMENTS.find((a) => a[0] === statsReport.config.adjustment)?.[1].split(' (')[0]} adjustment`} icon="bi-sliders" /></div>
+                <div className="col-6 col-lg-3"><Stat label="Report" value={<code className="fs-6">{shortHash(statsReport.report_id)}</code>} hint={<>results {shortHash(statsReport.results_sha256)}</>} icon="bi-fingerprint" /></div>
+              </div>
+              <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+                <div className="btn-group" role="group" aria-label="Show">
+                  <button type="button" className={`btn btn-sm ${view === 'results' ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setView('results')} aria-pressed={view === 'results'}><i className="bi bi-clipboard-data me-1" aria-hidden="true" />Results</button>
+                  <button type="button" className={`btn btn-sm ${view === 'trace' ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setView('trace')} aria-pressed={view === 'trace'}><i className="bi bi-eye me-1" aria-hidden="true" />GlassBox trace</button>
+                </div>
+                <div className="d-flex flex-wrap gap-2">
+                  <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => download(`statistics_${shortHash(statsReport.report_id)}.md`, engine.statisticsMarkdown(statsReport), 'text/markdown')}><i className="bi bi-markdown me-1" aria-hidden="true" />Report (Markdown)</button>
+                  <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => download(`statistics_${shortHash(statsReport.report_id)}.json`, engine.reportJson(statsReport))}><i className="bi bi-filetype-json me-1" aria-hidden="true" />Report (JSON)</button>
+                </div>
+              </div>
+              {notComputed.length > 0 && (
+                <div className="alert alert-warning small">
+                  <strong>Not computed</strong>
+                  <ul className="mb-0 ps-3">{notComputed.map((w) => <li key={w}>{w}</li>)}</ul>
+                </div>
+              )}
+              {view === 'results' ? (
+                <div className="d-grid gap-3">
+                  {statsReport.results.map((r, i) => <ResultCard key={`${statsReport.report_id}-${i}`} r={r} report={statsReport} index={i} />)}
+                </div>
+              ) : (
+                <>
+                  <p className="small text-body-secondary">Every analysis is one step, with its parameters and the Rust source that computed it. Also in <Link to="/app/glassbox">GlassBox</Link>.</p>
+                  <TraceView key={statsReport.report_id} steps={statsReport.trace.steps} />
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

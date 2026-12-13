@@ -16,6 +16,8 @@
 //! | GET | `/api/v1/experiments/{id}` | – | `ExperimentRecord` (integrity-checked) |
 //! | DELETE | `/api/v1/experiments/{id}` | – | `{deleted: id}` |
 //! | GET | `/api/v1/experiments/{a}/compare/{b}` | – | `ExperimentComparison` |
+//! | POST | `/api/v1/statistics` | `{csv \| parquet_base64, config?}` | `StatisticsReport` (Table 1 by the outcome when `config` is omitted) |
+//! | POST | `/api/v1/statistics/report` | same | the report as Markdown (`text/markdown`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -372,6 +374,48 @@ async fn reproduce_handler(
     .await
 }
 
+#[derive(Deserialize)]
+struct StatisticsRequest {
+    csv: Option<String>,
+    parquet_base64: Option<String>,
+    config: Option<rustclinica_engine::StatisticsConfig>,
+}
+
+fn run_statistics(
+    req: StatisticsRequest,
+) -> Result<rustclinica_engine::StatisticsReport, ApiError> {
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    let cfg = match req.config {
+        Some(c) => c,
+        None => rustclinica_engine::default_statistics_config(
+            &input.source().load().map_err(unprocessable)?.0,
+        ),
+    };
+    rustclinica_engine::analyze_source(input.source(), &cfg).map_err(unprocessable)
+}
+
+/// Run a Statistical Studio plan (Table 1, tests, correlations…) on a dataset.
+async fn statistics_handler(
+    Json(req): Json<StatisticsRequest>,
+) -> Result<Json<rustclinica_engine::StatisticsReport>, ApiError> {
+    blocking(move || run_statistics(req).map(Json)).await
+}
+
+/// The same analyses as a Markdown report (text/markdown).
+async fn statistics_report_handler(
+    Json(req): Json<StatisticsRequest>,
+) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_statistics(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::statistics_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
 /// Externally validate a developed model (given inline or by saved id) on new data.
 async fn validate_handler(
     State(state): State<AppState>,
@@ -549,6 +593,8 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         )
         .route("/api/v1/signatures/verify", post(verify_signature_handler))
         .route("/api/v1/signing-key", get(signing_key_handler))
+        .route("/api/v1/statistics", post(statistics_handler))
+        .route("/api/v1/statistics/report", post(statistics_report_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)

@@ -43,6 +43,8 @@ All paths start with `/api/v1`.
 | POST | `/experiments/{id}/signatures` | analyst | a `RecordSignature` (from `rustclinica sign`) | `{ "stored": bool }`; refused unless it verifies for this record |
 | POST | `/signatures/verify` | viewer | `{record, signature, trusted_keys?}` | `SignatureCheck` |
 | GET | `/signing-key` | viewer | | the server's `{algorithm, public_key, key_id, signer}`; 404 without a key |
+| POST | `/statistics` | analyst | `{csv \| parquet_base64, config?}` | `StatisticsReport`; Table 1 by the outcome when `config` is omitted ([Statistical Studio](statistics.md)) |
+| POST | `/statistics/report` | analyst | same | the report as Markdown (`text/markdown`) |
 | POST | `/experiments/validate` | analyst | `{csv \| parquet_base64, record}` or `{…, experiment_id}` | external validation report for new patients ([tutorial 8](../tutorials/08-external-validation.md)) |
 
 `{id}` accepts a full experiment id or a unique prefix of at least six characters. Request bodies

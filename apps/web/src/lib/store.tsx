@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { engine, loadEngine, parseRecord, type DataInput } from './engine';
 import { keepOwnData, recordStore } from './recordStore';
-import type { ExperimentRecord, HistoryEntry, Inspection, PipelineConfig, ValidationReport } from './types';
+import type { ExperimentRecord, HistoryEntry, Inspection, PipelineConfig, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 interface Dataset {
   name: string;
@@ -34,6 +34,13 @@ interface Store {
   clearStored: () => Promise<void>;
   keepOwn: boolean;
   setKeepOwn: (v: boolean) => void;
+  /** Statistical Studio: the analysis plan for the current dataset and its last report. */
+  statsConfig: StatisticsConfig | null;
+  setStatsConfig: (c: StatisticsConfig) => void;
+  statsReport: StatisticsReport | null;
+  /** The plan (as JSON) that produced statsReport, to tell when results are out of date. */
+  statsReportPlan: string | null;
+  runStatistics: () => Promise<StatisticsReport | null>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -65,6 +72,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setValidation((v) => (v && r && v.report.experiment_id === r.experiment_id ? v : null));
   }, []);
   const [history, setHistory] = useState<HistoryEntry[]>(readHistory);
+  const [statsConfig, setStatsConfig] = useState<StatisticsConfig | null>(null);
+  const [statsReport, setStatsReport] = useState<StatisticsReport | null>(null);
+  const [statsReportPlan, setStatsReportPlan] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -123,6 +133,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setInspection(ins);
       setConfig(ins.suggested_config);
       setRecord(null);
+      setStatsReport(null);
+      try {
+        setStatsConfig(engine.suggestStatistics(data));
+      } catch {
+        setStatsConfig(null);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -170,6 +186,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [dataset, config]);
 
+  const runStatistics = useCallback(async () => {
+    if (!dataset || !statsConfig) return null;
+    setBusy(true);
+    setError(null);
+    await nextFrame();
+    try {
+      const r = engine.analyzeStatistics(dataset.data, statsConfig);
+      setStatsReport(r);
+      setStatsReportPlan(JSON.stringify(statsConfig));
+      return r;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, [dataset, statsConfig]);
+
   const value = useMemo<Store>(
     () => ({
       engineState,
@@ -200,8 +234,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       keepOwn,
       setKeepOwn,
+      statsConfig,
+      setStatsConfig,
+      statsReport,
+      statsReportPlan,
+      runStatistics,
     }),
-    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadData, runExperiment, setRecord, openStored, keepOwn, setKeepOwn],
+    [engineState, engineMessage, dataset, inspection, config, record, validation, history, busy, error, loadSample, loadData, runExperiment, setRecord, openStored, keepOwn, setKeepOwn, statsConfig, statsReport, statsReportPlan, runStatistics],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -81,3 +81,40 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   but `/health` when a tokens file is configured (401 missing/unknown, 403 role too low; GET = viewer,
   POST = analyst, DELETE = admin). Audit entries: `{seq, time_unix_ms, principal, role, method, path,
   status, duration_ms, prev_sha256, entry_sha256}`, one JSON object per line. Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.
+* **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
+  * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
+    null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with
+    `Estimate {name, value, ci: [lo, hi]?}`.
+  * `tests::adjust_p(p, Adjustment)`, where `Adjustment` is `none | bonferroni | holm | hochberg |
+    benjamini_hochberg | benjamini_yekutieli`.
+  * `table_one::{table_one(dataset, TableOneSpec) -> TableOne, render(&TableOne, TableFormat)}`,
+    where `TableFormat` is `markdown | html | latex | csv`.
+  * `analysis::run_plan(dataset, AnalysisPlan) -> (Vec<AnalysisResult>, Vec<StepRecord>)`.
+
+  Plan types:
+  * `AnalysisPlan {analyses: [AnalysisSpec], adjustment}`. `AnalysisSpec` is tagged by `type`:
+    `table_one | compare_groups | paired | one_sample | association | mcnemar | correlation |
+    normality | equal_variances | proportion | goodness_of_fit`.
+  * `AnalysisResult {title, spec, output, warnings?}`. `output` is tagged by `kind`:
+    `table_one | test {test, groups?, table?, measures?, checks?} | correlation {method, variables,
+    pairs} | tests {tests: [[name, TestResult]]}`.
+  * A failed analysis has no result. Its step carries a warning starting "Not computed:".
+
+  Engine (`rustclinica_engine::statistics`):
+  * `StatisticsConfig {cleaning?: StatisticsCleaning, ...AnalysisPlan (flattened)}`.
+  * `StatisticsReport {schema_version (1), engine_version, report_id, dataset_sha256, config,
+    profile, rows_analysed, results, trace, results_sha256}`.
+  * `analyze(csv, cfg)`, `analyze_source`, `default_statistics_config`, `statistics_hash`,
+    `statistics_markdown`. GlassBox step ids are `analysis_{n}` and `adjust`, with stage
+    `statistics`.
+
+  Interfaces:
+  * CLI: `stats <data> [plan.json]`, `stats-report`, `stats-plan`, `table1 <data> [group]
+    [--format F]`.
+  * REST: `POST /api/v1/statistics` (`{csv | parquet_base64, config?}` → `StatisticsReport`) and
+    `POST /api/v1/statistics/report` (→ `text/markdown`).
+  * WASM: `suggest_statistics[_parquet]`, `analyze_statistics[_parquet]`, `statistics_markdown`,
+    `table_one_export(report_json, index, format)`.
+  * Facade: `Study::{table_one, statistics}`, `Analysis::*`, and
+    `Statistics::{report, results, table_one, table_one_markdown, table_one_as, markdown, tests,
+    summary, warnings}`.
