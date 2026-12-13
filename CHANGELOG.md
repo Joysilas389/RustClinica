@@ -5,6 +5,23 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Statistical Studio part 5, sample size and power (`rustclinica_stats::power`):
+  * **Designs:** two independent, paired and one-sample means (exact noncentral t); two
+    proportions (Fleiss pooled or Cohen's h) and one proportion (score test); one-way ANOVA
+    (exact noncentral F); correlation (Fisher's z); time to event (Schoenfeld or Freedman events,
+    with event probabilities); ROC AUC (Hanley–McNeil); precision of sensitivity and specificity
+    (Buderer). Unequal allocation and one- or two-sided tests.
+  * **Solves** for the sample size, the power or the smallest detectable effect; rounds up per
+    group, recomputes the power at the rounded sizes, inflates for dropout, draws the power curve
+    and writes a methods sentence.
+  * **Distributions:** noncentral t (Lenth's AS 243) and noncentral F in `dist`.
+  * **Checking:** matches statsmodels, lifelines, SciPy and R's documented examples
+    (`generate_power.py`).
+  * **Interfaces:** `rustclinica::power` builders; `rustclinica power`, `power-report`,
+    `power-plan`; `POST /api/v1/power` and `/api/v1/power/report`; WASM `plan_power`; a
+    **Sample Size & Power** workspace with live results, a protocol plan, GlassBox steps, table
+    exports and power-curve figures (SVG, PNG at 300 or 600 dpi).
+  * **Docs:** tutorial 14 and example 14.
 * Statistical Studio part 4, diagnostic accuracy and agreement (`rustclinica_stats::diagnostic`):
   * **Accuracy at a threshold:** the 2×2 table, sensitivity, specificity, predictive values,
     accuracy and prevalence with Clopper–Pearson intervals; likelihood ratios; diagnostic odds

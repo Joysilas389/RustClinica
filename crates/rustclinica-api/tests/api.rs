@@ -623,3 +623,32 @@ async fn statistics_endpoint_runs_a_plan() {
         "{md}"
     );
 }
+
+#[tokio::test]
+async fn power_endpoint_solves_a_plan() {
+    let app = rustclinica_api::app();
+    let (s, rep) = call_app(&app, "POST", "/api/v1/power", serde_json::json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{rep}");
+    assert_eq!(rep["results"].as_array().unwrap().len(), 4);
+    let plan = serde_json::json!({ "calculations": [
+        { "design": "two_means", "difference": 5, "sd": 10 },
+        { "design": "correlation", "r": 0.3, "solve_for": "power", "n": 60 },
+        { "design": "two_proportions", "p1": 0.3, "p2": 3.0 }
+    ]});
+    let (s, rep) = call_app(
+        &app,
+        "POST",
+        "/api/v1/power",
+        serde_json::json!({ "plan": plan }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{rep}");
+    assert_eq!(rep["results"][0]["result"]["n_total"], 128);
+    assert!((rep["results"][1]["result"]["power"].as_f64().unwrap() - 0.6469).abs() < 1e-4);
+    // The impossible third calculation is reported, not computed.
+    assert_eq!(rep["results"].as_array().unwrap().len(), 2);
+    assert!(rep["trace"]["steps"][2]["warnings"][0]
+        .as_str()
+        .unwrap()
+        .starts_with("Not computed"));
+}

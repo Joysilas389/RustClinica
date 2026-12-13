@@ -15,6 +15,10 @@ rustclinica stats <data> [plan.json]                 Statistical analyses (Table
                                                      without a plan, Table 1 by the likely outcome
 rustclinica stats-report <data> [plan.json]          The same analyses as a Markdown report
 rustclinica stats-plan <data>                        Print the suggested statistics plan (JSON) to edit
+rustclinica power [plan.json]                       Sample size and power calculations (JSON); without a
+                                                     plan, a starting plan of common designs
+rustclinica power-report [plan.json]                The same calculations as a Markdown report
+rustclinica power-plan                               Print the starting power plan (JSON) to edit
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -78,4 +82,14 @@ the [Statistical Studio guide](../guides/statistics.md).
 rustclinica stats-plan data.csv > plan.json
 rustclinica stats data.csv plan.json > report.json
 rustclinica table1 data.csv outcome --format latex > table1.tex
+```
+
+## Sample size and power
+
+`power` and `power-report` need no data. Calculations that cannot be solved are reported on
+standard error with the reason. See [tutorial 14](../tutorials/14-power.md) for the plan format.
+
+```sh
+rustclinica power-plan > power.json
+rustclinica power-report power.json > sample_size.md
 ```

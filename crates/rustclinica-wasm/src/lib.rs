@@ -282,3 +282,46 @@ pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
         _ => err(format!("result {index} has no table to export")),
     }
 }
+
+/// A starting sample size and power plan (`PowerPlan`) to edit.
+#[wasm_bindgen]
+pub fn default_power_plan() -> String {
+    ok(&rustclinica_engine::default_power_plan())
+}
+
+/// Run a sample size and power plan (`PowerPlan` JSON). Returns a `PowerReport`.
+#[wasm_bindgen]
+pub fn plan_power(plan_json: &str) -> String {
+    match serde_json::from_str::<rustclinica_engine::power::PowerPlan>(plan_json) {
+        Ok(p) => ok(&rustclinica_engine::plan_power(&p)),
+        Err(e) => err(format!("invalid power plan: {e}")),
+    }
+}
+
+/// A power report as Markdown.
+#[wasm_bindgen]
+pub fn power_markdown(report_json: &str) -> String {
+    match serde_json::from_str::<rustclinica_engine::PowerReport>(report_json) {
+        Ok(r) => rustclinica_engine::power_report_markdown(&r),
+        Err(e) => err(format!("invalid power report: {e}")),
+    }
+}
+
+/// One calculation of a power report as a publication table (`markdown`, `html`, `latex`
+/// or `csv`). `index` is the result's position in the report.
+#[wasm_bindgen]
+pub fn power_table_export(report_json: &str, index: usize, format: &str) -> String {
+    use rustclinica_stats::table_one::TableFormat;
+    let r: rustclinica_engine::PowerReport = match serde_json::from_str(report_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid power report: {e}")),
+    };
+    let f: TableFormat = match serde_json::from_value(serde_json::Value::String(format.into())) {
+        Ok(f) => f,
+        Err(_) => return err(format!("unknown table format '{format}'")),
+    };
+    match r.results.get(index) {
+        Some(a) => rustclinica_stats::power::render_power(&a.result, f),
+        None => err(format!("no calculation {index}")),
+    }
+}

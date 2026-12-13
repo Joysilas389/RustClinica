@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -138,6 +138,32 @@ for (const width of widths) {
     if (!ok) failures++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px diagnostic analyses scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}${notComputed ? ' NOT COMPUTED' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-diagnostic.png`, fullPage: true });
+  }
+  // Sample size and power: every design, each solve mode, and the example protocol plan.
+  await page.goto(`${base}#/app/power`);
+  await page.getByTestId('power-statement').waitFor({ timeout: 20000 });
+  {
+    const designs = await page.locator('#pw-design option').evaluateAll((os) => os.map((o) => o.value));
+    let bad = [];
+    for (const d of designs) {
+      await page.locator('#pw-design').selectOption(d);
+      for (const mode of d === 'diagnostic_precision' ? ['Sample size'] : ['Sample size', 'Power', 'Detectable effect']) {
+        await page.getByRole('button', { name: mode, exact: true }).click();
+        await page.getByTestId('power-statement').waitFor({ timeout: 5000 }).catch(() => bad.push(`${d}/${mode}`));
+        if (await page.getByText('Not computed.').count()) bad.push(`${d}/${mode}`);
+      }
+    }
+    await page.locator('#pw-design').selectOption('survival');
+    await page.getByRole('button', { name: 'Sample size', exact: true }).click();
+    await page.getByRole('button', { name: /Load an example plan/ }).click();
+    await page.getByText(/GlassBox: each calculation/).waitFor({ timeout: 10000 });
+    const notComputed = await page.getByText('Not computed', { exact: true }).count();
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0 && notComputed === 0 && bad.length === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px power planner      scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}${bad.length ? ' FAILED: ' + bad.join(', ') : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-power.png`, fullPage: true });
   }
   if (errors.length) {
     failures++;

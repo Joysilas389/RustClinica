@@ -33,6 +33,7 @@
 - [11. Regression: odds ratios, rate ratios and diagnostics](tutorials/11-regression.md)
 - [12. Survival analysis: Kaplan–Meier, log-rank and Cox](tutorials/12-survival.md)
 - [13. Diagnostic accuracy and agreement](tutorials/13-diagnostic.md)
+- [14. Sample size and power](tutorials/14-power.md)
 
 # Guides
 

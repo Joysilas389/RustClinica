@@ -45,6 +45,8 @@ All paths start with `/api/v1`.
 | GET | `/signing-key` | viewer | | the server's `{algorithm, public_key, key_id, signer}`; 404 without a key |
 | POST | `/statistics` | analyst | `{csv \| parquet_base64, config?}` | `StatisticsReport`; Table 1 by the outcome when `config` is omitted ([Statistical Studio](statistics.md)) |
 | POST | `/statistics/report` | analyst | same | the report as Markdown (`text/markdown`) |
+| POST | `/power` | analyst | `{plan?}` | `PowerReport`; a starting plan of common designs when `plan` is omitted ([tutorial 14](../tutorials/14-power.md)) |
+| POST | `/power/report` | analyst | same | the report as Markdown (`text/markdown`) |
 | POST | `/experiments/validate` | analyst | `{csv \| parquet_base64, record}` or `{…, experiment_id}` | external validation report for new patients ([tutorial 8](../tutorials/08-external-validation.md)) |
 
 `{id}` accepts a full experiment id or a unique prefix of at least six characters. Request bodies

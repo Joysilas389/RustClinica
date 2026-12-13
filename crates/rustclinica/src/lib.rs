@@ -18,6 +18,8 @@
 //!   intervals, correlations, multiple-comparison adjustment, linear, logistic and
 //!   Poisson regression, Kaplan–Meier curves, Cox proportional hazards, diagnostic
 //!   accuracy, ROC comparison and agreement (kappa, Bland–Altman, ICC).
+//! * **Sample size and power** ([`power`]): means, proportions, ANOVA, correlation,
+//!   survival, AUC and diagnostic precision, solved for size, power or effect.
 //! * **GlassBox**: each step records its method, parameters, limitations and the
 //!   exact Rust source that ran.
 //! * **Reproducible**: experiment and results hashes; native and WebAssembly runs
@@ -56,6 +58,7 @@ mod statistics;
 mod study;
 mod validation;
 
+pub mod power;
 pub use experiment::{Comparison, Experiment};
 pub use model::Model;
 pub use statistics::{p_text, Analysis, Statistics};
@@ -101,6 +104,7 @@ pub fn diagnostic_sample_dataset() -> String {
 
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
+    pub use crate::power::PowerSpecExt;
     pub use crate::{
         Analysis, Comparison, Experiment, Model, Statistics, Study, Subgroup, Validation,
     };

@@ -2,7 +2,7 @@
 
 * Status: accepted
 * Date: 2026-12-13
-* Progress: part 1 (descriptives and tests), part 2 (regression), part 3 (survival) and part 4 (diagnostic accuracy and agreement) delivered
+* Progress: part 1 (descriptives and tests), part 2 (regression), part 3 (survival), part 4 (diagnostic accuracy and agreement) and part 5 (sample size and power) delivered
 
 ## Context
 

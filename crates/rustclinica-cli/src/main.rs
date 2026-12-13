@@ -30,6 +30,10 @@ USAGE:
                                                        without a plan, Table 1 by the likely outcome
   rustclinica stats-report <data> [plan.json]          The same analyses as a Markdown report
   rustclinica stats-plan <data>                        Print the suggested statistics plan (JSON) to edit
+  rustclinica power [plan.json]                       Sample size and power calculations (JSON); without a
+                                                       plan, a starting plan of common designs
+  rustclinica power-report [plan.json]                The same calculations as a Markdown report
+  rustclinica power-plan                               Print the starting power plan (JSON) to edit
   rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                        F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
@@ -388,6 +392,31 @@ fn run(args: &[String]) -> Result<String, String> {
             );
             if cmd == "stats-report" {
                 Ok(rustclinica_engine::statistics_markdown(&r))
+            } else {
+                s(&r)
+            }
+        }
+        Some("power-plan") if args.len() == 1 => s(&rustclinica_engine::default_power_plan()),
+        Some(cmd @ ("power" | "power-report")) if args.len() <= 2 => {
+            let plan: rustclinica_stats::power::PowerPlan = match args.get(1) {
+                Some(p) => {
+                    serde_json::from_str(&read(p)?).map_err(|e| format!("invalid plan: {e}"))?
+                }
+                None => rustclinica_engine::default_power_plan(),
+            };
+            let r = rustclinica_engine::plan_power(&plan);
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            eprintln!(
+                "report {}  results {}",
+                &r.report_id[..12],
+                &r.results_sha256[..12]
+            );
+            if cmd == "power-report" {
+                Ok(rustclinica_engine::power_report_markdown(&r))
             } else {
                 s(&r)
             }
