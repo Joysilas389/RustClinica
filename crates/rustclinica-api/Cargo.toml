@@ -12,6 +12,7 @@ name = "rustclinica-server"
 path = "src/main.rs"
 
 [dependencies]
+rustclinica-longitudinal.workspace = true
 rustclinica-engine.workspace = true
 rustclinica-data.workspace = true
 rustclinica-store.workspace = true

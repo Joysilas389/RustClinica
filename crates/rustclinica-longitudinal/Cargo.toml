@@ -13,3 +13,6 @@ rustclinica-glassbox.workspace = true
 rustclinica-stats.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+rustclinica-data.workspace = true

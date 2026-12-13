@@ -41,6 +41,19 @@
   International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*.
   2016;315(8):762–774. [doi:10.1001/jama.2016.0288](https://doi.org/10.1001/jama.2016.0288)
 
+## Signal quality and waveform features
+
+* Li Q, Mark RG, Clifford GD. Robust heart rate estimation from multiple asynchronous noisy
+  sources using signal quality indices and a Kalman filter. *Physiol Meas*. 2008;29(1):15–32.
+  [doi:10.1088/0967-3334/29/1/002](https://doi.org/10.1088/0967-3334/29/1/002)
+* Orphanidou C, Bonnici T, Charlton P, Clifton D, Vallance D, Tarassenko L. Signal-quality
+  indices for the electrocardiogram and photoplethysmogram: derivation and applications to
+  wireless monitoring. *IEEE J Biomed Health Inform*. 2015;19(3):832–838.
+  [doi:10.1109/JBHI.2014.2338351](https://doi.org/10.1109/JBHI.2014.2338351)
+* Hjorth B. EEG analysis based on time domain properties. *Electroencephalogr Clin
+  Neurophysiol*. 1970;29(3):306–310.
+  [doi:10.1016/0013-4694(70)90143-4](https://doi.org/10.1016/0013-4694(70)90143-4)
+
 ## Models
 
 * Breiman L. Random forests. *Mach Learn*. 2001;45:5–32.

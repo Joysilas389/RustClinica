@@ -274,6 +274,12 @@ pub fn generate_ward() -> String {
     rustclinica_longitudinal::sample::ward_observations_csv(40, 2032)
 }
 
+/// Synthetic bedside-monitor recordings: four one-minute recordings at 125 Hz with ECG, PPG
+/// and respiration, three of them with artefacts.
+pub fn generate_monitor() -> String {
+    rustclinica_longitudinal::sample::monitor_recordings_csv(4, 60.0, 125.0, 2033)
+}
+
 pub const SIGNAL_FS: f64 = 250.0;
 
 /// A synthetic two-minute recording for signal processing: a single-lead ECG (mV) at 250 Hz

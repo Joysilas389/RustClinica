@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -175,6 +175,19 @@ for (const width of widths) {
     if (!ok) failures++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px early warning      scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-early-warning.png`, fullPage: true });
+  }
+  // Signal quality and waveform features on the synthetic monitor recordings.
+  await page.goto(`${base}#/app/waveforms`);
+  await page.getByRole('button', { name: 'synthetic monitor recordings', exact: true }).click();
+  await page.getByText('Quality of every window').first().waitFor({ timeout: 60000 });
+  await page.getByText(/Features over time/).first().waitFor({ timeout: 10000 });
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px signal quality     scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-waveforms.png`, fullPage: true });
   }
   // Sample size and power: every design, each solve mode, and the example protocol plan.
   await page.goto(`${base}#/app/power`);

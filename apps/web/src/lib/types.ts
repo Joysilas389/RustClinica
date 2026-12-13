@@ -942,3 +942,68 @@ export interface EwsReport {
   trace: { steps: StepRecord[] };
   results_sha256: string;
 }
+
+// Signal quality and waveform features (crates/rustclinica-longitudinal/src/waveform.rs).
+export type SignalKind = 'ecg' | 'ppg' | 'respiration' | 'other';
+export interface WaveformChannel { column: string; kind: SignalKind }
+export interface QualityThresholds {
+  max_missing: number;
+  flat_seconds: number;
+  max_flat: number;
+  max_clipped: number;
+  ecg_min_kurtosis: number;
+  ecg_psqi: [number, number];
+  ecg_min_bassqi: number;
+  ecg_heart_rate: [number, number];
+  ecg_max_rr_s: number;
+  ecg_max_rr_ratio: number;
+  min_band_purity: number;
+}
+export interface WaveformSpec {
+  record?: string | null;
+  time?: string | null;
+  fs?: number | null;
+  channels: WaveformChannel[];
+  window_seconds: number;
+  step_seconds?: number | null;
+  psd_segment_seconds: number;
+  thresholds: QualityThresholds;
+}
+export interface SignalQuality {
+  missing: number;
+  flat: number;
+  clipped: number;
+  kurtosis: number | null;
+  skewness: number | null;
+  psqi?: number | null;
+  bassqi?: number | null;
+  purity?: number | null;
+  acceptable: boolean;
+  reasons: string[];
+}
+export interface WindowChannel { quality: SignalQuality; values: (number | null)[] }
+export interface WindowRow { record?: string | null; index: number; start_s: number; end_s: number; acceptable: boolean; channels: WindowChannel[] }
+export interface ChannelInfo { column: string; kind: SignalKind; features: string[] }
+export interface ChannelSummary { column: string; windows: number; acceptable: number; reasons: [string, number][] }
+export interface RecordSummary { record?: string | null; samples: number; duration_s: number; windows: number; acceptable: number }
+export interface WaveformPreview { record?: string | null; column: string; points: [number, number][] }
+export interface WaveformResult {
+  spec: WaveformSpec;
+  fs: number;
+  channels: ChannelInfo[];
+  records: RecordSummary[];
+  summary: ChannelSummary[];
+  windows: WindowRow[];
+  previews: WaveformPreview[];
+  notes: string[];
+}
+export interface WaveformReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  dataset_sha256: string;
+  spec: WaveformSpec;
+  result: WaveformResult;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}

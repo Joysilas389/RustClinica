@@ -24,6 +24,9 @@
 //! * **Early-warning scores and trajectories** ([`Study::early_warning`]): NEWS2 and qSOFA
 //!   on repeated observations, each patient's escalations and vital-sign trends, and an audit
 //!   of observation frequency.
+//! * **Signal quality and waveform features** ([`Study::waveforms`]): kSQI, pSQI, basSQI,
+//!   flat-line, clipping and heart-rate checks on windows of ECG, PPG and respiration, and a
+//!   feature table with one row per window for modelling.
 //! * **Sample size and power** ([`power`]): means, proportions, ANOVA, correlation,
 //!   survival, AUC and diagnostic precision, solved for size, power or effect.
 //! * **GlassBox**: each step records its method, parameters, limitations and the
@@ -64,6 +67,7 @@ mod model;
 mod statistics;
 mod study;
 mod validation;
+mod waveforms;
 
 pub mod power;
 pub use early_warning::EarlyWarning;
@@ -72,6 +76,7 @@ pub use model::Model;
 pub use statistics::{p_text, Analysis, Statistics};
 pub use study::{Study, Subgroup};
 pub use validation::Validation;
+pub use waveforms::Waveforms;
 
 pub use rustclinica_bias as bias;
 pub use rustclinica_core as core;
@@ -123,14 +128,22 @@ pub fn ward_sample_dataset() -> String {
     rustclinica_engine::sample::generate_ward()
 }
 
+/// Synthetic bedside-monitor recordings: four one-minute recordings at 125 Hz with a
+/// single-lead ECG, a PPG and a respiration trace, three of them with artefacts (lead off,
+/// motion, muscle noise, saturation, a detached probe, a gap); no real patients.
+pub fn monitor_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_monitor()
+}
+
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
     pub use crate::power::PowerSpecExt;
     pub use crate::{
         Analysis, Comparison, EarlyWarning, Experiment, Model, Statistics, Study, Subgroup,
-        Validation,
+        Validation, Waveforms,
     };
-    pub use rustclinica_longitudinal::{EwsSpec, Risk, Spo2Scale};
+    pub use rustclinica_longitudinal::waveform::{Channel, QualityThresholds};
+    pub use rustclinica_longitudinal::{EwsSpec, Risk, SignalKind, Spo2Scale, WaveformSpec};
     pub use rustclinica_quality::{ImplausibleAction, Severity};
     pub use rustclinica_stats::analysis::{
         AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,

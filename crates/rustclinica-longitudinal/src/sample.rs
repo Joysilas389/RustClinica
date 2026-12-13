@@ -137,3 +137,109 @@ mod tests {
         assert_eq!(clock(24.0 * 30.0 + 1.5), "2026-04-01 01:30");
     }
 }
+
+/// Synthetic bedside-monitor recordings for the waveform tutorial: `records` recordings of
+/// `seconds` each at `fs` Hz with a single-lead ECG (mV, high-pass filtered at 0.5 Hz as a
+/// monitor exports it), a photoplethysmogram and a respiration trace. Columns: `record_id,
+/// time_s, ecg_mv, ppg, respiration`; time restarts at 0 in each recording.
+///
+/// The first recording is clean. The others carry the artefacts that quality indices exist to
+/// catch: a lead-off flat line and PPG motion artefact (R02), muscle noise, baseline movement
+/// and a saturated respiration channel (R03), a detached PPG probe and a gap in the ECG (R04).
+/// Deterministic for a seed; entirely simulated.
+pub fn monitor_recordings_csv(records: usize, seconds: f64, fs: f64, seed: u64) -> String {
+    use rustclinica_stats::signal::{butterworth, sosfiltfilt, synthetic_ecg, FilterKind};
+    use std::f64::consts::PI;
+    let mut rng = Rng::new(seed);
+    let mut out = String::from("record_id,time_s,ecg_mv,ppg,respiration\n");
+    let hp = butterworth(2, FilterKind::Highpass, &[0.5], fs).expect("valid filter");
+    let gauss = |t: f64, mu: f64, sd: f64| (-0.5 * ((t - mu) / sd).powi(2)).exp();
+    for r in 0..records {
+        let hr = [(72.0, 72.0), (88.0, 94.0), (64.0, 70.0), (104.0, 110.0)][r % 4];
+        let resp_hz = [0.22, 0.28, 0.25, 0.33][r % 4];
+        let s = synthetic_ecg(fs, seconds, hr, resp_hz, seed + 17 * r as u64 + 1);
+        let n = s.ecg.len();
+        let mut ecg: Vec<Option<f64>> = sosfiltfilt(&hp, &s.ecg)
+            .expect("long enough")
+            .into_iter()
+            .map(Some)
+            .collect();
+        let beats: Vec<f64> = s.r_peaks.iter().map(|&i| i as f64 / fs).collect();
+        let mut ppg = vec![0.0; n];
+        let mut b0 = 0;
+        for (i, v) in ppg.iter_mut().enumerate() {
+            let t = i as f64 / fs;
+            while b0 + 1 < beats.len() && beats[b0 + 1] + 1.0 < t {
+                b0 += 1;
+            }
+            let mut y = 0.0;
+            for &b in beats.iter().skip(b0.saturating_sub(1)).take(4) {
+                y += gauss(t, b + 0.22, 0.08) + 0.4 * gauss(t, b + 0.48, 0.1);
+            }
+            *v = y + 0.12 * s.respiration[i] + 0.01 * rng.normal();
+        }
+        let mut resp = s.respiration.clone();
+        let at = |a: f64, b: f64| ((a * fs) as usize).min(n)..((b * fs) as usize).min(n);
+        match r % 4 {
+            1 => {
+                for v in &mut ecg[at(20.0, 27.0)] {
+                    *v = Some(0.0);
+                }
+                let mut walk = 0.0;
+                for i in at(40.0, 52.0) {
+                    let t = i as f64 / fs;
+                    walk += 0.04 * rng.normal();
+                    ppg[i] += 1.5 * (2.0 * PI * 0.15 * t).sin() + walk;
+                    if rng.next_f64() < 0.01 {
+                        ppg[i] += 3.0 * rng.normal();
+                    }
+                }
+            }
+            2 => {
+                for v in &mut ecg[at(10.0, 18.0)] {
+                    *v = v.map(|x| x + 0.4 * rng.normal());
+                }
+                for i in at(34.0, 46.0) {
+                    let t = i as f64 / fs;
+                    ecg[i] = ecg[i].map(|x| x + 0.9 * (2.0 * PI * 0.35 * t).sin());
+                }
+                for v in &mut resp[at(30.0, seconds)] {
+                    *v = v.clamp(-0.6, 0.6);
+                }
+            }
+            3 => {
+                for v in &mut ppg[at(0.0, 12.0)] {
+                    *v = 0.0;
+                }
+                for v in &mut ecg[at(50.0, 51.5)] {
+                    *v = None;
+                }
+            }
+            _ => {}
+        }
+        for i in 0..n {
+            out.push_str(&format!(
+                "R{:02},{:.3},{},{:.4},{:.4}\n",
+                r + 1,
+                i as f64 / fs,
+                ecg[i].map_or(String::new(), |x| format!("{x:.4}")),
+                ppg[i],
+                resp[i]
+            ));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod monitor_tests {
+    use super::*;
+
+    #[test]
+    fn monitor_sample_is_deterministic() {
+        let a = monitor_recordings_csv(4, 20.0, 125.0, 3);
+        assert_eq!(a, monitor_recordings_csv(4, 20.0, 125.0, 3));
+        assert_eq!(a.lines().count(), 1 + 4 * 2500);
+        assert!(a.lines().nth(1).unwrap().starts_with("R01,0.000,"));
+    }
+}

@@ -379,6 +379,96 @@ pub fn ews_table_export(report_json: &str, table: &str, format: &str) -> String 
     }
 }
 
+/// Synthetic bedside-monitor recordings (CSV): four one-minute recordings with ECG, PPG and
+/// respiration at 125 Hz, three with artefacts.
+#[wasm_bindgen]
+pub fn monitor_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_monitor()
+}
+
+/// The detected layout (`WaveformSpec`) of a recording, or `{"error"}`.
+#[wasm_bindgen]
+pub fn suggest_waveform(csv: &str) -> String {
+    match rustclinica_engine::suggest_waveform_source(DataSource::Csv(csv)) {
+        Ok(Some(s)) => ok(&s),
+        Ok(None) => err("no signal columns or sampling rate found"),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+fn run_waveform(src: DataSource, spec_json: &str) -> String {
+    let spec: Option<rustclinica_engine::waveform::WaveformSpec> = if spec_json.trim().is_empty() {
+        None
+    } else {
+        match serde_json::from_str(spec_json) {
+            Ok(s) => Some(s),
+            Err(e) => return err(format!("invalid specification: {e}")),
+        }
+    };
+    match rustclinica_engine::analyze_waveform_source(src, spec.as_ref()) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// Signal quality and window features from CSV; an empty `spec_json` detects the layout.
+#[wasm_bindgen]
+pub fn analyze_waveform(csv: &str, spec_json: &str) -> String {
+    run_waveform(DataSource::Csv(csv), spec_json)
+}
+
+/// The same from Parquet bytes.
+#[wasm_bindgen]
+pub fn analyze_waveform_parquet(bytes: &[u8], spec_json: &str) -> String {
+    run_waveform(DataSource::Parquet(bytes), spec_json)
+}
+
+fn waveform_report(report_json: &str) -> Result<rustclinica_engine::WaveformReport, String> {
+    serde_json::from_str(report_json).map_err(|e| err(format!("invalid waveform report: {e}")))
+}
+
+/// A waveform report as Markdown.
+#[wasm_bindgen]
+pub fn waveform_markdown(report_json: &str) -> String {
+    match waveform_report(report_json) {
+        Ok(r) => rustclinica_engine::waveform_report_markdown(&r),
+        Err(e) => e,
+    }
+}
+
+/// The window feature table (CSV) of a waveform report, one row per window.
+#[wasm_bindgen]
+pub fn waveform_features_csv(report_json: &str) -> String {
+    match waveform_report(report_json) {
+        Ok(r) => rustclinica_longitudinal::waveform::feature_table_csv(&r.result),
+        Err(e) => e,
+    }
+}
+
+/// The recordings (`table` = "records"), quality (`"quality"`) or feature summary
+/// (`"features"`) table of a waveform report as `markdown`, `html`, `latex` or `csv`.
+#[wasm_bindgen]
+pub fn waveform_table_export(report_json: &str, table: &str, format: &str) -> String {
+    use rustclinica_longitudinal::waveform::{render_features, render_quality, render_records};
+    use rustclinica_stats::table_one::TableFormat;
+    let r = match waveform_report(report_json) {
+        Ok(r) => r,
+        Err(e) => return e,
+    };
+    let f: TableFormat = match serde_json::from_value(serde_json::Value::String(format.into())) {
+        Ok(f) => f,
+        Err(_) => return err(format!("unknown table format '{format}'")),
+    };
+    match table {
+        "records" => render_records(&r.result, f),
+        "quality" => render_quality(&r.result, f),
+        "features" => render_features(&r.result, f),
+        _ => err(format!(
+            "unknown table '{table}': use records, quality or features"
+        )),
+    }
+}
+
 /// A starting sample size and power plan (`PowerPlan`) to edit.
 #[wasm_bindgen]
 pub fn default_power_plan() -> String {

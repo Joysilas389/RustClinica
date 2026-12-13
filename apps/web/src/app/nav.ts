@@ -26,7 +26,10 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   },
   {
     group: 'Longitudinal',
-    items: [{ to: '/app/early-warning', icon: 'bi-activity', label: 'Early Warning', hint: 'NEWS2, qSOFA, patient trajectories and a monitoring audit' }],
+    items: [
+      { to: '/app/early-warning', icon: 'bi-activity', label: 'Early Warning', hint: 'NEWS2, qSOFA, patient trajectories and a monitoring audit' },
+      { to: '/app/waveforms', icon: 'bi-soundwave', label: 'Signal Quality', hint: 'Window-by-window signal quality and waveform features for models' },
+    ],
   },
   {
     group: 'Transparency',
