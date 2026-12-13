@@ -5,7 +5,7 @@ import { engine } from '../../lib/engine';
 import { EmptyState, PageHeader, Stat } from '../../components/ui';
 import Figure from '../../components/Figure';
 import TraceView from '../../components/TraceView';
-import { BoxSummaryChart, CorrelationHeatmap, SmdPlot, StackedProportions, formatPValue } from '../../components/charts';
+import { BoxSummaryChart, CalibrationChart, CoefficientForest, CorrelationHeatmap, ScatterChart, SmdPlot, StackedProportions, formatPValue } from '../../components/charts';
 import { download, shortHash } from '../../lib/format';
 import type {
   Adjustment,
@@ -16,6 +16,8 @@ import type {
   ColumnProfile,
   CorrelationMethod,
   Estimate,
+  Family,
+  RegressionResult,
   GroupMethod,
   PairedMethod,
   StatisticsConfig,
@@ -48,6 +50,12 @@ const TYPES: { type: AnalysisType; label: string; icon: string; hint: string }[]
   { type: 'equal_variances', label: 'Equal variances', icon: 'bi-distribute-vertical', hint: "Levene's test (Brown–Forsythe, median-centred)." },
   { type: 'proportion', label: 'Proportion against a reference', icon: 'bi-percent', hint: 'Exact binomial test with Clopper–Pearson and Wilson intervals.' },
   { type: 'goodness_of_fit', label: 'Distribution against expected proportions', icon: 'bi-pie-chart', hint: 'Chi-square goodness-of-fit test.' },
+  { type: 'regression', label: 'Regression model', icon: 'bi-graph-up-arrow', hint: 'Linear (continuous outcome), logistic (odds ratios) or Poisson (rate ratios) regression, with term tests and diagnostics.' },
+];
+const FAMILIES: [Family, string][] = [
+  ['linear', 'Linear (continuous outcome)'],
+  ['logistic', 'Logistic (binary outcome, odds ratios)'],
+  ['poisson', 'Poisson (counts, rate ratios)'],
 ];
 const typeInfo = (t: AnalysisType) => TYPES.find((x) => x.type === t)!;
 
@@ -99,6 +107,8 @@ function describe(s: AnalysisSpec): string {
       return `P(${s.variable} = ${s.level}) vs ${s.p0}`;
     case 'goodness_of_fit':
       return `Distribution of ${s.variable}`;
+    case 'regression':
+      return `${s.family[0].toUpperCase()}${s.family.slice(1)} regression of ${s.outcome} on ${s.predictors.join(', ') || '…'}`;
   }
 }
 
@@ -188,6 +198,11 @@ function defaultSpec(t: AnalysisType, c: Columns, target: string | null): Analys
     case 'goodness_of_fit': {
       const lv = c.levels(otherCat);
       return { type: 'goodness_of_fit', variable: otherCat, proportions: Object.fromEntries(lv.map((l) => [l, Number((1 / Math.max(1, lv.length)).toFixed(4))])) };
+    }
+    case 'regression': {
+      const out = target && c.binary.includes(target) ? target : c.binary[0] ?? '';
+      const lv = c.levels(out);
+      return { type: 'regression', family: 'logistic', outcome: out, positive_level: lv[lv.length - 1] ?? '1', predictors: c.all.filter((x) => x.name !== out && c.numeric.includes(x.name)).slice(0, 3).map((x) => x.name), categorical: [], reference: {} };
     }
   }
 }
@@ -295,6 +310,38 @@ function SpecForm({ spec, set, c, idp }: { spec: AnalysisSpec; set: (s: Analysis
         </>
       );
     }
+    case 'regression': {
+      const outcomes = spec.family === 'logistic' ? c.binary : c.numeric;
+      const lv = c.levels(spec.outcome);
+      const candidates = c.all.map((x) => x.name).filter((n) => n !== spec.outcome && n !== spec.exposure);
+      const cats = spec.predictors.filter((p) => !c.numeric.includes(p) || (spec.categorical ?? []).includes(p));
+      const setFamily = (f: Family) => {
+        const o = f === 'logistic' ? (c.binary.includes(spec.outcome) ? spec.outcome : c.binary[0] ?? '') : c.numeric.includes(spec.outcome) ? spec.outcome : c.numeric[0] ?? '';
+        const l = c.levels(o);
+        set({ ...spec, family: f, outcome: o, positive_level: f === 'logistic' ? l[l.length - 1] ?? null : null, exposure: f === 'poisson' ? spec.exposure ?? null : null, predictors: spec.predictors.filter((p) => p !== o) });
+      };
+      return (
+        <>
+          <Select id={`${idp}-f`} label="Model" value={spec.family} options={FAMILIES} onChange={setFamily} />
+          <Select id={`${idp}-o`} label="Outcome" value={spec.outcome} options={col(outcomes.length ? outcomes : [spec.outcome])} onChange={(v) => { const l = c.levels(v); set({ ...spec, outcome: v, positive_level: spec.family === 'logistic' ? l[l.length - 1] ?? null : null, predictors: spec.predictors.filter((p) => p !== v) }); }} />
+          {spec.family === 'logistic' && <Select id={`${idp}-e`} label="Event (outcome value)" value={spec.positive_level ?? ''} options={col(lv.length ? lv : [spec.positive_level ?? ''])} onChange={(v) => set({ ...spec, positive_level: v })} />}
+          {spec.family === 'poisson' && <Select id={`${idp}-x`} label="Exposure (person-time, optional)" value={spec.exposure ?? ''} options={[['', 'None'], ...col(c.numeric.filter((n) => n !== spec.outcome))]} onChange={(v) => set({ ...spec, exposure: v || null, predictors: spec.predictors.filter((p) => p !== v) })} />}
+          <div className="small mb-1">Predictors</div>
+          <MultiToggle label="Predictors" options={candidates} value={spec.predictors} onChange={(v) => set({ ...spec, predictors: v })} />
+          {spec.predictors.some((p) => c.numeric.includes(p)) && (
+            <>
+              <div className="small mb-1 mt-2">Treat as categories</div>
+              <MultiToggle label="Numeric predictors treated as categories" options={spec.predictors.filter((p) => c.numeric.includes(p))} value={spec.categorical ?? []} onChange={(v) => set({ ...spec, categorical: v })} />
+            </>
+          )}
+          {cats.map((p) => {
+            const levels = c.levels(p);
+            if (levels.length < 2) return null;
+            return <Select key={p} id={`${idp}-ref-${p}`} label={`Reference level of ${p}`} value={spec.reference?.[p] ?? levels[0]} options={col(levels)} onChange={(v) => set({ ...spec, reference: { ...(spec.reference ?? {}), [p]: v } })} />;
+          })}
+        </>
+      );
+    }
     case 'goodness_of_fit': {
       const lv = Object.keys(spec.proportions);
       const total = lv.reduce((a, k) => a + (spec.proportions[k] || 0), 0);
@@ -381,28 +428,10 @@ function TableOneView({ t, report, index }: { t: TableOne; report: StatisticsRep
   const hasTest = t.rows.some((r) => r.test);
   const hasSmd = t.rows.some((r) => r.smd !== null);
   const label = (r: TableOne['rows'][number]) => `${r.variable}, ${r.summary === 'mean_sd' ? 'mean (SD)' : r.summary === 'median_iqr' ? 'median [IQR]' : 'n (%)'}`;
-  const exp = (format: 'markdown' | 'html' | 'latex' | 'csv', ext: string, type: string) => download(`table1.${ext}`, engine.tableOneExport(report, index, format), type);
-  const [copied, setCopied] = useState(false);
-  const copyHtml = async () => {
-    const html = engine.tableOneExport(report, index, 'html');
-    try {
-      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([engine.tableOneExport(report, index, 'csv')], { type: 'text/plain' }) })]);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      download('table1.html', html, 'text/html');
-    }
-  };
   const smdRows = t.rows.filter((r) => r.smd !== null).map((r) => ({ name: r.variable, smd: r.smd! })).sort((a, b) => b.smd - a.smd);
   return (
     <>
-      <div className="d-flex flex-wrap gap-1 mb-2">
-        <button type="button" className="btn btn-sm btn-outline-primary" onClick={copyHtml}><i className="bi bi-clipboard me-1" aria-hidden="true" />{copied ? 'Copied' : 'Copy for Word'}</button>
-        <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('html', 'html', 'text/html')}>HTML</button>
-        <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('latex', 'tex', 'application/x-tex')}>LaTeX</button>
-        <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('csv', 'csv', 'text/csv')}>CSV</button>
-        <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('markdown', 'md', 'text/markdown')}>Markdown</button>
-      </div>
+      <TableExports report={report} index={index} name="table1" />
       <div className="table-responsive">
         <table className="table table-sm small table-one mb-2">
           <thead>
@@ -593,6 +622,144 @@ function TestsView({ r }: { r: AnalysisResult & { output: { kind: 'tests' } } })
   );
 }
 
+function TableExports({ report, index, name }: { report: StatisticsReport; index: number; name: string }) {
+  const [copied, setCopied] = useState(false);
+  const exp = (format: 'markdown' | 'html' | 'latex' | 'csv', ext: string, type: string) => download(`${name}.${ext}`, engine.tableExport(report, index, format), type);
+  const copyHtml = async () => {
+    const html = engine.tableExport(report, index, 'html');
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([engine.tableExport(report, index, 'csv')], { type: 'text/plain' }) })]);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      download(`${name}.html`, html, 'text/html');
+    }
+  };
+  return (
+    <div className="d-flex flex-wrap gap-1 mb-2">
+      <button type="button" className="btn btn-sm btn-outline-primary" onClick={copyHtml}><i className="bi bi-clipboard me-1" aria-hidden="true" />{copied ? 'Copied' : 'Copy for Word'}</button>
+      <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('html', 'html', 'text/html')}>HTML</button>
+      <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('latex', 'tex', 'application/x-tex')}>LaTeX</button>
+      <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('csv', 'csv', 'text/csv')}>CSV</button>
+      <button type="button" className="btn btn-sm btn-light border" onClick={() => exp('markdown', 'md', 'text/markdown')}>Markdown</button>
+    </div>
+  );
+}
+
+function RegressionView({ m, title, report, index }: { m: RegressionResult; title: string; report: StatisticsReport; index: number }) {
+  const ratio = m.family !== 'linear';
+  const metric = m.family === 'logistic' ? 'Odds ratio' : m.family === 'poisson' ? 'Rate ratio' : 'Coefficient';
+  const f = m.fit;
+  const head: [string, ReactNode][] = [
+    ['n', <>{m.n}{m.n_excluded > 0 && <span className="fw-normal text-body-secondary"> · {m.n_excluded} excluded</span>}</>],
+  ];
+  if (m.events !== undefined) head.push([m.family === 'logistic' ? `Events (${m.outcome} = ${m.positive_level})` : 'Total count', m.events]);
+  head.push([`Model ${f.overall.statistic_name}`, <>{num(f.overall.statistic)} <span className="fw-normal text-body-secondary">· df {f.overall.df}</span></>]);
+  head.push(['Model p', formatPValue(f.overall.p_value)]);
+  if (f.r_squared !== undefined) head.push(['R² (adjusted)', `${num(f.r_squared)} (${num(f.adj_r_squared)})`]);
+  if (f.pseudo_r_squared !== undefined) head.push(['McFadden R²', num(f.pseudo_r_squared)]);
+  if (f.c_statistic !== undefined) head.push(['c-statistic', num(f.c_statistic)]);
+  if (f.brier !== undefined) head.push(['Brier score', num(f.brier, 4)]);
+  if (f.dispersion !== undefined) head.push(['Dispersion', num(f.dispersion)]);
+  head.push(['AIC / BIC', `${f.aic.toFixed(1)} / ${f.bic.toFixed(1)}`]);
+  const rows = m.coefficients.slice(1).map((c) => ({
+    name: c.name,
+    value: c.ratio ? c.ratio.value : c.estimate,
+    lower: c.ratio?.ci ? c.ratio.ci[0] : c.ci[0],
+    upper: c.ratio?.ci ? c.ratio.ci[1] : c.ci[1],
+    p: c.p_value,
+  }));
+  return (
+    <>
+      <div className="result-headline mb-3">
+        {head.map(([k, v]) => (
+          <div key={k}>
+            <div className="k text-truncate" title={k}>{k}</div>
+            <div className="v">{v}</div>
+          </div>
+        ))}
+      </div>
+      <TableExports report={report} index={index} name={`${m.family}_regression_${slug(m.outcome)}`} />
+      <div className="table-responsive mb-3">
+        <table className="table table-sm small mb-0 stat-figure">
+          <thead>
+            <tr>
+              <th scope="col">Term</th>
+              <th scope="col">Estimate (95% CI)</th>
+              <th scope="col">SE</th>
+              <th scope="col">{m.family === 'linear' ? 't' : 'z'}</th>
+              <th scope="col">p</th>
+              {ratio && <th scope="col">{metric} (95% CI)</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {m.coefficients.map((c) => (
+              <tr key={c.name}>
+                <td className="text-break">{c.name}</td>
+                <td className="text-nowrap">{num(c.estimate)} ({num(c.ci[0])} to {num(c.ci[1])})</td>
+                <td>{num(c.std_error)}</td>
+                <td>{c.statistic.toFixed(2)}</td>
+                <td>{formatPValue(c.p_value)}</td>
+                {ratio && <td className="text-nowrap fw-semibold">{estText(c.ratio)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row g-3">
+        <div className="col-12" style={{ maxWidth: 640 }}>
+          <Figure title={`${metric}s: ${title}`} filename={`forest_${slug(title)}`} caption={`Filled squares: p < 0.05. Dashed line: no effect (${ratio ? '1' : '0'}).`}>
+            <CoefficientForest rows={rows} ratio={ratio} metric={metric} label={`${metric}s with 95% confidence intervals`} />
+          </Figure>
+        </div>
+        <div className="col-12">
+          <div className="small fw-semibold mb-1">Tests of each predictor</div>
+          <div className="table-responsive">
+            <table className="table table-sm small mb-0 stat-figure">
+              <thead><tr><th scope="col">Predictor</th><th scope="col">df</th><th scope="col">Statistic</th><th scope="col">p</th></tr></thead>
+              <tbody>{m.term_tests.map((t) => <tr key={t.term}><td>{t.term}</td><td>{t.df}</td><td>{t.statistic_name} = {num(t.statistic)}</td><td>{formatPValue(t.p_value)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <p className="small text-body-secondary mt-1 mb-0">{m.family === 'linear' ? 'Partial F-test: the predictor added last, given all others.' : 'Likelihood-ratio test: the model with and without the predictor, given all others.'}</p>
+        </div>
+        <div className="col-lg-6" style={{ maxWidth: 520 }}>
+          <Figure title="Residuals against fitted values" filename={`residuals_${slug(title)}`} caption={m.family === 'linear' ? 'Raw residuals. A funnel suggests unequal variance; a curve suggests a missed non-linearity.' : 'Pearson residuals against fitted values.'}>
+            <ScatterChart points={m.residuals} reference="zero" xLabel={m.family === 'logistic' ? 'Fitted probability' : 'Fitted value'} yLabel="Residual" label="Residuals against fitted values" />
+          </Figure>
+        </div>
+        {m.qq && m.qq.length > 0 && (
+          <div className="col-lg-6" style={{ maxWidth: 520 }}>
+            <Figure title="Normal Q–Q plot of residuals" filename={`qq_${slug(title)}`} caption="Standardised residuals against normal quantiles. Points near the line suggest normal residuals.">
+              <ScatterChart points={m.qq} reference="identity" xLabel="Normal quantile" yLabel="Standardised residual" label="Normal quantile-quantile plot" />
+            </Figure>
+          </div>
+        )}
+        {m.calibration && m.calibration.length > 0 && (
+          <div className="col-lg-6" style={{ maxWidth: 520 }}>
+            <Figure title="Calibration by risk decile" filename={`calibration_${slug(title)}`} caption="Observed event rate against mean predicted risk in ten equal-sized groups (the Hosmer–Lemeshow groups).">
+              <CalibrationChart bins={m.calibration.map((g) => [g.mean_predicted, g.observed / g.n, g.n])} label="Calibration by risk decile" />
+            </Figure>
+          </div>
+        )}
+        <div className="col-12">
+          <div className="small fw-semibold mb-1">Diagnostics</div>
+          <ul className="small mb-2 ps-3">
+            {m.diagnostics.map((d) => <li key={d.test}>{d.test}: {d.statistic_name} = {num(d.statistic)}{d.df !== null ? `, df ${num(d.df)}` : ''}, p = {formatPValue(d.p_value)}{d.notes[0] ? <span className="text-body-secondary"> · {d.notes[0]}</span> : null}</li>)}
+            {m.vif.length > 0 && <li>Variance inflation factors: {m.vif.map(([n, v]) => <span key={n} className={v > 5 ? 'fw-semibold text-danger' : ''}>{n} {v.toFixed(2)}; </span>)}</li>}
+            <li>Cook's distance: maximum {num(m.influence.max_cooks_distance)}{m.influence.top_rows[0] ? ` (source row ${m.influence.top_rows[0][0]})` : ''}; {m.influence.n_influential} row(s) above 4/n. Maximum leverage {num(m.influence.max_leverage)}.</li>
+            {!f.converged && <li className="text-danger">The fit did not converge in {f.iterations} iterations.</li>}
+          </ul>
+          {m.influence.top_rows.length > 0 && m.influence.max_cooks_distance > 1 && (
+            <div className="alert alert-light border small py-2 mb-0">
+              Most influential source rows: {m.influence.top_rows.slice(0, 5).map(([r, d]) => `row ${r} (D = ${num(d)})`).join(', ')}. Check them in Data Quality before interpreting the model.
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 function ResultCard({ r, report, index }: { r: AnalysisResult; report: StatisticsReport; index: number }) {
   const o = r.output;
   return (
@@ -611,6 +778,7 @@ function ResultCard({ r, report, index }: { r: AnalysisResult; report: Statistic
         {o.kind === 'test' && <TestView r={r as AnalysisResult & { output: { kind: 'test' } }} />}
         {o.kind === 'correlation' && <CorrelationView r={r as AnalysisResult & { output: { kind: 'correlation' } }} />}
         {o.kind === 'tests' && <TestsView r={r as AnalysisResult & { output: { kind: 'tests' } }} />}
+        {o.kind === 'regression' && <RegressionView m={o} title={r.title} report={report} index={index} />}
       </div>
     </section>
   );
@@ -638,6 +806,8 @@ export default function Statistics() {
   const target = inspection.suggested_config.target ?? null;
   const notComputed = statsReport ? statsReport.trace.steps.flatMap((s) => s.warnings.filter((w) => w.startsWith('Not computed')).map((w) => `${s.title}: ${w.replace('Not computed: ', '')}`)) : [];
   const nTests = statsReport ? statsReport.results.reduce((a, r) => a + (r.output.kind === 'test' ? 1 : r.output.kind === 'correlation' ? r.output.pairs.length : r.output.kind === 'tests' ? r.output.tests.length : 0), 0) : 0;
+  const nModels = statsReport ? statsReport.results.filter((r) => r.output.kind === 'regression').length : 0;
+  const adjLabel = statsReport?.config.adjustment === 'none' ? 'no adjustment' : `${ADJUSTMENTS.find((x) => x[0] === statsReport?.config.adjustment)?.[1].split(' (')[0]} adjustment`;
   const stale = statsReport && statsReportPlan !== JSON.stringify(statsConfig);
   return (
     <>
@@ -677,7 +847,7 @@ export default function Statistics() {
               <div className="row g-3 mb-3">
                 <div className="col-6 col-lg-3"><Stat label="Rows analysed" value={statsReport.rows_analysed.toLocaleString()} hint={statsReport.config.cleaning ? 'after cleaning' : 'no cleaning'} icon="bi-people" /></div>
                 <div className="col-6 col-lg-3"><Stat label="Analyses" value={statsReport.results.length} hint={notComputed.length ? `${notComputed.length} not computed` : 'all computed'} icon="bi-list-check" /></div>
-                <div className="col-6 col-lg-3"><Stat label="Tests" value={nTests} hint={`${ADJUSTMENTS.find((a) => a[0] === statsReport.config.adjustment)?.[1].split(' (')[0]} adjustment`} icon="bi-sliders" /></div>
+                <div className="col-6 col-lg-3"><Stat label={nModels ? 'Tests · models' : 'Tests'} value={nModels ? `${nTests} · ${nModels}` : nTests} hint={adjLabel} icon="bi-sliders" /></div>
                 <div className="col-6 col-lg-3"><Stat label="Report" value={<code className="fs-6">{shortHash(statsReport.report_id)}</code>} hint={<>results {shortHash(statsReport.results_sha256)}</>} icon="bi-fingerprint" /></div>
               </div>
               <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">

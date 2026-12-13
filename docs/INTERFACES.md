@@ -90,14 +90,17 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * `table_one::{table_one(dataset, TableOneSpec) -> TableOne, render(&TableOne, TableFormat)}`,
     where `TableFormat` is `markdown | html | latex | csv`.
   * `analysis::run_plan(dataset, AnalysisPlan) -> (Vec<AnalysisResult>, Vec<StepRecord>)`.
+  * `regression::{regression(dataset, RegressionSpec) -> RegressionResult, render(&RegressionResult,
+    TableFormat), to_markdown}`. `RegressionSpec {outcome, predictors, family: linear | logistic |
+    poisson, positive_level?, exposure?, categorical?, reference?}`.
 
   Plan types:
   * `AnalysisPlan {analyses: [AnalysisSpec], adjustment}`. `AnalysisSpec` is tagged by `type`:
     `table_one | compare_groups | paired | one_sample | association | mcnemar | correlation |
-    normality | equal_variances | proportion | goodness_of_fit`.
+    normality | equal_variances | proportion | goodness_of_fit | regression`.
   * `AnalysisResult {title, spec, output, warnings?}`. `output` is tagged by `kind`:
     `table_one | test {test, groups?, table?, measures?, checks?} | correlation {method, variables,
-    pairs} | tests {tests: [[name, TestResult]]}`.
+    pairs} | tests {tests: [[name, TestResult]]} | regression (RegressionResult)`.
   * A failed analysis has no result. Its step carries a warning starting "Not computed:".
 
   Engine (`rustclinica_engine::statistics`):
@@ -114,7 +117,7 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * REST: `POST /api/v1/statistics` (`{csv | parquet_base64, config?}` → `StatisticsReport`) and
     `POST /api/v1/statistics/report` (→ `text/markdown`).
   * WASM: `suggest_statistics[_parquet]`, `analyze_statistics[_parquet]`, `statistics_markdown`,
-    `table_one_export(report_json, index, format)`.
+    `table_export(report_json, index, format)` (Table 1 or regression).
   * Facade: `Study::{table_one, statistics}`, `Analysis::*`, and
     `Statistics::{report, results, table_one, table_one_markdown, table_one_as, markdown, tests,
-    summary, warnings}`.
+    models, summary, warnings}`, `Analysis::{linear, logistic, poisson, regression}`.

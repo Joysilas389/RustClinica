@@ -405,7 +405,8 @@ export type AnalysisSpec =
   | { type: 'normality'; variables: string[]; group?: string | null }
   | { type: 'equal_variances'; variable: string; group: string }
   | { type: 'proportion'; variable: string; level: string; p0: number }
-  | { type: 'goodness_of_fit'; variable: string; proportions: Record<string, number> };
+  | { type: 'goodness_of_fit'; variable: string; proportions: Record<string, number> }
+  | ({ type: 'regression' } & RegressionSpec);
 export type AnalysisType = AnalysisSpec['type'];
 
 export interface StatisticsCleaning {
@@ -472,7 +473,8 @@ export type AnalysisOutput =
   | ({ kind: 'table_one' } & TableOne)
   | { kind: 'test'; test: TestResult; groups?: GroupStats[]; table?: Contingency; measures?: Estimate[]; checks?: TestResult[] }
   | { kind: 'correlation'; method: CorrelationMethod; variables: string[]; pairs: { a: string; b: string; result: TestResult }[] }
-  | { kind: 'tests'; tests: [string, TestResult][] };
+  | { kind: 'tests'; tests: [string, TestResult][] }
+  | ({ kind: 'regression' } & RegressionResult);
 export interface AnalysisResult {
   title: string;
   spec: AnalysisSpec;
@@ -490,4 +492,69 @@ export interface StatisticsReport {
   results: AnalysisResult[];
   trace: { steps: StepRecord[] };
   results_sha256: string;
+}
+
+export type Family = 'linear' | 'logistic' | 'poisson';
+export interface RegressionSpec {
+  outcome: string;
+  predictors: string[];
+  family: Family;
+  positive_level?: string | null;
+  exposure?: string | null;
+  categorical?: string[];
+  reference?: Record<string, string>;
+}
+export interface Coefficient {
+  name: string;
+  term: string;
+  level?: string;
+  estimate: number;
+  std_error: number;
+  statistic: number;
+  p_value: number;
+  ci: [number, number];
+  ratio?: Estimate;
+}
+export interface TermTest {
+  term: string;
+  df: number;
+  statistic_name: string;
+  statistic: number;
+  p_value: number;
+}
+export interface RegressionResult {
+  family: Family;
+  outcome: string;
+  positive_level?: string;
+  exposure?: string;
+  n: number;
+  n_excluded: number;
+  events?: number;
+  coefficients: Coefficient[];
+  term_tests: TermTest[];
+  fit: {
+    log_likelihood: number;
+    aic: number;
+    bic: number;
+    r_squared?: number;
+    adj_r_squared?: number;
+    sigma?: number;
+    overall: TermTest;
+    deviance?: number;
+    null_deviance?: number;
+    pseudo_r_squared?: number;
+    dispersion?: number;
+    c_statistic?: number;
+    brier?: number;
+    residual_df: number;
+    iterations: number;
+    converged: boolean;
+  };
+  diagnostics: TestResult[];
+  vif: [string, number][];
+  influence: { max_cooks_distance: number; n_influential: number; top_rows: [number, number][]; max_leverage: number };
+  calibration?: { n: number; mean_predicted: number; observed: number; expected: number }[];
+  residuals: [number, number][];
+  qq?: [number, number][];
+  notes: string[];
 }

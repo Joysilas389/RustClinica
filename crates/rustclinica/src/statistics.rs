@@ -7,6 +7,7 @@ use rustclinica_stats::analysis::{
     AnalysisOutput, AnalysisPlan, AnalysisResult, AnalysisSpec, AssociationMethod,
     CorrelationMethod, GroupMethod, PairedMethod,
 };
+use rustclinica_stats::regression::{Family, RegressionResult, RegressionSpec};
 use rustclinica_stats::table_one::{
     format_p, render, to_markdown, TableFormat, TableOne, TableOneSpec,
 };
@@ -121,6 +122,56 @@ impl Analysis {
             p0,
         }
     }
+
+    /// A regression of `outcome` on `predictors` (categorical predictors are
+    /// dummy-coded against their first level). Customise the returned
+    /// [`RegressionSpec`] for a reference level, an exposure or forced categories.
+    pub fn regression<I, S>(family: Family, outcome: &str, predictors: I) -> RegressionSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        RegressionSpec {
+            outcome: outcome.into(),
+            predictors: predictors.into_iter().map(Into::into).collect(),
+            family,
+            positive_level: None,
+            exposure: None,
+            categorical: vec![],
+            reference: Default::default(),
+        }
+    }
+
+    /// Linear regression (ordinary least squares).
+    pub fn linear<I, S>(outcome: &str, predictors: I) -> AnalysisSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        AnalysisSpec::Regression(Self::regression(Family::Linear, outcome, predictors))
+    }
+
+    /// Logistic regression for a binary outcome; `event` is the outcome value counted as the event.
+    pub fn logistic<I, S>(outcome: &str, event: &str, predictors: I) -> AnalysisSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut r = Self::regression(Family::Logistic, outcome, predictors);
+        r.positive_level = Some(event.into());
+        AnalysisSpec::Regression(r)
+    }
+
+    /// Poisson regression for a count, with an optional exposure column (person-time).
+    pub fn poisson<I, S>(outcome: &str, predictors: I, exposure: Option<&str>) -> AnalysisSpec
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut r = Self::regression(Family::Poisson, outcome, predictors);
+        r.exposure = exposure.map(Into::into);
+        AnalysisSpec::Regression(r)
+    }
 }
 
 /// The result of a statistics plan, with its complete reproducible report.
@@ -168,7 +219,19 @@ impl Statistics {
         rustclinica_engine::statistics_markdown(&self.report)
     }
 
-    /// Every test in the plan with its title (Table 1 tests excluded).
+    /// Every fitted regression model in the plan, with its title.
+    pub fn models(&self) -> Vec<(String, &RegressionResult)> {
+        self.report
+            .results
+            .iter()
+            .filter_map(|r| match &r.output {
+                AnalysisOutput::Regression(m) => Some((r.title.clone(), m)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every test in the plan with its title (Table 1 tests and regression models excluded).
     pub fn tests(&self) -> Vec<(String, &TestResult)> {
         let mut out = Vec::new();
         for r in &self.report.results {
@@ -184,7 +247,7 @@ impl Statistics {
                         out.push((n.clone(), t));
                     }
                 }
-                AnalysisOutput::TableOne(_) => {}
+                AnalysisOutput::TableOne(_) | AnalysisOutput::Regression(_) => {}
             }
         }
         out

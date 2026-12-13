@@ -14,5 +14,6 @@
 //! statsmodels (`reference/generate_tests.py`, a development tool never run at runtime).
 pub mod analysis;
 pub mod dist;
+pub mod regression;
 pub mod table_one;
 pub mod tests;

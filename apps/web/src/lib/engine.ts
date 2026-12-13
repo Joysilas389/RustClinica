@@ -82,9 +82,9 @@ export const engine = {
   reportJson: (r: StatisticsReport) => rawJson.get(r) ?? JSON.stringify(r),
   /** The whole report as Markdown, rendered in Rust. */
   statisticsMarkdown: (r: StatisticsReport) => textOrThrow(wasm.statistics_markdown(rawJson.get(r) ?? JSON.stringify(r))),
-  /** A Table 1 result in a publication format, rendered in Rust. */
-  tableOneExport: (r: StatisticsReport, index: number, format: 'markdown' | 'html' | 'latex' | 'csv') =>
-    textOrThrow(wasm.table_one_export(rawJson.get(r) ?? JSON.stringify(r), index, format)),
+  /** A Table 1 or regression table in a publication format, rendered in Rust. */
+  tableExport: (r: StatisticsReport, index: number, format: 'markdown' | 'html' | 'latex' | 'csv') =>
+    textOrThrow(wasm.table_export(rawJson.get(r) ?? JSON.stringify(r), index, format)),
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {
     const r = recordJson(record);

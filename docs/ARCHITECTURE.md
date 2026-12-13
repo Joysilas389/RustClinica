@@ -91,7 +91,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 04 Clinical Data Engineering | `rustclinica-data::ingest` (CSV) | Done (CSV only) |
 | 05 Data Quality | `rustclinica-quality` assess/clean, plausibility rules | Done |
 | 07 Preprocessing & Features | `rustclinica-features` split/impute/encode/scale | Done |
-| 08 Statistical Computing | descriptive stats, Wilson, Hanley–McNeil, calibration; Statistical Studio part 1 (`rustclinica-stats`: tests, Table 1, plans, exports) | Part 1 done (Phase 3) |
+| 08 Statistical Computing | descriptive stats, Wilson, Hanley–McNeil, calibration; Statistical Studio parts 1–2 (`rustclinica-stats`: tests, Table 1, regression, plans, exports) | Parts 1–2 done (Phase 3) |
 | 09 Classical ML | logistic regression (IRLS), CART | Done |
 | 15 Explainable AI | permutation importance, local explanations | Done |
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
@@ -131,7 +131,7 @@ working feature lands (no empty crates).
 | `rustclinica-bias` | Subgroup performance (fairness screen) | `SubgroupSpec`, `subgroup_analysis`, `FairnessReport` |
 | `rustclinica-stats` | Statistical Studio: distributions, hypothesis tests, Table 1, analysis plans | `tests::*`, `table_one::{table_one, render}`, `analysis::{run_plan, AnalysisPlan, AnalysisSpec}` |
 
-Planned next, in order: Statistical Studio parts 2–6 in `rustclinica-stats` (regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing; ADR 0016),
+Planned next, in order: Statistical Studio parts 3–6 in `rustclinica-stats` (survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing; ADR 0016),
 `rustclinica-workflows` (graph representation shared with the visual editor), a database backend
 for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-sentinel`,
 `rustclinica-agents`.

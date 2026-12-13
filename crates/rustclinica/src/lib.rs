@@ -94,6 +94,7 @@ pub mod prelude {
     pub use rustclinica_stats::analysis::{
         AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,
     };
+    pub use rustclinica_stats::regression::{Family, RegressionSpec};
     pub use rustclinica_stats::table_one::TableFormat;
     pub use rustclinica_stats::tests::Adjustment;
     pub use rustclinica_store::Store;

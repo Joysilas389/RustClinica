@@ -33,13 +33,14 @@ for (const width of widths) {
   await page.getByText('Validation AUROC').waitFor({ timeout: 30000 });
   // Statistical Studio: the suggested Table 1 plus one analysis of each output kind.
   await page.goto(`${base}#/app/statistics`);
-  for (const t of ['compare_groups', 'association', 'correlation', 'normality']) {
+  for (const t of ['compare_groups', 'association', 'correlation', 'normality', 'regression']) {
     await page.locator('#st-add').selectOption(t);
     await page.getByRole('button', { name: /Add to plan/ }).click();
   }
   await page.locator('#st-adj').selectOption('holm');
   await page.getByRole('button', { name: /Run analyses/ }).click();
   await page.getByText('Covariate balance').first().waitFor({ timeout: 30000 });
+  await page.getByText('Calibration by risk decile').first().waitFor({ timeout: 30000 });
   for (const r of routes) {
     await page.goto(`${base}#/${r}`);
     await page.waitForTimeout(r === '' ? 700 : 250);

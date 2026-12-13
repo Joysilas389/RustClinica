@@ -2,6 +2,7 @@
 
 * Status: accepted
 * Date: 2026-12-13
+* Progress: part 1 (descriptives and tests) and part 2 (regression) delivered
 
 ## Context
 
