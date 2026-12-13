@@ -743,6 +743,17 @@ fn csv_field(s: &str) -> String {
 /// Render Table 1 in any [`TableFormat`].
 pub fn render(t: &TableOne, format: TableFormat) -> String {
     let (head, rows) = grid(t);
+    render_grid(&head, &rows, &t.notes, "Baseline characteristics", format)
+}
+
+/// Render any table (header, rows with an indent flag, notes) in a [`TableFormat`].
+pub fn render_grid(
+    head: &[String],
+    rows: &[(bool, Vec<String>)],
+    notes: &[String],
+    caption: &str,
+    format: TableFormat,
+) -> String {
     let mut out = String::new();
     match format {
         TableFormat::Markdown => {
@@ -751,14 +762,14 @@ pub fn render(t: &TableOne, format: TableFormat) -> String {
                 head.join(" | "),
                 vec!["---"; head.len()].join("|")
             ));
-            for (indent, cells) in &rows {
+            for (indent, cells) in rows {
                 let mut c = cells.clone();
                 if *indent {
                     c[0] = format!("&nbsp;&nbsp;{}", c[0]);
                 }
                 out.push_str(&format!("| {} |\n", c.join(" | ")));
             }
-            for n in &t.notes {
+            for n in notes {
                 out.push_str(&format!("\n{n}\n"));
             }
         }
@@ -792,19 +803,20 @@ pub fn render(t: &TableOne, format: TableFormat) -> String {
                 out.push_str("</tr>\n");
             }
             out.push_str("</tbody>\n</table>\n");
-            for n in &t.notes {
+            for n in notes {
                 out.push_str(&format!("<p style=\"font-family:Arial,Helvetica,sans-serif;font-size:9pt;margin:4px 0\">{}</p>\n", html_escape(n)));
             }
         }
         TableFormat::Latex => {
-            out.push_str("% Requires \\usepackage{booktabs}\n\\begin{table}[ht]\n\\centering\n\\caption{Baseline characteristics}\n");
+            out.push_str("% Requires \\usepackage{booktabs}\n\\begin{table}[ht]\n\\centering\n");
+            out.push_str(&format!("\\caption{{{}}}\n", latex_escape(caption)));
             out.push_str(&format!(
                 "\\begin{{tabular}}{{l{}}}\n\\toprule\n",
                 "c".repeat(head.len() - 1)
             ));
             let h: Vec<String> = head.iter().map(|x| latex_escape(x)).collect();
             out.push_str(&format!("{} \\\\\n\\midrule\n", h.join(" & ")));
-            for (indent, cells) in &rows {
+            for (indent, cells) in rows {
                 let mut c: Vec<String> = cells.iter().map(|x| latex_escape(x)).collect();
                 if *indent {
                     c[0] = format!("\\quad {}", c[0]);
@@ -812,8 +824,8 @@ pub fn render(t: &TableOne, format: TableFormat) -> String {
                 out.push_str(&format!("{} \\\\\n", c.join(" & ")));
             }
             out.push_str("\\bottomrule\n\\end{tabular}\n");
-            if !t.notes.is_empty() {
-                let n: Vec<String> = t.notes.iter().map(|x| latex_escape(x)).collect();
+            if !notes.is_empty() {
+                let n: Vec<String> = notes.iter().map(|x| latex_escape(x)).collect();
                 out.push_str(&format!("\\par\\smallskip\\footnotesize {}\n", n.join(" ")));
             }
             out.push_str("\\end{table}\n");
@@ -821,7 +833,7 @@ pub fn render(t: &TableOne, format: TableFormat) -> String {
         TableFormat::Csv => {
             let h: Vec<String> = head.iter().map(|x| csv_field(x)).collect();
             out.push_str(&format!("{}\n", h.join(",")));
-            for (indent, cells) in &rows {
+            for (indent, cells) in rows {
                 let mut c = cells.clone();
                 if *indent {
                     c[0] = format!("  {}", c[0]);

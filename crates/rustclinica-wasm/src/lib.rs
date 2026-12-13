@@ -237,10 +237,11 @@ pub fn statistics_markdown(report_json: &str) -> String {
     }
 }
 
-/// Table 1 from a Statistical Studio report in a publication format
-/// (`markdown`, `html`, `latex` or `csv`). `index` is the result's position in the report.
+/// A table from a Statistical Studio report in a publication format (`markdown`, `html`,
+/// `latex` or `csv`): Table 1, or a regression model's coefficients. `index` is the result's
+/// position in the report.
 #[wasm_bindgen]
-pub fn table_one_export(report_json: &str, index: usize, format: &str) -> String {
+pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
     use rustclinica_stats::analysis::AnalysisOutput;
     use rustclinica_stats::table_one::{render, TableFormat};
     let r: rustclinica_engine::StatisticsReport = match serde_json::from_str(report_json) {
@@ -253,6 +254,7 @@ pub fn table_one_export(report_json: &str, index: usize, format: &str) -> String
     };
     match r.results.get(index).map(|x| &x.output) {
         Some(AnalysisOutput::TableOne(t)) => render(t, f),
-        _ => err(format!("result {index} is not a Table 1")),
+        Some(AnalysisOutput::Regression(m)) => rustclinica_stats::regression::render(m, f),
+        _ => err(format!("result {index} has no table to export")),
     }
 }

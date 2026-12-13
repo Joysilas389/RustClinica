@@ -5,6 +5,24 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Statistical Studio part 2, regression (`rustclinica_stats::regression`):
+  * **Models:** linear (OLS), logistic and Poisson (with an exposure offset). Categorical predictors
+    are dummy-coded against a chosen reference level, and numeric codes can be forced to categories.
+  * **Per coefficient:** estimate, standard error, t or z, p, 95% CI, and odds or rate ratios.
+  * **Per predictor:** partial F or likelihood-ratio test.
+  * **Overall fit:** F or likelihood-ratio test, R² and adjusted R², McFadden R², c-statistic, Brier
+    score, AIC and BIC.
+  * **Diagnostics:** Breusch–Pagan (Koenker), Shapiro–Wilk of residuals, Hosmer–Lemeshow with a
+    calibration table, Pearson dispersion, VIF, Cook's distance with source rows, and leverage.
+    Warnings flag low events per parameter, separation, non-convergence, collinearity and
+    overdispersion.
+  * **Checking:** every number matches statsmodels.
+  * **Interfaces:** `Analysis::{linear, logistic, poisson, regression}` and `Statistics::models` in
+    the `rustclinica` crate; `regression` in analysis plans (CLI, REST, WASM).
+  * **Exports:** coefficient tables as Markdown, HTML, LaTeX or CSV (WASM `table_export`). Studio
+    figures (forest plot, residuals, normal Q–Q and calibration) export as SVG or PNG at 300 or
+    600 dpi.
+  * **Docs:** tutorial 11.
 * Statistical Studio, part 1 of 6 (descriptives and tests), new crate `rustclinica-stats` (ADR 0016):
   * **Tests:**
     * one-sample, paired, Welch and Student t-tests

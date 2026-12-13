@@ -5,6 +5,7 @@
 //! plan produces (Table 1 p-values excluded: they are descriptive). The same
 //! plan runs identically from Rust, the CLI, the REST API and the browser.
 
+use crate::regression::{regression, Family, RegressionResult, RegressionSpec};
 use crate::table_one::{labels, ordered_levels, table_one, TableOne, TableOneSpec};
 use crate::tests::{self as t, adjust_p, Adjustment, Estimate, TestResult};
 use rustclinica_core::{Column, Dataset};
@@ -119,6 +120,20 @@ pub enum AnalysisSpec {
         variable: String,
         proportions: BTreeMap<String, f64>,
     },
+    /// Linear, logistic or Poisson regression.
+    Regression(RegressionSpec),
+}
+
+impl From<RegressionSpec> for AnalysisSpec {
+    fn from(r: RegressionSpec) -> Self {
+        AnalysisSpec::Regression(r)
+    }
+}
+
+impl From<TableOneSpec> for AnalysisSpec {
+    fn from(t: TableOneSpec) -> Self {
+        AnalysisSpec::TableOne(t)
+    }
 }
 
 /// A list of analyses with an optional adjustment for multiple comparisons.
@@ -192,6 +207,7 @@ pub enum AnalysisOutput {
     Tests {
         tests: Vec<(String, TestResult)>,
     },
+    Regression(RegressionResult),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -414,6 +430,18 @@ fn contingency(d: &Dataset, row: &str, column: &str) -> Res<(Contingency, usize)
 
 fn run_one(d: &Dataset, spec: &AnalysisSpec, step: &mut StepBuilder) -> Res<AnalysisOutput> {
     match spec {
+        AnalysisSpec::Regression(s) => {
+            step.add_implementation(Implementation::new(
+                "rustclinica_stats::regression::regression",
+                "crates/rustclinica-stats/src/regression.rs",
+                crate::regression::SOURCE,
+            ));
+            let r = regression(d, s)?;
+            for n in &r.notes {
+                step.warn(n.clone());
+            }
+            Ok(AnalysisOutput::Regression(r))
+        }
         AnalysisSpec::TableOne(s) => {
             step.add_implementation(Implementation::new(
                 "rustclinica_stats::table_one::table_one",
@@ -745,6 +773,16 @@ pub fn title(spec: &AnalysisSpec) -> String {
             p0,
         } => format!("P({variable} = {level}) vs {p0}"),
         AnalysisSpec::GoodnessOfFit { variable, .. } => format!("Distribution of {variable}"),
+        AnalysisSpec::Regression(r) => format!(
+            "{} regression of {} on {}",
+            match r.family {
+                Family::Linear => "Linear",
+                Family::Logistic => "Logistic",
+                Family::Poisson => "Poisson",
+            },
+            r.outcome,
+            r.predictors.join(", ")
+        ),
     }
 }
 
@@ -758,7 +796,8 @@ fn adjustable(results: &mut [AnalysisResult]) -> Vec<&mut TestResult> {
                 out.extend(pairs.iter_mut().map(|p| &mut p.result))
             }
             AnalysisOutput::Tests { tests } => out.extend(tests.iter_mut().map(|(_, t)| t)),
-            AnalysisOutput::TableOne(_) => {}
+            // Regression coefficients are estimates within one model and are not adjusted.
+            AnalysisOutput::TableOne(_) | AnalysisOutput::Regression(_) => {}
         }
     }
     out
@@ -910,6 +949,7 @@ pub fn results_markdown(results: &[AnalysisResult]) -> String {
     for r in results {
         out.push_str(&format!("## {}\n\n", r.title));
         match &r.output {
+            AnalysisOutput::Regression(m) => out.push_str(&crate::regression::to_markdown(m)),
             AnalysisOutput::TableOne(t) => out.push_str(&crate::table_one::to_markdown(t)),
             AnalysisOutput::Test {
                 test,

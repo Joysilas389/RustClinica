@@ -6,8 +6,9 @@ proportions, with adjustment for multiple comparisons. It runs the same way from
 (`Study::statistics`), the command line (`rustclinica stats`), the REST API
 (`POST /api/v1/statistics`) and the web app. All of them run the code in `crates/rustclinica-stats`.
 
-It is the first of six parts. Regression, survival analysis, diagnostic accuracy and agreement,
-sample size and power, and statistical signal processing follow, each held to the same standard.
+It is delivered in six parts. Parts 1 (descriptives and tests) and 2 (regression) are available.
+Survival analysis, diagnostic accuracy and agreement, sample size and power, and statistical signal
+processing follow, each held to the same standard.
 
 ## The plan
 
@@ -48,6 +49,7 @@ and it is recorded in GlassBox. `adjustment` is one of `none`, `bonferroni`, `ho
 | `equal_variances` | `variable`, `group` | Levene (Brown–Forsythe, median-centred) | |
 | `proportion` | `variable`, `level`, `p0` | exact binomial | proportion with Clopper–Pearson and Wilson 95% intervals |
 | `goodness_of_fit` | `variable`, `proportions` (level → expected share) | chi-square goodness of fit | |
+| `regression` | `family` (`linear`, `logistic`, `poisson`), `outcome`, `predictors`, `positive_level?`, `exposure?`, `categorical?`, `reference?` | t (linear) or Wald z per coefficient; partial F or likelihood-ratio test per predictor; overall F or LR test | coefficients (95% CI); odds or rate ratios; R², pseudo-R², c-statistic, Brier; Breusch–Pagan, Shapiro–Wilk of residuals, Hosmer–Lemeshow, Pearson dispersion; VIF; Cook's distance |
 
 An analysis that cannot run, such as McNemar's test on columns with different values, does not
 stop the plan. It is reported as "Not computed" with the reason in its GlassBox step, in the
@@ -59,6 +61,15 @@ With `method: "auto"`, `compare_groups` uses a mean-based test when every group 
 values and |skewness| ≤ 1, or passes Shapiro–Wilk at α = 0.05. Otherwise it uses a rank-based test.
 The step records the choice and the evidence. Choosing a test after looking at the data is common,
 but it is not pre-specification: say so in your methods, or name the test.
+
+## Regression models
+
+Regression results (`kind: "regression"`) hold `coefficients` (estimate, standard error,
+statistic, p-value, CI and, for logistic and Poisson models, `ratio` with its CI), `term_tests`,
+`fit`, `diagnostics`, `vif`, `influence` (the largest Cook's distances with their source rows),
+`calibration` (logistic: the ten Hosmer–Lemeshow groups), and points for the residual and Q–Q plots.
+Regression p-values are estimates within one model and are not part of the plan's multiple-comparison
+adjustment. See [tutorial 11](../tutorials/11-regression.md).
 
 ## Results
 
@@ -86,7 +97,7 @@ hash, natively and in the browser.
 
 | What | Formats | Where |
 |---|---|---|
-| Table 1 | Markdown, HTML (Word-ready), LaTeX (booktabs), CSV | `table_one::render`, `Statistics::table_one_as`, `rustclinica table1 --format`, web *Copy for Word* and download buttons |
+| Table 1, regression coefficients | Markdown, HTML (Word-ready), LaTeX (booktabs), CSV | `table_one::render`, `Statistics::table_one_as`, `rustclinica table1 --format`, web *Copy for Word* and download buttons |
 | Report | Markdown with provenance; JSON | `statistics_markdown`, `Statistics::markdown`, `rustclinica stats-report`, web downloads |
 | Figures | SVG (vector, styles inlined, no interactive overlays); PNG at 300 or 600 dpi with the resolution in the file | web app, at 89, 140 or 183 mm wide |
 
@@ -110,6 +121,10 @@ statsmodels. It is a development tool and is never run by RustClinica. The outpu
   * Pearson, Spearman and Kendall correlation
   * Shapiro–Wilk, from n = 3 up to n = 1,000. Very small p-values (around 10⁻³²) are matched to 0.1% relative error.
 * **Adjustments:** Holm, Hochberg, Benjamini–Hochberg and Benjamini–Yekutieli.
+* **Regression** (`reference/generate_regression.py`, statsmodels):
+  * linear: coefficients, standard errors, p-values, CIs, R², adjusted R², F, log-likelihood, AIC and BIC; type II F per term; Breusch–Pagan; VIF; Cook's distance and leverage
+  * logistic: coefficients, standard errors, p-values, deviance, null deviance, AIC, BIC and pseudo-R²; c-statistic; Brier score; Hosmer–Lemeshow; likelihood-ratio test per term
+  * Poisson with an exposure offset: coefficients, standard errors, log-likelihood, deviance, Pearson χ², AIC; likelihood-ratio test per term
 
 To regenerate after changing a method:
 `python3 crates/rustclinica-stats/reference/generate_tests.py > crates/rustclinica-stats/src/reference_values.rs`.

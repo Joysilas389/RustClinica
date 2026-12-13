@@ -538,3 +538,138 @@ export function formatPValue(p: number): string {
   if (p < 0.001) return p.toExponential(1);
   return p.toFixed(3);
 }
+
+export interface CoefRow {
+  name: string;
+  value: number;
+  lower: number;
+  upper: number;
+  p: number;
+}
+
+/** Coefficients with 95% intervals; ratios on a log axis around 1, linear coefficients around 0. */
+export function CoefficientForest({ rows, ratio, label, metric }: { rows: CoefRow[]; ratio: boolean; label: string; metric: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const left = 150;
+  const right = 16;
+  const width = 420;
+  const rowH = 26;
+  const top = 10;
+  const height = top + rows.length * rowH + 36;
+  const t = (v: number) => (ratio ? Math.log(Math.max(v, 1e-12)) : v);
+  const fin = rows.flatMap((r) => [t(r.lower), t(r.upper)]).filter(Number.isFinite);
+  let lo = Math.min(t(ratio ? 1 : 0), ...fin);
+  let hi = Math.max(t(ratio ? 1 : 0), ...fin);
+  if (hi - lo < 1e-9) {
+    lo -= 1;
+    hi += 1;
+  }
+  const padv = (hi - lo) * 0.06;
+  lo -= padv;
+  hi += padv;
+  const x = (v: number) => left + ((t(v) - lo) / (hi - lo)) * (width - left - right);
+  let axis: number[];
+  if (ratio) {
+    const cands = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
+    axis = cands.filter((c) => Math.log(c) >= lo && Math.log(c) <= hi);
+    if (axis.length > 7) axis = axis.filter((_, i) => i % 2 === 0 || axis[i] === 1);
+  } else {
+    const step = niceStep((hi - lo) / 4);
+    axis = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-12; v += step) axis.push(Number(v.toPrecision(10)));
+  }
+  const ref = ratio ? 1 : 0;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {axis.map((v) => (
+          <g key={v}>
+            <line x1={x(v)} x2={x(v)} y1={top} y2={top + rows.length * rowH} className="viz-grid" />
+            <text x={x(v)} y={top + rows.length * rowH + 14} textAnchor="middle">{ratio ? v : Math.abs(v) >= 1000 || (v !== 0 && Math.abs(v) < 0.01) ? v.toExponential(0) : v}</text>
+          </g>
+        ))}
+        <text x={left + (width - left - right) / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">{metric} (95% CI){ratio ? ', log scale' : ''}</text>
+      </g>
+      <line x1={x(ref)} x2={x(ref)} y1={top - 4} y2={top + rows.length * rowH} stroke={REF} strokeWidth={1} strokeDasharray="4 4" />
+      {rows.map((r, i) => {
+        const cy = top + i * rowH + rowH / 2;
+        const name = r.name.length > 24 ? r.name.slice(0, 23) + '…' : r.name;
+        const sig = r.p < 0.05;
+        return (
+          <g key={r.name} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+            {hover === i && <rect x={0} y={cy - rowH / 2} width={width} height={rowH} fill="var(--viz-hover)" />}
+            <text x={left - 8} y={cy + 4} textAnchor="end" className="viz-label">{name}</text>
+            <line x1={x(r.lower)} x2={x(r.upper)} y1={cy} y2={cy} stroke={SERIES} strokeWidth={2} strokeLinecap="round" />
+            <rect x={x(r.value) - 4.5} y={cy - 4.5} width={9} height={9} fill={sig ? SERIES : 'var(--viz-surface)'} stroke={SERIES} strokeWidth={2} />
+            <rect x={0} y={cy - rowH / 2} width={width} height={rowH} fill="transparent" />
+          </g>
+        );
+      })}
+      {hover !== null && (
+        <foreignObject x={Math.max(0, Math.min(x(rows[hover].value) + 10, width - 194))} y={Math.max(0, Math.min(top + hover * rowH - 44, height - 64))} width={190} height={60} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div><b>{rows[hover].name}</b></div>
+            <div>{metric} {fmt(rows[hover].value, 3)} [{fmt(rows[hover].lower, 3)}, {fmt(rows[hover].upper, 3)}]</div>
+            <div>p = {formatPValue(rows[hover].p)}</div>
+          </div>
+        </foreignObject>
+      )}
+    </svg>
+  );
+}
+
+function linearAxis(lo: number, hi: number): number[] {
+  const step = niceStep((hi - lo) / 4);
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-12; v += step) out.push(Number(v.toPrecision(10)));
+  return out;
+}
+
+const tick = (v: number) => (Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 0.01) ? v.toExponential(0) : String(Number(v.toPrecision(4))));
+
+/** A scatter of points with an optional reference line (y = 0 or y = x). */
+export function ScatterChart({ points, xLabel, yLabel, label, reference }: { points: [number, number][]; xLabel: string; yLabel: string; label: string; reference: 'zero' | 'identity' }) {
+  const fin = points.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (fin.length === 0) return null;
+  const xs = fin.map((p) => p[0]);
+  const ys = fin.map((p) => p[1]);
+  let [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+  let [y0, y1] = [Math.min(...ys, reference === 'zero' ? 0 : Infinity), Math.max(...ys, reference === 'zero' ? 0 : -Infinity)];
+  if (reference === 'identity') {
+    y0 = x0 = Math.min(x0, y0);
+    y1 = x1 = Math.max(x1, y1);
+  }
+  const px = (x1 - x0 || 1) * 0.05;
+  const py = (y1 - y0 || 1) * 0.05;
+  x0 -= px;
+  x1 += px;
+  y0 -= py;
+  y1 += py;
+  const X = (v: number) => M.l + ((v - x0) / (x1 - x0)) * iw;
+  const Y = (v: number) => M.t + (1 - (v - y0) / (y1 - y0)) * ih;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {linearAxis(y0, y1).map((t) => (
+          <g key={`y${t}`}>
+            <line x1={M.l} x2={M.l + iw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={M.l - 6} y={Y(t) + 4} textAnchor="end">{tick(t)}</text>
+          </g>
+        ))}
+        {linearAxis(x0, x1).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={H - M.b + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <text x={M.l + iw / 2} y={H - 4} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
+        <text transform={`translate(12 ${M.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
+      </g>
+      {reference === 'zero' ? (
+        <line x1={M.l} x2={M.l + iw} y1={Y(0)} y2={Y(0)} stroke={REF} strokeDasharray="4 4" />
+      ) : (
+        <line x1={X(x0)} y1={Y(x0)} x2={X(x1)} y2={Y(x1)} stroke={REF} strokeDasharray="4 4" />
+      )}
+      {fin.map((p, i) => (
+        <circle key={i} cx={X(p[0])} cy={Y(p[1])} r={2.4} fill={SERIES} fillOpacity={0.45} />
+      ))}
+    </svg>
+  );
+}
