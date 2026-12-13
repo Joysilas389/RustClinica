@@ -34,6 +34,7 @@
 - [12. Survival analysis: Kaplan–Meier, log-rank and Cox](tutorials/12-survival.md)
 - [13. Diagnostic accuracy and agreement](tutorials/13-diagnostic.md)
 - [14. Sample size and power](tutorials/14-power.md)
+- [15. Statistical signal processing](tutorials/15-signal.md)
 
 # Guides
 

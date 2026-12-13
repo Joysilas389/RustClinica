@@ -53,6 +53,7 @@ export const engine = {
   externalSampleDataset: () => wasm.external_sample_dataset(),
   survivalSampleDataset: () => wasm.survival_sample_dataset(),
   diagnosticSampleDataset: () => wasm.diagnostic_sample_dataset(),
+  signalSampleDataset: () => wasm.signal_sample_dataset(),
   inspect: (d: DataInput) =>
     parse<Inspection>(d.kind === 'csv' ? wasm.inspect_dataset(d.text) : wasm.inspect_parquet(d.bytes)),
   run: (d: DataInput, cfg: PipelineConfig) => {

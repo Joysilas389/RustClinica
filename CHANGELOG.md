@@ -5,6 +5,25 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Statistical Studio part 6, statistical signal processing (`rustclinica_stats::signal`,
+  `signal_analysis`):
+  * **Core:** FFT (radix-2 and Bluestein), detrending, Hann window, Welch and periodogram power
+    spectra, spectrograms, band power; Butterworth low-pass, high-pass, band-pass and band-stop
+    filters as second-order sections with `sosfilt`, zero-phase `sosfiltfilt` and the frequency
+    response; autocorrelation with Bartlett's bands and the Ljung–Box test; PELT change points
+    (mean, or mean and variance); Pan–Tompkins style R-peak detection; time- and
+    frequency-domain heart rate variability (Task Force 1996) with artefact screening.
+  * **Plan analyses:** `filter`, `spectrum`, `spectrogram`, `ecg`, `hrv`, `autocorrelation` and
+    `change_points`; recordings get a suggested signal plan with the sampling rate read from the
+    time column.
+  * **Checking:** matches `scipy.signal`, statsmodels and ruptures to 1e-9 or better
+    (`generate_signal.py`); R-peak detection is checked on a synthetic ECG with known beats.
+  * **Interfaces:** `Analysis::{filter, spectrum, spectrogram, ecg, hrv, autocorrelation,
+    change_points}`; `rustclinica sample signal`; WASM `signal_sample_dataset` and table exports;
+    web views with the ECG and its R peaks, filter response, PSD with bands, spectrogram,
+    tachogram with heart-rate segments, HRV spectrum, autocorrelation and change-point figures
+    (SVG, PNG at 300 or 600 dpi) and CSV downloads of the full PSD and spectrogram.
+  * **Docs:** tutorial 15 and example 15.
 * Statistical Studio part 5, sample size and power (`rustclinica_stats::power`):
   * **Designs:** two independent, paired and one-sample means (exact noncentral t); two
     proportions (Fleiss pooled or Cohen's h) and one proportion (score test); one-way ANOVA

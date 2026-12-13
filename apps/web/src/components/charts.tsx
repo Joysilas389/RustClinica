@@ -1028,3 +1028,350 @@ export function PowerCurve({ points, target, chosen, label }: { points: [number,
     </svg>
   );
 }
+
+// ---------------------------------------------------------------- signal processing
+
+export interface TraceSeries {
+  name: string;
+  points: [number, number][];
+  /** 'muted' draws the series in the neutral reference gray (e.g. a raw signal behind a filtered one). */
+  tone?: 'series' | 'muted' | 'text';
+  /** Draw only markers, no line (e.g. a tachogram). */
+  dots?: boolean;
+}
+
+const traceColor = (t: TraceSeries['tone']) => (t === 'muted' ? REF : t === 'text' ? 'var(--viz-text)' : SERIES);
+
+/** Ticks at powers of ten spanning [lo, hi] (both > 0), thinned to at most six. */
+function logAxis(lo: number, hi: number): number[] {
+  const out: number[] = [];
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) {
+    const v = 10 ** e;
+    if (v >= lo * 0.999 && v <= hi * 1.001) out.push(v);
+  }
+  const step = Math.ceil(out.length / 6);
+  return out.filter((_, i) => i % step === 0);
+}
+
+/**
+ * Traces against time or frequency: one or more series on a shared linear x axis, a linear or
+ * logarithmic y axis, optional point markers (R peaks), shaded x ranges (frequency bands),
+ * vertical lines (cut-offs, change points) and horizontal segments (segment means), with a
+ * crosshair readout of the first series.
+ */
+export function TraceChart({
+  series,
+  xLabel,
+  yLabel,
+  label,
+  logY = false,
+  markers = [],
+  bands = [],
+  vlines = [],
+  segments = [],
+  yRange,
+  xMax,
+  width = 600,
+  height = 260,
+  digits = 4,
+}: {
+  series: TraceSeries[];
+  xLabel: string;
+  yLabel: string;
+  label: string;
+  logY?: boolean;
+  markers?: [number, number][];
+  bands?: { name: string; from: number; to: number }[];
+  vlines?: { x: number; label?: string }[];
+  segments?: { x0: number; x1: number; y: number }[];
+  yRange?: [number, number];
+  /** Show x only up to this value (e.g. the frequencies that hold the power). */
+  xMax?: number;
+  width?: number;
+  height?: number;
+  digits?: number;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const keep = (p: [number, number]) => Number.isFinite(p[0]) && Number.isFinite(p[1]) && (!logY || p[1] > 0) && (xMax === undefined || p[0] <= xMax);
+  const ss = series.map((s) => ({ ...s, points: s.points.filter(keep) })).filter((s) => s.points.length > 0);
+  if (ss.length === 0) return null;
+  const multi = ss.length > 1;
+  const top = multi ? 26 : 10;
+  const left = 54;
+  const right = 14;
+  const bottom = 40;
+  const pw = width - left - right;
+  const ph = height - top - bottom;
+  const xs = ss.flatMap((s) => s.points.map((p) => p[0]));
+  const ys = [...ss.flatMap((s) => s.points.map((p) => p[1])), ...markers.map((m) => m[1]), ...segments.map((s) => s.y)].filter((v) => !logY || v > 0);
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(...xs);
+  let y0: number;
+  let y1: number;
+  if (yRange) [y0, y1] = yRange;
+  else if (logY) {
+    y1 = Math.max(...ys) * 1.6;
+    // Clip the floor at 1e-8 of the peak so numerical zeros do not flatten the plot.
+    y0 = Math.max(Math.min(...ys), y1 * 1e-8);
+  } else {
+    [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+    const pad = (y1 - y0 || Math.abs(y1) || 1) * 0.06;
+    y0 -= pad;
+    y1 += pad;
+  }
+  const X = (v: number) => left + ((v - x0) / (x1 - x0 || 1)) * pw;
+  const ly = (v: number) => (logY ? Math.log10(Math.max(v, y0)) : v);
+  const Y = (v: number) => top + (1 - (ly(v) - ly(y0)) / (ly(y1) - ly(y0) || 1)) * ph;
+  const clampY = (v: number) => Math.max(top, Math.min(top + ph, Y(v)));
+  const yTicks = logY ? logAxis(y0, y1) : linearAxis(y0, y1);
+  const first = ss[0].points;
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const v = x0 + ((e.clientX - r.left) / r.width) * (x1 - x0);
+    let lo = 0;
+    let hi = first.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (first[mid][0] < v) lo = mid;
+      else hi = mid;
+    }
+    setHover(Math.abs(first[lo][0] - v) <= Math.abs(first[hi][0] - v) ? lo : hi);
+  };
+  const hp = hover !== null ? first[hover] : null;
+  const fmtY = (v: number) => (logY ? v.toExponential(2) : Number(v.toPrecision(digits)).toString());
+  const path = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${clampY(p[1]).toFixed(1)}`).join('');
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      {multi && (
+        <g>
+          {ss.map((s, k) => (
+            <g key={s.name} transform={`translate(${left + k * 150} 6)`}>
+              <line x1={0} x2={16} y1={6} y2={6} stroke={traceColor(s.tone)} strokeWidth={2} />
+              <text x={21} y={10} className="viz-label">{s.name.length > 22 ? `${s.name.slice(0, 21)}…` : s.name}</text>
+            </g>
+          ))}
+        </g>
+      )}
+      {bands.map((b) => {
+        const a = Math.max(x0, b.from);
+        const z = Math.min(x1, b.to);
+        if (z <= a) return null;
+        return (
+          <g key={b.name}>
+            <rect x={X(a)} width={X(z) - X(a)} y={top} height={ph} fill="var(--viz-text)" fillOpacity={0.05} />
+            <line x1={X(a)} x2={X(a)} y1={top} y2={top + ph} stroke={REF} strokeOpacity={0.6} />
+            <text x={Math.max(X(a) + 3, (X(a) + X(z)) / 2 - b.name.length * 2.6)} y={top + 11} className="viz-label">{b.name}</text>
+          </g>
+        );
+      })}
+      <g className="viz-axis">
+        {yTicks.map((t) => (
+          <g key={`y${t}`}>
+            <line x1={left} x2={left + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={left - 6} y={Y(t) + 4} textAnchor="end">{logY ? (t >= 1e4 || t < 0.01 ? t.toExponential(0) : String(t)) : tick(t)}</text>
+          </g>
+        ))}
+        {linearAxis(x0, x1).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={height - bottom + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <line x1={left} x2={left + pw} y1={top + ph} y2={top + ph} stroke="var(--viz-axis)" />
+        <text x={left + pw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
+        <text transform={`translate(12 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
+      </g>
+      {(() => {
+        // Label a line only when it clears the previous label.
+        let lastLabel = -Infinity;
+        return vlines.filter((v) => v.x >= x0 && v.x <= x1).map((v, i) => {
+          const show = !!v.label && X(v.x) - lastLabel > 6 * (v.label?.length ?? 0) + 8;
+          if (show) lastLabel = X(v.x);
+          const flip = X(v.x) > left + pw * 0.8;
+          return (
+            <g key={`v${i}`}>
+              <line x1={X(v.x)} x2={X(v.x)} y1={top} y2={top + ph} stroke="var(--viz-text)" strokeDasharray="4 3" strokeOpacity={0.7} />
+              {show && <text x={X(v.x) + (flip ? -3 : 3)} y={top + ph - 4} textAnchor={flip ? 'end' : 'start'} className="viz-label">{v.label}</text>}
+            </g>
+          );
+        });
+      })()}
+      {[...ss].sort((a, b) => Number(b.tone === 'muted') - Number(a.tone === 'muted')).map((s) =>
+        s.dots ? (
+          <g key={s.name}>{s.points.map((p, i) => <circle key={i} cx={X(p[0])} cy={clampY(p[1])} r={2} fill={traceColor(s.tone)} fillOpacity={0.6} />)}</g>
+        ) : (
+          <path key={s.name} d={path(s.points)} fill="none" stroke={traceColor(s.tone)} strokeWidth={s.tone === 'muted' ? 1.2 : 1.5} strokeLinejoin="round" />
+        ),
+      )}
+      {segments.map((g, i) => (
+        <line key={`s${i}`} x1={X(g.x0)} x2={X(g.x1)} y1={clampY(g.y)} y2={clampY(g.y)} stroke="var(--viz-text)" strokeWidth={2.5} />
+      ))}
+      {markers.map((m, i) => (
+        <circle key={`m${i}`} cx={X(m[0])} cy={clampY(m[1])} r={4} fill="var(--viz-surface)" stroke="var(--viz-text)" strokeWidth={1.8} />
+      ))}
+      {hp && (
+        <g>
+          <line x1={X(hp[0])} x2={X(hp[0])} y1={top} y2={top + ph} stroke="var(--viz-text)" strokeOpacity={0.25} />
+          <circle cx={X(hp[0])} cy={clampY(hp[1])} r={4} fill={traceColor(ss[0].tone)} stroke="var(--viz-surface)" strokeWidth={2} />
+          <foreignObject x={X(hp[0]) > left + pw * 0.6 ? X(hp[0]) - 160 : X(hp[0]) + 10} y={top + 4} width={150} height={60} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div>{xLabel.split(' (')[0]} {Number(hp[0].toPrecision(5))}</div>
+              <div>{ss[0].name}: {fmtY(hp[1])}</div>
+            </div>
+          </foreignObject>
+        </g>
+      )}
+      <rect x={left} y={top} width={pw} height={ph} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+    </svg>
+  );
+}
+
+/** Sequential single-hue ramp (light to dark blue) for magnitudes in [0, 1]. */
+export function sequentialFill(t: number): string {
+  const v = Math.max(0, Math.min(1, t));
+  return v < 0.5 ? mix('#f3f7fc', '#5c9ee8', v / 0.5) : mix('#5c9ee8', '#0b3a78', (v - 0.5) / 0.5);
+}
+
+/**
+ * Spectrogram as a time–frequency heatmap (power in dB on a sequential ramp, clipped to the top
+ * 60 dB), with a colour bar. Cells are merged so the figure stays light enough to export.
+ */
+export function SpectrogramChart({ times, frequencies, power, label, range = 60 }: { times: number[]; frequencies: number[]; power: number[][]; label: string; range?: number }) {
+  const [hover, setHover] = useState<{ t: number; f: number } | null>(null);
+  if (times.length === 0 || frequencies.length === 0) return null;
+  const width = 600;
+  const height = 280;
+  const left = 54;
+  const right = 70;
+  const top = 10;
+  const bottom = 40;
+  const pw = width - left - right;
+  const ph = height - top - bottom;
+  const ti = Math.max(1, Math.ceil(times.length / 120));
+  const fi = Math.max(1, Math.ceil(frequencies.length / 80));
+  const cols: number[] = [];
+  for (let i = 0; i < times.length; i += ti) cols.push(i);
+  const rows: number[] = [];
+  for (let j = 0; j < frequencies.length; j += fi) rows.push(j);
+  const cell = (i: number, j: number) => {
+    let s = -Infinity;
+    for (let a = i; a < Math.min(i + ti, times.length); a++) for (let b = j; b < Math.min(j + fi, frequencies.length); b++) s = Math.max(s, power[a][b]);
+    return s;
+  };
+  const grid = cols.map((i) => rows.map((j) => cell(i, j)));
+  const max = Math.max(...grid.flat().filter(Number.isFinite));
+  const min = max - range;
+  const dt = times.length > 1 ? times[1] - times[0] : 1;
+  const df = frequencies.length > 1 ? frequencies[1] - frequencies[0] : 1;
+  const t0 = times[0] - dt / 2;
+  const t1 = times[times.length - 1] + dt / 2;
+  const f0 = Math.max(0, frequencies[0] - df / 2);
+  const f1 = frequencies[frequencies.length - 1] + df / 2;
+  const X = (t: number) => left + ((t - t0) / (t1 - t0 || 1)) * pw;
+  const Y = (f: number) => top + (1 - (f - f0) / (f1 - f0 || 1)) * ph;
+  const cw = (pw / times.length) * ti;
+  const ch = (ph / frequencies.length) * fi;
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const a = Math.min(times.length - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * times.length)));
+    const b = Math.min(frequencies.length - 1, Math.max(0, Math.floor((1 - (e.clientY - r.top) / r.height) * frequencies.length)));
+    setHover({ t: a, f: b });
+  };
+  const barH = ph;
+  const steps = 24;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g shapeRendering="crispEdges">
+        {cols.map((i, a) =>
+          rows.map((j, b) => {
+            const v = grid[a][b];
+            return <rect key={`${i}-${j}`} x={X(times[i] - dt / 2)} y={Y(frequencies[Math.min(j + fi, frequencies.length) - 1] + df / 2)} width={cw + 0.4} height={ch + 0.4} fill={sequentialFill(Number.isFinite(v) ? (v - min) / range : 0)} />;
+          }),
+        )}
+      </g>
+      <g className="viz-axis">
+        {linearAxis(f0, f1).map((t) => (
+          <text key={`y${t}`} x={left - 6} y={Y(t) + 4} textAnchor="end">{tick(t)}</text>
+        ))}
+        {linearAxis(t0, t1).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={height - bottom + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <text x={left + pw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">Time (s)</text>
+        <text transform={`translate(12 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">Frequency (Hz)</text>
+      </g>
+      <g transform={`translate(${left + pw + 14} ${top})`}>
+        {Array.from({ length: steps }, (_, k) => (
+          <rect key={k} x={0} y={(barH * k) / steps} width={12} height={barH / steps + 0.5} fill={sequentialFill(1 - k / (steps - 1))} shapeRendering="crispEdges" />
+        ))}
+        <text x={16} y={8} className="viz-label">{max.toFixed(0)}</text>
+        <text x={16} y={barH} className="viz-label">{min.toFixed(0)}</text>
+        <text transform={`translate(${44} ${barH / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">Power (dB)</text>
+      </g>
+      {hover && (
+        <foreignObject x={X(times[hover.t]) > left + pw * 0.6 ? X(times[hover.t]) - 160 : X(times[hover.t]) + 10} y={top + 4} width={150} height={60} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div>{times[hover.t].toFixed(2)} s · {frequencies[hover.f].toFixed(2)} Hz</div>
+            <div>{power[hover.t][hover.f].toFixed(1)} dB</div>
+          </div>
+        </foreignObject>
+      )}
+      <rect x={left} y={top} width={pw} height={ph} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+    </svg>
+  );
+}
+
+/** Autocorrelation stems by lag with Bartlett's 95% band (shaded) around zero. */
+export function AcfChart({ acf, band, label, lagSeconds }: { acf: number[]; band: number[]; label: string; lagSeconds?: number }) {
+  const [hover, setHover] = useState<number | null>(null);
+  if (acf.length < 2) return null;
+  const width = 560;
+  const height = 260;
+  const left = 54;
+  const right = 14;
+  const top = 10;
+  const bottom = 40;
+  const pw = width - left - right;
+  const ph = height - top - bottom;
+  const L = acf.length - 1;
+  const lo = Math.min(-0.2, ...acf, ...band.map((b) => -b));
+  const hi = 1.05;
+  const X = (k: number) => left + 6 + (k / L) * (pw - 12);
+  const Y = (v: number) => top + (1 - (v - lo) / (hi - lo)) * ph;
+  const upper = band.slice(1).map((b, i) => `${X(i + 1)},${Y(b)}`);
+  const lower = band.slice(1).map((b, i) => `${X(i + 1)},${Y(-b)}`).reverse();
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setHover(Math.max(0, Math.min(L, Math.round(((e.clientX - r.left) / r.width) * L))));
+  };
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {linearAxis(lo, hi).map((t) => (
+          <g key={`y${t}`}>
+            <line x1={left} x2={left + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={left - 6} y={Y(t) + 4} textAnchor="end">{tick(t)}</text>
+          </g>
+        ))}
+        {linearAxis(0, L).filter((t) => Number.isInteger(t)).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={height - bottom + 16} textAnchor="middle">{t}</text>
+        ))}
+        <text x={left + pw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">Lag (samples{lagSeconds ? `; 1 = ${Number(lagSeconds.toPrecision(3))} s` : ''})</text>
+        <text transform={`translate(12 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">Autocorrelation</text>
+      </g>
+      {upper.length > 0 && <polygon points={[...upper, ...lower].join(' ')} fill={SERIES} fillOpacity={0.12} />}
+      <line x1={left} x2={left + pw} y1={Y(0)} y2={Y(0)} stroke={REF} />
+      {acf.map((v, k) => (
+        <g key={k}>
+          <line x1={X(k)} x2={X(k)} y1={Y(0)} y2={Y(v)} stroke={SERIES} strokeWidth={2} />
+          <circle cx={X(k)} cy={Y(v)} r={2.6} fill={SERIES} stroke="var(--viz-surface)" strokeWidth={1} />
+        </g>
+      ))}
+      {hover !== null && (
+        <foreignObject x={X(hover) > left + pw * 0.6 ? X(hover) - 150 : X(hover) + 10} y={top + 4} width={140} height={60} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div>Lag {hover}{lagSeconds ? ` (${(hover * lagSeconds).toPrecision(3)} s)` : ''}</div>
+            <div>r = {acf[hover].toFixed(3)}{hover > 0 ? ` (band ±${band[hover].toFixed(3)})` : ''}</div>
+          </div>
+        </foreignObject>
+      )}
+      <rect x={left} y={top} width={pw} height={ph} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+    </svg>
+  );
+}

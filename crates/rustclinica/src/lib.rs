@@ -18,6 +18,9 @@
 //!   intervals, correlations, multiple-comparison adjustment, linear, logistic and
 //!   Poisson regression, Kaplan–Meier curves, Cox proportional hazards, diagnostic
 //!   accuracy, ROC comparison and agreement (kappa, Bland–Altman, ICC).
+//! * **Statistical signal processing**: Butterworth filters, Welch spectra and
+//!   spectrograms, ECG R-peak detection, heart rate variability, autocorrelation and
+//!   change points.
 //! * **Sample size and power** ([`power`]): means, proportions, ANOVA, correlation,
 //!   survival, AUC and diagnostic precision, solved for size, power or effect.
 //! * **GlassBox**: each step records its method, parameters, limitations and the
@@ -102,6 +105,12 @@ pub fn diagnostic_sample_dataset() -> String {
     rustclinica_engine::sample::generate_diagnostic()
 }
 
+/// A synthetic two-minute recording at 250 Hz: a single-lead ECG (`ecg_mv`) whose heart rate
+/// steps from 66 to 84 bpm half-way, and a respiration trace (no real patients).
+pub fn signal_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_signal()
+}
+
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
     pub use crate::power::PowerSpecExt;
@@ -114,6 +123,8 @@ pub mod prelude {
     };
     pub use rustclinica_stats::diagnostic::{Direction, KappaWeights};
     pub use rustclinica_stats::regression::{Family, RegressionSpec};
+    pub use rustclinica_stats::signal::{ChangeCost, Detrend, FilterKind};
+    pub use rustclinica_stats::signal_analysis::{Band, SpectrumMethod};
     pub use rustclinica_stats::survival::{CoxSpec, LogRankWeight, SurvivalSpec};
     pub use rustclinica_stats::table_one::TableFormat;
     pub use rustclinica_stats::tests::Adjustment;

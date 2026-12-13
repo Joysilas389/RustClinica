@@ -132,6 +132,12 @@ pub fn diagnostic_sample_dataset() -> String {
     rustclinica_engine::sample::generate_diagnostic()
 }
 
+/// The synthetic two-minute ECG and respiration recording (250 Hz), as CSV.
+#[wasm_bindgen]
+pub fn signal_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_signal()
+}
+
 /// Externally validate a recorded model, unchanged, on new CSV data.
 #[wasm_bindgen]
 pub fn validate_experiment(csv: &str, record_json: &str) -> String {
@@ -251,7 +257,8 @@ pub fn statistics_markdown(report_json: &str) -> String {
 
 /// A table from a Statistical Studio report in a publication format (`markdown`, `html`,
 /// `latex` or `csv`): Table 1, regression coefficients, a Kaplan–Meier summary, Cox hazard
-/// ratios, diagnostic accuracy, AUCs, kappa, Bland–Altman or ICC. `index` is the result's
+/// ratios, diagnostic accuracy, AUCs, kappa, Bland–Altman, ICC, filter coefficients, band
+/// powers, heart rate variability, autocorrelation or change points. `index` is the result's
 /// position in the report.
 #[wasm_bindgen]
 pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
@@ -279,6 +286,22 @@ pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
             rustclinica_stats::diagnostic::render_bland_altman(m, f)
         }
         Some(AnalysisOutput::Icc(m)) => rustclinica_stats::diagnostic::render_icc(m, f),
+        Some(AnalysisOutput::Filter(m)) => rustclinica_stats::signal_analysis::render_filter(m, f),
+        Some(AnalysisOutput::Spectrum(m)) => {
+            rustclinica_stats::signal_analysis::render_spectrum(m, f)
+        }
+        Some(AnalysisOutput::Ecg(m)) => {
+            rustclinica_stats::signal_analysis::render_hrv(&m.hrv, "Heart rate variability", f)
+        }
+        Some(AnalysisOutput::Hrv(m)) => {
+            rustclinica_stats::signal_analysis::render_hrv(m, "Heart rate variability", f)
+        }
+        Some(AnalysisOutput::Autocorrelation(m)) => {
+            rustclinica_stats::signal_analysis::render_autocorrelation(m, f)
+        }
+        Some(AnalysisOutput::ChangePoints(m)) => {
+            rustclinica_stats::signal_analysis::render_change_points(m, f)
+        }
         _ => err(format!("result {index} has no table to export")),
     }
 }

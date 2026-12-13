@@ -268,6 +268,28 @@ pub fn generate_survival() -> String {
     out
 }
 
+/// Sampling rate of the synthetic signal recording (Hz).
+pub const SIGNAL_FS: f64 = 250.0;
+
+/// A synthetic two-minute recording for signal processing: a single-lead ECG (mV) at 250 Hz
+/// with respiratory sinus arrhythmia, baseline wander, 50 Hz mains interference and noise; the
+/// heart rate steps from 66 to 84 bpm half-way through (a stressor); and a respiration trace
+/// breathing at 15 per minute. No row is a real person.
+pub fn generate_signal() -> String {
+    let s = rustclinica_stats::signal::synthetic_ecg(SIGNAL_FS, 120.0, (66.0, 84.0), 0.25, 2031);
+    let mut out = String::with_capacity(s.ecg.len() * 24);
+    out.push_str("time_s,ecg_mv,respiration\n");
+    for i in 0..s.ecg.len() {
+        out.push_str(&format!(
+            "{:.3},{:.4},{:.3}\n",
+            i as f64 / SIGNAL_FS,
+            s.ecg[i],
+            s.respiration[i]
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod survival_sample_tests {
     use super::*;
@@ -353,5 +375,13 @@ mod diagnostic_sample_tests {
         let septic =
             a.lines().filter(|l| l.contains(",yes,")).count() as f64 / DIAGNOSTIC_ROWS as f64;
         assert!((0.2..0.4).contains(&septic), "{septic}");
+    }
+
+    #[test]
+    fn signal_sample_is_deterministic() {
+        let a = generate_signal();
+        assert_eq!(a, generate_signal());
+        assert_eq!(a.lines().count(), 30_001);
+        assert!(a.starts_with("time_s,ecg_mv,respiration\n0.000,"));
     }
 }

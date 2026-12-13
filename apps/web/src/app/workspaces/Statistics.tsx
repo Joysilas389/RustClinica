@@ -5,7 +5,7 @@ import { engine } from '../../lib/engine';
 import { EmptyState, PageHeader, Stat } from '../../components/ui';
 import Figure from '../../components/Figure';
 import TraceView from '../../components/TraceView';
-import { BlandAltmanChart, BoxSummaryChart, CalibrationChart, CoefficientForest, CorrelationHeatmap, KaplanMeierChart, RocCurves, ScatterChart, SmdPlot, StackedProportions, formatPValue } from '../../components/charts';
+import { AcfChart, BlandAltmanChart, BoxSummaryChart, CalibrationChart, CoefficientForest, CorrelationHeatmap, KaplanMeierChart, RocCurves, ScatterChart, SmdPlot, SpectrogramChart, StackedProportions, TraceChart, formatPValue } from '../../components/charts';
 import { download, shortHash } from '../../lib/format';
 import type {
   Adjustment,
@@ -13,6 +13,16 @@ import type {
   AnalysisSpec,
   AnalysisType,
   AssociationMethod,
+  AutocorrelationResult,
+  ChangeCost,
+  ChangePointResult,
+  Detrend,
+  EcgResult,
+  FilterKind,
+  FilterResult,
+  Hrv,
+  SpectrogramResult,
+  SpectrumResult,
   ColumnProfile,
   CorrelationMethod,
   BlandAltmanResult,
@@ -68,6 +78,35 @@ const TYPES: { type: AnalysisType; label: string; icon: string; hint: string }[]
   { type: 'bland_altman', label: 'Agreement of two methods (Bland–Altman)', icon: 'bi-arrows-collapse', hint: 'Bias and 95% limits of agreement with their intervals, proportional bias and the Bland–Altman plot.' },
   { type: 'icc', label: 'Reliability across raters (ICC)', icon: 'bi-grid-1x2', hint: 'The six Shrout–Fleiss intraclass correlations with F-tests and intervals; one column per rater.' },
   { type: 'cox', label: 'Cox proportional-hazards model', icon: 'bi-heart-pulse', hint: "Hazard ratios (Efron ties), likelihood-ratio, Wald and score tests, Harrell's C and a proportional-hazards check on Schoenfeld residuals." },
+  { type: 'filter', label: 'Filter a signal (Butterworth)', icon: 'bi-funnel', hint: 'Low-pass, high-pass, band-pass or band-stop (e.g. 50/60 Hz mains) Butterworth filter, zero-phase by default, with its frequency response and the signal before and after.' },
+  { type: 'spectrum', label: 'Power spectrum of a signal', icon: 'bi-soundwave', hint: "Welch or periodogram power spectral density, the dominant frequency and power in named frequency bands (e.g. EEG delta to beta)." },
+  { type: 'spectrogram', label: 'Spectrogram (time–frequency)', icon: 'bi-grid-3x2-gap', hint: 'Short-time Fourier power over time, for rhythms that change during a recording.' },
+  { type: 'ecg', label: 'ECG: R peaks and heart rate variability', icon: 'bi-activity', hint: 'Pan–Tompkins style R-peak detection, then time- and frequency-domain HRV (Task Force 1996) and changes in heart rate over the recording.' },
+  { type: 'hrv', label: 'Heart rate variability from RR intervals', icon: 'bi-heart', hint: 'SDNN, RMSSD, pNN50 and LF/HF power from a column of RR intervals in milliseconds, after artefact screening.' },
+  { type: 'autocorrelation', label: 'Autocorrelation of a series', icon: 'bi-reception-4', hint: "Autocorrelation function with Bartlett's 95% bands and the Ljung–Box test for serial dependence." },
+  { type: 'change_points', label: 'Change points in a series', icon: 'bi-signpost-split', hint: 'PELT segmentation for shifts in the mean (or mean and variance), with segment means and standard deviations.' },
+];
+const SIGNAL_TYPES: AnalysisType[] = ['filter', 'spectrum', 'spectrogram', 'ecg', 'hrv', 'autocorrelation', 'change_points'];
+const FILTER_KINDS: [FilterKind, string][] = [
+  ['lowpass', 'Low-pass (keep below a cut-off)'],
+  ['highpass', 'High-pass (keep above a cut-off, e.g. baseline wander)'],
+  ['bandpass', 'Band-pass (keep a band)'],
+  ['bandstop', 'Band-stop / notch (remove a band, e.g. mains)'],
+];
+const DETRENDS: [Detrend, string][] = [
+  ['constant', 'Remove the mean of each segment'],
+  ['linear', 'Remove a linear trend from each segment'],
+  ['none', 'No detrending'],
+];
+const COSTS: [ChangeCost, string][] = [
+  ['mean', 'Shifts in the mean'],
+  ['mean_variance', 'Shifts in the mean or variance'],
+];
+const BAND_PRESETS: { name: string; bands: { name: string; low: number; high: number }[] }[] = [
+  { name: 'EEG (delta–beta)', bands: [{ name: 'delta', low: 0.5, high: 4 }, { name: 'theta', low: 4, high: 8 }, { name: 'alpha', low: 8, high: 13 }, { name: 'beta', low: 13, high: 30 }] },
+  { name: 'Respiration (0.1–0.5 Hz)', bands: [{ name: 'breathing', low: 0.1, high: 0.5 }] },
+  { name: 'ECG (QRS 5–15 Hz)', bands: [{ name: 'low', low: 0.5, high: 5 }, { name: 'QRS', low: 5, high: 15 }, { name: 'high', low: 15, high: 40 }] },
+  { name: 'None', bands: [] },
 ];
 const DIRECTIONS: [Direction, string][] = [
   ['higher', 'Higher values point to disease'],
@@ -155,6 +194,20 @@ function describe(s: AnalysisSpec): string {
       return `Bland–Altman: ${s.a} vs ${s.b}`;
     case 'icc':
       return `ICC across ${s.raters.join(', ') || '…'}`;
+    case 'filter':
+      return `${FILTER_KINDS.find((k) => k[0] === s.kind)?.[1].split(' (')[0]} filter of ${s.signal} (${[s.low, s.high].filter((v) => v !== null && v !== undefined).join('–')} Hz)`;
+    case 'spectrum':
+      return `Power spectrum of ${s.signal} (${s.fs} Hz)`;
+    case 'spectrogram':
+      return `Spectrogram of ${s.signal}`;
+    case 'ecg':
+      return `R peaks and HRV from ${s.signal}`;
+    case 'hrv':
+      return `HRV from ${s.rr}`;
+    case 'autocorrelation':
+      return `Autocorrelation of ${s.signal} (lags 1–${s.max_lag})`;
+    case 'change_points':
+      return `Change points in ${s.signal}`;
   }
 }
 
@@ -204,9 +257,13 @@ interface Columns {
   /** The likely follow-up time and event columns, for survival analyses. */
   time: string;
   event: string;
+  /** Sampling rate for signal analyses (from the plan, else 250 Hz). */
+  fs: number;
+  /** The likely signal column. */
+  signal: string;
 }
 
-function useColumns(profiles: ColumnProfile[]): Columns {
+function useColumns(profiles: ColumnProfile[], fs: number): Columns {
   return useMemo(() => {
     const numeric = profiles.filter((c) => c.kind === 'numeric' && c.unique > 2).map((c) => c.name);
     const groupable = profiles.filter((c) => c.unique >= 2 && c.unique <= 12).map((c) => c.name);
@@ -214,8 +271,9 @@ function useColumns(profiles: ColumnProfile[]): Columns {
     const levels = (name: string) => profiles.find((c) => c.name === name)?.top_values.map((t) => t[0]) ?? [];
     const time = numeric.find((n) => /time|day|month|year|follow|durat|surv|los/i.test(n)) ?? numeric[0] ?? '';
     const event = binary.find((n) => /died|death|dead|event|status|mortal|outcome|relapse/i.test(n)) ?? binary[0] ?? '';
-    return { all: profiles, numeric, groupable, binary, levels, time, event };
-  }, [profiles]);
+    const signal = numeric.find((n) => /ecg|eeg|ppg|signal|resp|pressure|flow|abp|spo2|mv$/i.test(n) && !/^time/i.test(n)) ?? numeric.find((n) => !/^(time|t)(_s|_ms)?$/i.test(n)) ?? numeric[0] ?? '';
+    return { all: profiles, numeric, groupable, binary, levels, time, event, fs, signal };
+  }, [profiles, fs]);
 }
 
 function defaultSpec(t: AnalysisType, c: Columns, target: string | null): AnalysisSpec {
@@ -300,6 +358,23 @@ function defaultSpec(t: AnalysisType, c: Columns, target: string | null): Analys
       const preds = c.all.filter((x) => x.name !== c.time && x.name !== c.event && x.unique > 1 && (c.numeric.includes(x.name) || x.unique <= 12)).slice(0, 3).map((x) => x.name);
       return { type: 'cox', time: c.time, event: c.event, event_level: lv.includes('1') ? '1' : lv[lv.length - 1] ?? null, predictors: preds, categorical: [], reference: {} };
     }
+    case 'filter': {
+      const ecg = /ecg/i.test(c.signal);
+      const mains = Math.min(50, c.fs / 2 - 1);
+      return ecg && c.fs > 110 ? { type: 'filter', signal: c.signal, fs: c.fs, kind: 'bandstop', low: mains - 2, high: mains + 2, order: 4, zero_phase: true } : { type: 'filter', signal: c.signal, fs: c.fs, kind: 'lowpass', low: null, high: Number(Math.min(40, c.fs / 4).toPrecision(3)), order: 4, zero_phase: true };
+    }
+    case 'spectrum':
+      return { type: 'spectrum', signal: c.signal, fs: c.fs, method: 'welch', segment_seconds: 4, overlap: 0.5, detrend: 'constant', bands: /resp/i.test(c.signal) ? BAND_PRESETS[1].bands : /eeg/i.test(c.signal) ? BAND_PRESETS[0].bands : /ecg/i.test(c.signal) ? BAND_PRESETS[2].bands : [] };
+    case 'spectrogram':
+      return { type: 'spectrogram', signal: c.signal, fs: c.fs, segment_seconds: 2, overlap: 0.5, max_frequency: Math.min(40, c.fs / 2) };
+    case 'ecg':
+      return { type: 'ecg', signal: c.numeric.find((n) => /ecg/i.test(n)) ?? c.signal, fs: c.fs, rate_changes: true };
+    case 'hrv':
+      return { type: 'hrv', rr: c.numeric.find((n) => /(^|_)(rr|nn)(_|$)|interval/i.test(n)) ?? c.numeric[0] ?? '' };
+    case 'autocorrelation':
+      return { type: 'autocorrelation', signal: c.signal, max_lag: 40, fs: null };
+    case 'change_points':
+      return { type: 'change_points', signal: c.signal, fs: null, cost: 'mean', penalty: null, min_size: 5 };
   }
 }
 
@@ -557,6 +632,14 @@ function SpecForm({ spec, set, c, idp }: { spec: AnalysisSpec; set: (s: Analysis
           <MultiToggle label="Rater columns" options={c.numeric} value={spec.raters} onChange={(v) => set({ ...spec, raters: v })} />
         </>
       );
+    case 'filter':
+    case 'spectrum':
+    case 'spectrogram':
+    case 'ecg':
+    case 'autocorrelation':
+    case 'change_points':
+    case 'hrv':
+      return <SignalForm spec={spec} set={set} c={c} idp={idp} />;
     case 'goodness_of_fit': {
       const lv = Object.keys(spec.proportions);
       const total = lv.reduce((a, k) => a + (spec.proportions[k] || 0), 0);
@@ -577,8 +660,115 @@ function SpecForm({ spec, set, c, idp }: { spec: AnalysisSpec; set: (s: Analysis
   }
 }
 
+function NumInput({ id, label, value, onChange, step = 'any', min, max, placeholder, hint }: { id: string; label: string; value: number | null | undefined; onChange: (v: number | null) => void; step?: string | number; min?: number; max?: number; placeholder?: string; hint?: string }) {
+  return (
+    <div className="mb-2">
+      <label className="form-label small mb-1" htmlFor={id}>{label}</label>
+      <input id={id} type="number" step={step} min={min} max={max} placeholder={placeholder} className="form-control form-control-sm" value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} />
+      {hint && <div className="form-text small">{hint}</div>}
+    </div>
+  );
+}
+
+type SignalSpec = Extract<AnalysisSpec, { type: 'filter' | 'spectrum' | 'spectrogram' | 'ecg' | 'hrv' | 'autocorrelation' | 'change_points' }>;
+
+function SignalForm({ spec, set, c, idp }: { spec: SignalSpec; set: (s: AnalysisSpec) => void; c: Columns; idp: string }) {
+  const col = (opts: string[]): [string, string][] => opts.map((o) => [o, o]);
+  const signals = c.numeric.length ? c.numeric : [''];
+  const fsInput = (s: SignalSpec & { fs: number }) => (
+    <NumInput id={`${idp}-fs`} label="Sampling rate (Hz)" value={s.fs} min={0} onChange={(v) => set({ ...s, fs: v ?? 0 } as AnalysisSpec)} hint="Samples per second, from the recording's documentation or its time column." />
+  );
+  switch (spec.type) {
+    case 'filter': {
+      const needLow = spec.kind !== 'lowpass';
+      const needHigh = spec.kind !== 'highpass';
+      return (
+        <>
+          <Select id={`${idp}-s`} label="Signal" value={spec.signal} options={col(signals)} onChange={(v) => set({ ...spec, signal: v })} />
+          {fsInput(spec)}
+          <Select id={`${idp}-k`} label="Filter" value={spec.kind} options={FILTER_KINDS} onChange={(v) => set({ ...spec, kind: v, low: v === 'lowpass' ? null : spec.low ?? 0.5, high: v === 'highpass' ? null : spec.high ?? Math.min(40, spec.fs / 4) })} />
+          <div className="row g-2">
+            {needLow && <div className="col"><NumInput id={`${idp}-lo`} label={spec.kind === 'highpass' ? 'Cut-off (Hz)' : 'Lower edge (Hz)'} value={spec.low} min={0} onChange={(v) => set({ ...spec, low: v })} /></div>}
+            {needHigh && <div className="col"><NumInput id={`${idp}-hi`} label={spec.kind === 'lowpass' ? 'Cut-off (Hz)' : 'Upper edge (Hz)'} value={spec.high} min={0} onChange={(v) => set({ ...spec, high: v })} /></div>}
+          </div>
+          <Select id={`${idp}-o`} label="Order" value={String(spec.order)} options={[['2', '2'], ['4', '4 (default)'], ['6', '6'], ['8', '8']]} onChange={(v) => set({ ...spec, order: Number(v) })} />
+          <div className="form-check form-switch small mb-2">
+            <input className="form-check-input" type="checkbox" id={`${idp}-zp`} checked={spec.zero_phase} onChange={(e) => set({ ...spec, zero_phase: e.target.checked })} />
+            <label className="form-check-label" htmlFor={`${idp}-zp`}>Zero phase (forward and backward; no delay)</label>
+          </div>
+        </>
+      );
+    }
+    case 'spectrum': {
+      const preset = BAND_PRESETS.find((p) => JSON.stringify(p.bands) === JSON.stringify(spec.bands))?.name ?? 'Custom';
+      return (
+        <>
+          <Select id={`${idp}-s`} label="Signal" value={spec.signal} options={col(signals)} onChange={(v) => set({ ...spec, signal: v })} />
+          {fsInput(spec)}
+          <Select id={`${idp}-m`} label="Method" value={spec.method} options={[['welch', 'Welch (averaged segments; lower variance)'], ['periodogram', 'Periodogram (whole record; finest resolution)']]} onChange={(v) => set({ ...spec, method: v })} />
+          {spec.method === 'welch' && (
+            <div className="row g-2">
+              <div className="col"><NumInput id={`${idp}-seg`} label="Segment (s)" value={spec.segment_seconds} min={0} onChange={(v) => set({ ...spec, segment_seconds: v ?? 4 })} /></div>
+              <div className="col"><NumInput id={`${idp}-ov`} label="Overlap (0–0.9)" value={spec.overlap} min={0} max={0.9} step={0.05} onChange={(v) => set({ ...spec, overlap: v ?? 0.5 })} /></div>
+            </div>
+          )}
+          <Select id={`${idp}-dt`} label="Detrending" value={spec.detrend} options={DETRENDS} onChange={(v) => set({ ...spec, detrend: v })} />
+          <Select id={`${idp}-bp`} label="Frequency bands" value={preset} options={[...BAND_PRESETS.map((p) => [p.name, p.name] as [string, string]), ...(preset === 'Custom' ? [['Custom', 'Custom (from the plan file)'] as [string, string]] : [])]} onChange={(v) => set({ ...spec, bands: BAND_PRESETS.find((p) => p.name === v)?.bands ?? spec.bands })} />
+          {spec.bands.length > 0 && <p className="small text-body-secondary mb-2">{spec.bands.map((b) => `${b.name} ${b.low}–${b.high} Hz`).join(' · ')}</p>}
+        </>
+      );
+    }
+    case 'spectrogram':
+      return (
+        <>
+          <Select id={`${idp}-s`} label="Signal" value={spec.signal} options={col(signals)} onChange={(v) => set({ ...spec, signal: v })} />
+          {fsInput(spec)}
+          <div className="row g-2">
+            <div className="col"><NumInput id={`${idp}-seg`} label="Window (s)" value={spec.segment_seconds} min={0} onChange={(v) => set({ ...spec, segment_seconds: v ?? 2 })} /></div>
+            <div className="col"><NumInput id={`${idp}-ov`} label="Overlap (0–0.9)" value={spec.overlap} min={0} max={0.9} step={0.05} onChange={(v) => set({ ...spec, overlap: v ?? 0.5 })} /></div>
+          </div>
+          <NumInput id={`${idp}-mf`} label="Highest frequency shown (Hz)" value={spec.max_frequency} min={0} placeholder="Nyquist" onChange={(v) => set({ ...spec, max_frequency: v })} />
+        </>
+      );
+    case 'ecg':
+      return (
+        <>
+          <Select id={`${idp}-s`} label="ECG lead" value={spec.signal} options={col(signals)} onChange={(v) => set({ ...spec, signal: v })} />
+          {fsInput(spec)}
+          <div className="form-check form-switch small mb-2">
+            <input className="form-check-input" type="checkbox" id={`${idp}-rc`} checked={spec.rate_changes} onChange={(e) => set({ ...spec, rate_changes: e.target.checked })} />
+            <label className="form-check-label" htmlFor={`${idp}-rc`}>Find changes in heart rate (PELT on the tachogram)</label>
+          </div>
+        </>
+      );
+    case 'hrv':
+      return <Select id={`${idp}-rr`} label="RR intervals (ms), one beat per row" value={spec.rr} options={col(signals)} onChange={(v) => set({ ...spec, rr: v })} />;
+    case 'autocorrelation':
+      return (
+        <>
+          <Select id={`${idp}-s`} label="Series" value={spec.signal} options={col(signals)} onChange={(v) => set({ ...spec, signal: v })} />
+          <NumInput id={`${idp}-ml`} label="Largest lag (samples)" value={spec.max_lag} min={1} step={1} onChange={(v) => set({ ...spec, max_lag: Math.max(1, Math.round(v ?? 40)) })} />
+          <NumInput id={`${idp}-fs`} label="Sampling rate (Hz, optional)" value={spec.fs} min={0} placeholder="lags in samples" onChange={(v) => set({ ...spec, fs: v })} />
+        </>
+      );
+    case 'change_points':
+      return (
+        <>
+          <Select id={`${idp}-s`} label="Series" value={spec.signal} options={col(signals)} onChange={(v) => set({ ...spec, signal: v })} />
+          <Select id={`${idp}-c`} label="Detect" value={spec.cost} options={COSTS} onChange={(v) => set({ ...spec, cost: v })} />
+          <div className="row g-2">
+            <div className="col"><NumInput id={`${idp}-pen`} label="Penalty (optional)" value={spec.penalty} min={0} placeholder="BIC-type" onChange={(v) => set({ ...spec, penalty: v })} /></div>
+            <div className="col"><NumInput id={`${idp}-mn`} label="Shortest segment" value={spec.min_size} min={2} step={1} onChange={(v) => set({ ...spec, min_size: Math.max(2, Math.round(v ?? 5)) })} /></div>
+          </div>
+          <NumInput id={`${idp}-fs`} label="Sampling rate (Hz, optional)" value={spec.fs} min={0} placeholder="positions in samples" onChange={(v) => set({ ...spec, fs: v })} />
+          <p className="small text-body-secondary mb-2">Up to 20,000 samples. For a raw waveform, segment a derived series instead (heart rate, RR intervals, a trend); the ECG analysis already finds changes in heart rate.</p>
+        </>
+      );
+  }
+}
+
 function PlanBuilder({ cfg, setCfg, c, target, suggestedCleaning }: { cfg: StatisticsConfig; setCfg: (c: StatisticsConfig) => void; c: Columns; target: string | null; suggestedCleaning: StatisticsConfig['cleaning'] }) {
-  const { loadSurvivalSample, loadDiagnosticSample, dataset } = useStore();
+  const { loadSurvivalSample, loadDiagnosticSample, loadSignalSample, dataset } = useStore();
   const [adding, setAdding] = useState<AnalysisType>('compare_groups');
   const [draft, setDraft] = useState<AnalysisSpec>(() => defaultSpec('compare_groups', c, target));
   const [editing, setEditing] = useState<number | null>(null);
@@ -626,6 +816,11 @@ function PlanBuilder({ cfg, setCfg, c, target, suggestedCleaning }: { cfg: Stati
           {DIAGNOSTIC_TYPES.includes(adding) && !dataset?.name.startsWith('synthetic_diagnostic_study') && (
             <p className="small">
               <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={loadDiagnosticSample}>Load the synthetic diagnostic study</button> to try it: a reference standard, a rapid test, markers, two lactate methods and repeated ratings.
+            </p>
+          )}
+          {SIGNAL_TYPES.includes(adding) && !dataset?.name.startsWith('synthetic_ecg_recording') && (
+            <p className="small">
+              <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={loadSignalSample}>Load the synthetic ECG recording</button> to try it: two minutes of ECG and respiration at 250 Hz, with a change in heart rate.
             </p>
           )}
           {(adding === 'kaplan_meier' || adding === 'cox') && !dataset?.name.startsWith('synthetic_follow_up') && (
@@ -1352,6 +1547,257 @@ function IccView({ m, report, index }: { m: IccResult; report: StatisticsReport;
   );
 }
 
+// ---------------------------------------------------------------- signal processing views
+
+const hz = (v: number) => `${Number(v.toPrecision(4))} Hz`;
+const sci = (v: number) => (v !== 0 && (Math.abs(v) >= 1e5 || Math.abs(v) < 1e-3) ? v.toExponential(3) : Number(v.toPrecision(4)).toString());
+
+function FilterView({ m, title, report, index }: { m: FilterResult; title: string; report: StatisticsReport; index: number }) {
+  const cut = m.cutoffs.map((v) => hz(v)).join(' – ');
+  const gainAt = (f: number) => {
+    const r = m.response;
+    let best = r[0];
+    for (const p of r) if (Math.abs(p[0] - f) < Math.abs(best[0] - f)) best = p;
+    return best?.[1] ?? NaN;
+  };
+  const centre = m.filter_kind === 'bandstop' ? (m.cutoffs[0] + m.cutoffs[1]) / 2 : null;
+  const head: [string, ReactNode][] = [
+    ['Filter', `${FILTER_KINDS.find((k) => k[0] === m.filter_kind)?.[1].split(' (')[0]}, order ${m.order}`],
+    ['Cut-off', cut],
+    ['Phase', m.zero_phase ? 'Zero (forward–backward)' : 'Causal (one pass)'],
+    ['RMS before → after', `${sci(m.rms_raw)} → ${sci(m.rms_filtered)}`],
+  ];
+  if (centre !== null) {
+    const db = 20 * Math.log10(Math.max(gainAt(centre), 1e-300));
+    head.push([`Attenuation at ${Number(centre.toPrecision(4))} Hz`, db < -120 ? 'below −120 dB' : `${db.toFixed(0)} dB`]);
+  }
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`filter_${slug(m.signal)}`} />
+      <div className="d-grid gap-3">
+        <Figure title={`${m.signal}: before and after filtering`} filename={`filter_${slug(title)}`} caption={`First ${m.preview.length ? Math.round(m.preview[m.preview.length - 1][0] - m.preview[0][0]) : 0} s of ${m.n.toLocaleString()} samples at ${m.fs} Hz. Gray: raw; blue: filtered.`}>
+          <TraceChart series={[{ name: 'Filtered', points: m.preview.map((p) => [p[0], p[2]]) }, { name: 'Raw', points: m.preview.map((p) => [p[0], p[1]]), tone: 'muted' }]} xLabel="Time (s)" yLabel={m.signal.slice(0, 40)} label={`Filtered and raw ${m.signal}`} />
+        </Figure>
+        <div style={{ maxWidth: 620 }}>
+          <Figure title="Magnitude response" filename={`filter_response_${slug(m.signal)}`} caption={`Gain of the ${m.zero_phase ? 'forward–backward (squared) ' : ''}filter against frequency up to the Nyquist frequency (${m.fs / 2} Hz). Dashed lines: cut-offs.`}>
+            <TraceChart series={[{ name: 'Gain', points: m.response }]} xLabel="Frequency (Hz)" yLabel="Gain" label={`Magnitude response of the ${m.filter_kind} filter`} yRange={[0, 1.05]} vlines={m.cutoffs.map((c) => ({ x: c, label: `${Number(c.toPrecision(4))} Hz` }))} />
+          </Figure>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function SpectrumView({ m, title, report, index }: { m: SpectrumResult; title: string; report: StatisticsReport; index: number }) {
+  const pts: [number, number][] = m.psd.frequencies.map((f, i) => [f, m.psd.power[i]]);
+  // Show the frequencies that hold the power: past the bands, or past 99.5% of the total.
+  const xMax = (() => {
+    const nyq = m.fs / 2;
+    if (m.bands.length) return Math.min(nyq, 1.25 * Math.max(...m.bands.map((b) => b.high)));
+    const total = m.psd.power.reduce((a, b) => a + b, 0);
+    let cum = 0;
+    for (const [f, p] of pts) {
+      cum += p;
+      if (cum >= 0.995 * total) return Math.min(nyq, Math.max(1.5 * f, 4 * m.peak_hz, 10 * m.resolution_hz));
+    }
+    return nyq;
+  })();
+  const head: [string, ReactNode][] = [
+    ['Dominant frequency', `${hz(m.peak_hz)}${m.peak_hz > 0 ? ` (${(60 * m.peak_hz).toFixed(1)}/min)` : ''}`],
+    ['Total power', sci(m.total_power)],
+    ['Resolution', hz(m.resolution_hz)],
+    [m.method === 'welch' ? 'Segments averaged' : 'Samples', m.method === 'welch' ? m.segments : m.n.toLocaleString()],
+  ];
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`spectrum_${slug(m.signal)}`} />
+      <div className="d-flex flex-wrap gap-1 mb-2">
+        <button type="button" className="btn btn-sm btn-light border" onClick={() => download(`psd_${slug(m.signal)}.csv`, ['frequency_hz,psd', ...pts.map((p) => `${p[0]},${p[1]}`)].join('\n'), 'text/csv')}><i className="bi bi-filetype-csv me-1" aria-hidden="true" />PSD (CSV)</button>
+      </div>
+      {m.bands.length > 0 && (
+        <div className="table-responsive mb-3" style={{ maxWidth: 620 }}>
+          <table className="table table-sm small mb-0 stat-figure">
+            <thead><tr><th scope="col">Band</th><th scope="col">Range</th><th scope="col">Power</th><th scope="col">Relative</th></tr></thead>
+            <tbody>
+              {m.bands.map((b) => <tr key={b.name}><td className="fw-semibold">{b.name}</td><td className="text-nowrap">{b.low}–{b.high} Hz</td><td>{sci(b.power)}</td><td>{(100 * b.relative).toFixed(1)}%</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Figure title={title} filename={`psd_${slug(title)}`} caption={`${m.method === 'welch' ? `Welch estimate (Hann window, ${m.segment} samples per segment, ${m.segments} segments)` : 'Periodogram (Hann window)'}; one-sided power spectral density on a logarithmic scale${xMax < m.fs / 2 ? `, shown to ${hz(xMax)} (Nyquist ${hz(m.fs / 2)}; the full spectrum is in the PSD CSV)` : ''}.${m.bands.length ? ' Shaded: frequency bands.' : ''}`}>
+        <TraceChart series={[{ name: 'PSD', points: pts.filter((p) => p[0] > 0) }]} xLabel="Frequency (Hz)" yLabel="Power spectral density (units²/Hz)" label={`Power spectrum of ${m.signal}`} logY xMax={xMax} bands={m.bands.map((b) => ({ name: b.name, from: b.low, to: b.high }))} vlines={[{ x: m.peak_hz, label: hz(m.peak_hz) }]} />
+      </Figure>
+    </>
+  );
+}
+
+function SpectrogramView({ m, title }: { m: SpectrogramResult; title: string }) {
+  const csv = () => {
+    const head = ['time_s', ...m.frequencies.map((f) => `${f}Hz`)].join(',');
+    const rows = m.times.map((t, i) => [t, ...m.power_db[i]].join(','));
+    download(`spectrogram_${slug(m.signal)}.csv`, [head, ...rows].join('\n'), 'text/csv');
+  };
+  return (
+    <>
+      <HeadlineGrid items={[['Windows', m.times.length], ['Frequencies', `${m.frequencies.length} (to ${hz(m.frequencies[m.frequencies.length - 1] ?? 0)})`], ['Window length', `${m.segment} samples (${(m.segment / m.fs).toFixed(2)} s)`]]} />
+      <div className="d-flex flex-wrap gap-1 mb-2">
+        <button type="button" className="btn btn-sm btn-light border" onClick={csv}><i className="bi bi-filetype-csv me-1" aria-hidden="true" />Power matrix (CSV, dB)</button>
+      </div>
+      <Figure title={title} filename={`spectrogram_${slug(title)}`} caption="Short-time Fourier power (Hann window) in decibels; darker is more power. The colour scale spans the top 60 dB.">
+        <SpectrogramChart times={m.times} frequencies={m.frequencies} power={m.power_db} label={`Spectrogram of ${m.signal}`} />
+      </Figure>
+    </>
+  );
+}
+
+function HrvTables({ h }: { h: Hrv }) {
+  const f = h.frequency;
+  return (
+    <div className="row g-3 mb-3">
+      <div className="col-md-6">
+        <div className="table-responsive">
+          <table className="table table-sm small mb-0 stat-figure">
+            <thead><tr><th scope="col">Time domain</th><th scope="col">Value</th></tr></thead>
+            <tbody>
+              <tr><td>Mean NN</td><td>{h.mean_nn_ms.toFixed(1)} ms</td></tr>
+              <tr><td>SDNN</td><td>{h.sdnn_ms.toFixed(1)} ms</td></tr>
+              <tr><td>RMSSD</td><td>{h.rmssd_ms.toFixed(1)} ms</td></tr>
+              <tr><td>SDSD</td><td>{h.sdsd_ms.toFixed(1)} ms</td></tr>
+              <tr><td>NN50 / pNN50</td><td>{h.nn50} / {h.pnn50.toFixed(1)}%</td></tr>
+              <tr><td>Mean heart rate (SD)</td><td>{h.mean_hr_bpm.toFixed(1)} ({h.sd_hr_bpm.toFixed(1)}) bpm</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="col-md-6">
+        {f ? (
+          <div className="table-responsive">
+            <table className="table table-sm small mb-0 stat-figure">
+              <thead><tr><th scope="col">Frequency domain</th><th scope="col">Value</th></tr></thead>
+              <tbody>
+                <tr><td>VLF (0.0033–0.04 Hz)</td><td>{f.vlf_ms2.toFixed(1)} ms²</td></tr>
+                <tr><td>LF (0.04–0.15 Hz)</td><td>{f.lf_ms2.toFixed(1)} ms² ({f.lf_nu.toFixed(1)} n.u.)</td></tr>
+                <tr><td>HF (0.15–0.4 Hz)</td><td>{f.hf_ms2.toFixed(1)} ms² ({f.hf_nu.toFixed(1)} n.u.)</td></tr>
+                <tr><td>LF/HF</td><td>{f.lf_hf.toFixed(2)}</td></tr>
+                <tr><td>Total power</td><td>{f.total_ms2.toFixed(1)} ms²</td></tr>
+                <tr><td>LF / HF peak</td><td>{f.lf_peak_hz.toFixed(3)} / {f.hf_peak_hz.toFixed(3)} Hz</td></tr>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="small text-body-secondary mb-0">Frequency-domain measures need at least 60 s of usable beats (5 minutes is the Task Force standard for short-term HRV).</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HrvFigures({ h, name, segments = [] }: { h: Hrv; name: string; segments?: { start_s: number; end_s: number; mean_hr_bpm: number }[] }) {
+  const f = h.frequency;
+  return (
+    <div className="d-grid gap-3">
+      <Figure title={`Heart rate over time: ${name}`} filename={`tachogram_${slug(name)}`} caption={`Instantaneous heart rate from ${h.nn_intervals} normal-to-normal intervals${h.excluded ? ` (${h.excluded} excluded as artefacts)` : ''}.${segments.length > 1 ? ' Dark lines: mean rate within segments found by PELT.' : ''}`}>
+        <TraceChart series={[{ name: 'Heart rate', points: h.tachogram.map(([t, rr]) => [t, 60000 / rr]) }]} xLabel="Time (s)" yLabel="Heart rate (bpm)" label={`Heart rate tachogram of ${name}`} segments={segments.map((g) => ({ x0: g.start_s, x1: g.end_s, y: g.mean_hr_bpm }))} digits={3} />
+      </Figure>
+      {f && (
+        <div style={{ maxWidth: 620 }}>
+          <Figure title={`HRV power spectrum: ${name}`} filename={`hrv_psd_${slug(name)}`} caption="Welch spectrum of the NN tachogram resampled at 4 Hz. Shaded: VLF, LF and HF bands.">
+            <TraceChart series={[{ name: 'PSD', points: f.psd.frequencies.map((x, i) => [x, f.psd.power[i]] as [number, number]).filter((p) => p[0] > 0) }]} xLabel="Frequency (Hz)" yLabel="PSD (ms²/Hz)" label={`HRV spectrum of ${name}`} logY bands={[{ name: 'VLF', from: 0.0033, to: 0.04 }, { name: 'LF', from: 0.04, to: 0.15 }, { name: 'HF', from: 0.15, to: 0.4 }]} />
+          </Figure>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EcgView({ m, title, report, index }: { m: EcgResult; title: string; report: StatisticsReport; index: number }) {
+  const h = m.hrv;
+  const head: [string, ReactNode][] = [
+    ['R peaks', `${m.peaks.length} in ${(m.n / m.fs).toFixed(0)} s`],
+    ['Mean heart rate', `${h.mean_hr_bpm.toFixed(1)} bpm`],
+    ['SDNN · RMSSD', `${h.sdnn_ms.toFixed(1)} · ${h.rmssd_ms.toFixed(1)} ms`],
+  ];
+  if (h.frequency) head.push(['LF/HF', h.frequency.lf_hf.toFixed(2)]);
+  if (m.rate_segments.length > 1) head.push(['Rate segments', m.rate_segments.map((g) => g.mean_hr_bpm.toFixed(0)).join(' → ') + ' bpm']);
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`ecg_${slug(m.signal)}`} />
+      <div className="mb-3">
+        <Figure title={`${m.signal} with detected R peaks`} filename={`ecg_${slug(title)}`} caption={`First 10 s of the recording at ${m.fs} Hz; circles mark detected R peaks. Automatic detection must be reviewed before clinical use.`}>
+          <TraceChart series={[{ name: m.signal, points: m.preview }]} markers={m.preview_peaks} xLabel="Time (s)" yLabel={m.signal.slice(0, 40)} label={`ECG trace of ${m.signal} with R peaks`} />
+        </Figure>
+      </div>
+      <HrvTables h={h} />
+      {m.rate_segments.length > 1 && (
+        <div className="table-responsive mb-3" style={{ maxWidth: 520 }}>
+          <table className="table table-sm small mb-0 stat-figure">
+            <thead><tr><th scope="col">Segment</th><th scope="col">From (s)</th><th scope="col">To (s)</th><th scope="col">Mean heart rate</th></tr></thead>
+            <tbody>{m.rate_segments.map((g, i) => <tr key={i}><td>{i + 1}</td><td>{g.start_s.toFixed(1)}</td><td>{g.end_s.toFixed(1)}</td><td>{g.mean_hr_bpm.toFixed(1)} bpm</td></tr>)}</tbody>
+          </table>
+        </div>
+      )}
+      <HrvFigures h={h} name={m.signal} segments={m.rate_segments} />
+    </>
+  );
+}
+
+function HrvView({ h, title, report, index }: { h: Hrv; title: string; report: StatisticsReport; index: number }) {
+  const head: [string, ReactNode][] = [
+    ['NN intervals', `${h.nn_intervals}${h.excluded ? ` (${h.excluded} excluded)` : ''}`],
+    ['Duration', `${h.duration_s.toFixed(0)} s`],
+    ['SDNN · RMSSD', `${h.sdnn_ms.toFixed(1)} · ${h.rmssd_ms.toFixed(1)} ms`],
+  ];
+  if (h.frequency) head.push(['LF/HF', h.frequency.lf_hf.toFixed(2)]);
+  const name = title.replace(/^Heart rate variability from /, '');
+  return (
+    <>
+      <HeadlineGrid items={head} />
+      <TableExports report={report} index={index} name={`hrv_${slug(name)}`} />
+      <HrvTables h={h} />
+      <HrvFigures h={h} name={name} />
+    </>
+  );
+}
+
+function AcfView({ m, title, report, index }: { m: AutocorrelationResult; title: string; report: StatisticsReport; index: number }) {
+  const outside = m.acf.slice(1).filter((v, i) => Math.abs(v) > m.band[i + 1]).length;
+  const lb = m.ljung_box;
+  return (
+    <>
+      <HeadlineGrid items={[['Lag 1', m.acf[1]?.toFixed(3) ?? '—'], ['Lags outside the band', `${outside} of ${m.acf.length - 1}`], ['Ljung–Box Q', `${num(lb.statistic)} (df ${lb.df ?? '—'})`], ['p', <>{formatPValue(lb.p_value)}{lb.p_adjusted !== undefined && <span className="fw-normal text-body-secondary"> · adj. {formatPValue(lb.p_adjusted)}</span>}</>], ['n', m.n.toLocaleString()]]} />
+      <TableExports report={report} index={index} name={`acf_${slug(m.signal)}`} />
+      <div style={{ maxWidth: 640 }}>
+        <Figure title={title} filename={`acf_${slug(title)}`} caption="Sample autocorrelation by lag. Shaded: Bartlett's 95% band under the hypothesis that the remaining autocorrelations are zero.">
+          <AcfChart acf={m.acf} band={m.band} label={`Autocorrelation of ${m.signal}`} lagSeconds={m.fs ? 1 / m.fs : undefined} />
+        </Figure>
+      </div>
+    </>
+  );
+}
+
+function ChangePointView({ m, title, report, index }: { m: ChangePointResult; title: string; report: StatisticsReport; index: number }) {
+  const pos = (i: number) => (m.fs ? i / m.fs : i);
+  const unit = m.fs ? 's' : 'sample';
+  return (
+    <>
+      <HeadlineGrid items={[['Change points', m.change_points.length], ['Segments', m.segments.length], ['Penalty', sci(m.penalty)], ['Cost', m.cost === 'mean' ? 'Mean' : 'Mean and variance']]} />
+      <TableExports report={report} index={index} name={`change_points_${slug(m.signal)}`} />
+      <div className="table-responsive mb-3" style={{ maxWidth: 640 }}>
+        <table className="table table-sm small mb-0 stat-figure">
+          <thead><tr><th scope="col">Segment</th><th scope="col">From ({unit})</th><th scope="col">To ({unit})</th><th scope="col">n</th><th scope="col">Mean</th><th scope="col">SD</th></tr></thead>
+          <tbody>{m.segments.map((g, i) => <tr key={i}><td>{i + 1}</td><td>{Number(pos(g.start).toPrecision(6))}</td><td>{Number(pos(g.end).toPrecision(6))}</td><td>{g.end - g.start}</td><td>{sci(g.mean)}</td><td>{sci(g.sd)}</td></tr>)}</tbody>
+        </table>
+      </div>
+      <Figure title={title} filename={`change_points_${slug(title)}`} caption="Dark lines: segment means; dashed lines: change points (PELT, exact for the penalised cost).">
+        <TraceChart series={[{ name: m.signal, points: m.preview, tone: 'muted' }]} xLabel={m.fs ? 'Time (s)' : 'Sample'} yLabel={m.signal.slice(0, 40)} label={`Change points in ${m.signal}`} segments={m.segments.map((g) => ({ x0: pos(g.start), x1: pos(g.end), y: g.mean }))} vlines={m.change_points.map((c) => ({ x: pos(c) }))} />
+      </Figure>
+    </>
+  );
+}
+
 function ResultCard({ r, report, index }: { r: AnalysisResult; report: StatisticsReport; index: number }) {
   const o = r.output;
   return (
@@ -1378,6 +1824,13 @@ function ResultCard({ r, report, index }: { r: AnalysisResult; report: Statistic
         {o.kind === 'kappa' && <KappaView m={o} report={report} index={index} />}
         {o.kind === 'bland_altman' && <BlandAltmanView m={o} title={r.title} report={report} index={index} />}
         {o.kind === 'icc' && <IccView m={o} report={report} index={index} />}
+        {o.kind === 'filter' && <FilterView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'spectrum' && <SpectrumView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'spectrogram' && <SpectrogramView m={o} title={r.title} />}
+        {o.kind === 'ecg' && <EcgView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'hrv' && <HrvView h={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'autocorrelation' && <AcfView m={o} title={r.title} report={report} index={index} />}
+        {o.kind === 'change_points' && <ChangePointView m={o} title={r.title} report={report} index={index} />}
       </div>
     </section>
   );
@@ -1386,11 +1839,12 @@ function ResultCard({ r, report, index }: { r: AnalysisResult; report: Statistic
 // ---------------------------------------------------------------- page
 
 export default function Statistics() {
-  const { dataset, inspection, statsConfig, setStatsConfig, statsReport, statsReportPlan, runStatistics, busy, error, engineState, loadSurvivalSample, loadDiagnosticSample } = useStore();
+  const { dataset, inspection, statsConfig, setStatsConfig, statsReport, statsReportPlan, runStatistics, busy, error, engineState, loadSurvivalSample, loadDiagnosticSample, loadSignalSample } = useStore();
   const [view, setView] = useState<'results' | 'trace'>('results');
   const suggested = useRef<StatisticsConfig['cleaning']>(undefined);
   if (statsConfig?.cleaning && !suggested.current) suggested.current = statsConfig.cleaning;
-  const c = useColumns(inspection?.profile.column_profiles ?? []);
+  const planFs = (statsConfig?.analyses.find((a) => 'fs' in a && typeof a.fs === 'number' && a.fs > 0) as { fs?: number } | undefined)?.fs ?? 250;
+  const c = useColumns(inspection?.profile.column_profiles ?? [], planFs);
   if (!dataset || !inspection || !statsConfig) {
     return (
       <>
@@ -1401,7 +1855,8 @@ export default function Statistics() {
         </EmptyState>
         <p className="text-center small">
           Or start from the <button type="button" className="btn btn-link btn-sm p-0 align-baseline" disabled={engineState !== 'ready'} onClick={loadSurvivalSample}>synthetic follow-up cohort</button> for survival analysis, or the{' '}
-          <button type="button" className="btn btn-link btn-sm p-0 align-baseline" disabled={engineState !== 'ready'} onClick={loadDiagnosticSample}>synthetic diagnostic study</button> for accuracy and agreement.
+          <button type="button" className="btn btn-link btn-sm p-0 align-baseline" disabled={engineState !== 'ready'} onClick={loadDiagnosticSample}>synthetic diagnostic study</button> for accuracy and agreement, or the{' '}
+          <button type="button" className="btn btn-link btn-sm p-0 align-baseline" disabled={engineState !== 'ready'} onClick={loadSignalSample}>synthetic ECG recording</button> for signal processing.
         </p>
       </>
     );
@@ -1417,7 +1872,7 @@ export default function Statistics() {
       <PageHeader
         icon="bi-calculator"
         title="Statistical Studio"
-        subtitle={<>Tests, regression, survival, diagnostic accuracy and agreement on <span className="fw-semibold">{dataset.name}</span>, computed in Rust</>}
+        subtitle={<>Tests, regression, survival, diagnostic accuracy, agreement and signal processing on <span className="fw-semibold">{dataset.name}</span>, computed in Rust</>}
         actions={
           <>
             <button type="button" className="btn btn-primary" onClick={() => { void runStatistics(); setView('results'); }} disabled={busy || engineState !== 'ready' || statsConfig.analyses.length === 0}>

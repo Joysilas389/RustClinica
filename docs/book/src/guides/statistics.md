@@ -2,13 +2,14 @@
 
 The Statistical Studio answers pre-specified statistical questions about a cohort: baseline
 characteristics, group comparisons, associations, correlations, normality, variances,
-proportions, regression models, survival analysis, diagnostic accuracy and agreement, with adjustment for multiple comparisons. It runs the same way from Rust
+proportions, regression models, survival analysis, diagnostic accuracy and agreement, and
+statistical signal processing, with adjustment for multiple comparisons. It runs the same way from Rust
 (`Study::statistics`), the command line (`rustclinica stats`), the REST API
 (`POST /api/v1/statistics`) and the web app. All of them run the code in `crates/rustclinica-stats`.
 
-It is delivered in six parts. Parts 1 (descriptives and tests), 2 (regression), 3 (survival
-analysis), 4 (diagnostic accuracy and agreement) and 5 (sample size and power) are available.
-Statistical signal processing follows, held to the same standard.
+It was delivered in six parts, all available: 1 (descriptives and tests), 2 (regression), 3
+(survival analysis), 4 (diagnostic accuracy and agreement), 5 (sample size and power) and 6
+(statistical signal processing).
 
 ## The plan
 
@@ -57,6 +58,13 @@ and it is recorded in GlassBox. `adjustment` is one of `none`, `bonferroni`, `ho
 | `bland_altman` | `a`, `b`, `relative` (differences as % of the mean) | proportional bias (slope of difference on mean); Shapiro–Wilk of the differences | bias and 95% limits of agreement, each with its 95% CI |
 | `icc` | `raters` (two or more columns, one row per subject) | F test per form | ICC(1), ICC(2), ICC(3) and their k-rater averages (McGraw–Wong), with 95% CIs |
 | `cox` | `time`, `event`, `event_level?`, `predictors`, `categorical?`, `reference?` | Wald z per coefficient; likelihood-ratio test per predictor; model likelihood-ratio, Wald and score tests; Grambsch–Therneau per predictor | hazard ratios (95% CI) with Efron ties; Harrell's C; AIC; scaled Schoenfeld residuals |
+| `filter` | `signal`, `fs`, `kind` (`lowpass`, `highpass`, `bandpass`, `bandstop`), `low?`, `high?`, `order` (4), `zero_phase` (true) | | Butterworth second-order sections; magnitude response; the first 10 s before and after; RMS before and after |
+| `spectrum` | `signal`, `fs`, `method` (`welch`, `periodogram`), `segment_seconds` (4), `overlap` (0.5), `detrend` (`constant`, `linear`, `none`), `bands` (name, low, high) | | one-sided PSD; dominant frequency; total power; absolute and relative power per band |
+| `spectrogram` | `signal`, `fs`, `segment_seconds` (2), `overlap` (0.5), `max_frequency?` | | short-time power in dB (at most 240 times × 160 frequencies) |
+| `ecg` | `signal`, `fs`, `rate_changes` (true) | | R peaks; HRV as for `hrv`; segments of constant heart rate (PELT on the tachogram) |
+| `hrv` | `rr` (a column of RR intervals in ms) | | mean NN, SDNN, RMSSD, SDSD, NN50, pNN50, heart rate; with ≥ 60 s: VLF, LF and HF power, LF/HF, normalised units, LF and HF peaks; tachogram |
+| `autocorrelation` | `signal`, `max_lag` (40), `fs?` | Ljung–Box over lags 1 … `max_lag` | autocorrelation with Bartlett's 95% bands |
+| `change_points` | `signal`, `fs?`, `cost` (`mean`, `mean_variance`), `penalty?` (BIC-type), `min_size` (5) | | change points (PELT); mean and SD per segment |
 
 An analysis that cannot run, such as McNemar's test on columns with different values, does not
 stop the plan. It is reported as "Not computed" with the reason in its GlassBox step, in the
@@ -109,6 +117,23 @@ Kappa results (`kind: "kappa"`) hold the agreement `table`, `observed` and `expe
 `points`. ICC results (`kind: "icc"`) hold one row per form with its value, CI, F, degrees of
 freedom and p-value. See [tutorial 13](../tutorials/13-diagnostic.md).
 
+## Statistical signal processing
+
+Signal analyses take one evenly sampled numeric column. Interior gaps of up to 5% of the samples
+are filled by linear interpolation and missing values at the ends are trimmed, with a note.
+Filter results (`kind: "filter"`) carry the filter type as `filter_kind`, its `cutoffs`,
+`sections`, `response`, a `preview` and the RMS before and after. Spectrum results hold the
+`psd` (at most 8,193 frequencies; above that each run of bins is represented by its largest, so
+peaks survive), `peak_hz`, `total_power`, `resolution_hz` and `bands`. ECG results hold the R-peak
+sample indices, the `hrv` result, a 10-second `preview` with its peaks and the `rate_segments`.
+Autocorrelation results hold `acf`, `band` and `ljung_box`; change-point results hold the
+`change_points`, `segments` and a `preview`. Ljung–Box checks an assumption, like Shapiro–Wilk,
+and the other signal results are descriptions, so none of them is part of the plan's adjustment.
+
+The engine suggests a signal plan for a recording: when a time-named column is evenly spaced over
+at least 500 rows, the sampling rate comes from it, an ECG-named column gets the ECG analysis and
+every other signal a spectrum. See [tutorial 15](../tutorials/15-signal.md).
+
 ## Sample size and power
 
 Sample size calculations need no data, so they have their own plan (`{"calculations": [...]}`),
@@ -147,6 +172,8 @@ hash, natively and in the browser.
 |---|---|---|
 | Table 1, regression coefficients, Kaplan–Meier summary, Cox hazard ratios, diagnostic accuracy, ROC, kappa, Bland–Altman, ICC | Markdown, HTML (Word-ready), LaTeX (booktabs), CSV | `table_one::render`, `Statistics::table_one_as`, `rustclinica table1 --format`, web *Copy for Word* and download buttons |
 | Sample size calculations | Markdown, HTML (Word-ready), LaTeX (booktabs), CSV | `power::render_power`, `rustclinica power-report`, web *Copy for Word* and download buttons |
+| Filter, spectrum (band powers), ECG and HRV, autocorrelation, change points | Markdown, HTML (Word-ready), LaTeX (booktabs), CSV | `signal_analysis::render_*`, `rustclinica stats-report`, web *Copy for Word* and download buttons |
+| Full PSD; spectrogram power matrix | CSV | web download buttons |
 | Report | Markdown with provenance; JSON | `statistics_markdown`, `Statistics::markdown`, `rustclinica stats-report`, web downloads |
 | Figures | SVG (vector, styles inlined, no interactive overlays); PNG at 300 or 600 dpi with the resolution in the file | web app, at 89, 140 or 183 mm wide |
 
@@ -155,7 +182,11 @@ comparisons, 100% stacked bars for contingency tables, a diverging heatmap for c
 matrices, forest plots of ratios, residual, Q–Q and calibration plots for regression, Kaplan–Meier
 curves with 95% bands, censoring ticks and the number at risk, scaled Schoenfeld residual plots, ROC
 curves with Youden points, Bland–Altman plots with the limits of agreement and their intervals,
-a forest plot of ICCs, and power curves against sample size. Their colours come from a palette checked for colour-vision deficiency, with a neutral
+a forest plot of ICCs, power curves against sample size, and for signals: the ECG with its R
+peaks, the signal before and after filtering, the filter's magnitude response, the PSD on a
+logarithmic scale with shaded bands, the spectrogram, the heart rate tachogram with segment means,
+the HRV spectrum, the autocorrelation function with its band, and change points with segment
+means. Their colours come from a palette checked for colour-vision deficiency, with a neutral
 midpoint for correlations.
 
 ## How the numbers are checked
@@ -195,6 +226,14 @@ statsmodels. It is a development tool and is never run by RustClinica. The outpu
   * Freedman's survival sample sizes and power, from lifelines
   * Fleiss's pooled two-proportion method, the one-proportion score test, Fisher's z, Schoenfeld's events formula, the Hanley–McNeil AUC variance and Buderer's precision formula, written out from the papers and solved with SciPy
   * R's documented `power.t.test` and `power.prop.test` examples
+* **Signal processing** (`reference/generate_signal.py`, `scipy.signal`, statsmodels and ruptures):
+  * the FFT (power-of-two and other lengths), constant and linear detrending
+  * Butterworth low-pass, high-pass, band-pass and band-stop design as second-order sections, `sosfilt`, `sosfiltfilt` and the frequency response
+  * Welch (even and odd segment lengths), the periodogram and the spectrogram
+  * the autocorrelation function and the Ljung–Box test, from statsmodels
+  * PELT change points with three penalties and with the mean-and-variance cost, from ruptures
+  * time- and frequency-domain HRV on an RR series with artefacts, from NumPy and `scipy.signal.welch`
+  * R-peak detection on the synthetic ECG, whose true beat times are known, upright and inverted
 
 To regenerate after changing a method:
 `python3 crates/rustclinica-stats/reference/generate_tests.py > crates/rustclinica-stats/src/reference_values.rs`.
@@ -211,6 +250,10 @@ To regenerate after changing a method:
   same data, so it is optimistic. ICC needs complete rows across all raters; rows with a missing
   rating are excluded and counted. Kappa treats the values as categories; for continuous
   measurements use Bland–Altman or ICC.
+* Signal analyses assume even sampling. Change points run on at most 20,000 samples: segment a
+  derived series (heart rate, a trend) rather than a raw waveform. HRV frequency measures need at
+  least 60 s of beats (5 minutes is the short-term standard). Automatic R-peak detection must be
+  reviewed before it is reported, especially with arrhythmia, pacing or a noisy lead.
 * Sample size methods cover independent observations only: cluster-randomised, repeated-measures,
   non-inferiority margins and multivariable models are not yet included.
 * Table 1 handles at most 12 groups. Categorical variables with more than 50 levels are left out,

@@ -139,6 +139,29 @@ for (const width of widths) {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px diagnostic analyses scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}${notComputed ? ' NOT COMPUTED' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-diagnostic.png`, fullPage: true });
   }
+  // Statistical signal processing on the synthetic ECG recording (the suggested plan holds the
+  // ECG analysis and a spectrum of the respiration trace).
+  await page.goto(`${base}#/app/statistics`);
+  await page.locator('#st-add').selectOption('filter');
+  await page.getByRole('button', { name: /Load the synthetic ECG recording/ }).click();
+  await page.getByText(/synthetic_ecg_recording/).last().waitFor({ state: 'attached', timeout: 20000 });
+  for (const t of ['filter', 'spectrogram', 'autocorrelation']) {
+    await page.locator('#st-add').selectOption(t);
+    if (t === 'autocorrelation') await page.locator('#new-s').selectOption('respiration');
+    await page.getByRole('button', { name: /Add to plan/ }).click();
+  }
+  await page.getByRole('button', { name: /Run analyses/ }).click();
+  await page.getByText(/with detected R peaks/).first().waitFor({ timeout: 60000 });
+  await page.getByText('Magnitude response').first().waitFor({ timeout: 30000 });
+  {
+    const notComputed = await page.getByText('Not computed', { exact: true }).count();
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0 && notComputed === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px signal analyses    scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}${notComputed ? ' NOT COMPUTED' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-signal.png`, fullPage: true });
+  }
   // Sample size and power: every design, each solve mode, and the example protocol plan.
   await page.goto(`${base}#/app/power`);
   await page.getByTestId('power-statement').waitFor({ timeout: 20000 });
