@@ -627,14 +627,33 @@ function linearAxis(lo: number, hi: number): number[] {
 
 const tick = (v: number) => (Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 0.01) ? v.toExponential(0) : String(Number(v.toPrecision(4))));
 
-/** A scatter of points with an optional reference line (y = 0 or y = x). */
-export function ScatterChart({ points, xLabel, yLabel, label, reference }: { points: [number, number][]; xLabel: string; yLabel: string; label: string; reference: 'zero' | 'identity' }) {
+/** Running mean of y over a window of a fifth of the points, ordered by x (a simple smoother for residual plots). */
+function runningMean(points: [number, number][]): [number, number][] {
+  const p = [...points].sort((a, b) => a[0] - b[0]);
+  const h = Math.max(2, Math.round(p.length / 10));
+  const out: [number, number][] = [];
+  for (let i = 0; i < p.length; i += Math.max(1, Math.floor(p.length / 60))) {
+    const lo = Math.max(0, i - h);
+    const hi = Math.min(p.length, i + h + 1);
+    let s = 0;
+    for (let k = lo; k < hi; k++) s += p[k][1];
+    out.push([p[i][0], s / (hi - lo)]);
+  }
+  return out;
+}
+
+/**
+ * A scatter of points with a reference line (y = 0, y = x, or y = a value) and an optional
+ * running-mean trend.
+ */
+export function ScatterChart({ points, xLabel, yLabel, label, reference, trend = false }: { points: [number, number][]; xLabel: string; yLabel: string; label: string; reference: 'zero' | 'identity' | number; trend?: boolean }) {
   const fin = points.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
   if (fin.length === 0) return null;
   const xs = fin.map((p) => p[0]);
   const ys = fin.map((p) => p[1]);
   let [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  let [y0, y1] = [Math.min(...ys, reference === 'zero' ? 0 : Infinity), Math.max(...ys, reference === 'zero' ? 0 : -Infinity)];
+  const level = reference === 'zero' ? 0 : typeof reference === 'number' ? reference : null;
+  let [y0, y1] = [Math.min(...ys, level ?? Infinity), Math.max(...ys, level ?? -Infinity)];
   if (reference === 'identity') {
     y0 = x0 = Math.min(x0, y0);
     y1 = x1 = Math.max(x1, y1);
@@ -662,14 +681,157 @@ export function ScatterChart({ points, xLabel, yLabel, label, reference }: { poi
         <text x={M.l + iw / 2} y={H - 4} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
         <text transform={`translate(12 ${M.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
       </g>
-      {reference === 'zero' ? (
-        <line x1={M.l} x2={M.l + iw} y1={Y(0)} y2={Y(0)} stroke={REF} strokeDasharray="4 4" />
+      {level !== null ? (
+        <line x1={M.l} x2={M.l + iw} y1={Y(level)} y2={Y(level)} stroke={REF} strokeDasharray="4 4" />
       ) : (
         <line x1={X(x0)} y1={Y(x0)} x2={X(x1)} y2={Y(x1)} stroke={REF} strokeDasharray="4 4" />
       )}
       {fin.map((p, i) => (
         <circle key={i} cx={X(p[0])} cy={Y(p[1])} r={2.4} fill={SERIES} fillOpacity={0.45} />
       ))}
+      {trend && fin.length >= 10 && <polyline points={runningMean(fin).map((p) => `${X(p[0])},${Y(p[1])}`).join(' ')} fill="none" stroke="var(--viz-text)" strokeWidth={2} strokeLinejoin="round" />}
+    </svg>
+  );
+}
+
+export interface KmSeries {
+  label: string;
+  steps: { time: number; at_risk: number; events: number; censored: number; survival: number; lower: number | null; upper: number | null }[];
+}
+
+const stepAt = (s: KmSeries, t: number) => {
+  let st: KmSeries['steps'][number] | null = null;
+  for (const x of s.steps) {
+    if (x.time <= t) st = x;
+    else break;
+  }
+  return st;
+};
+const atRisk = (s: KmSeries, t: number) => s.steps.find((x) => x.time >= t)?.at_risk ?? 0;
+
+/**
+ * Kaplan–Meier curves: survival steps with 95% bands, censoring ticks, a crosshair readout and
+ * the number at risk under the time axis (the layout journals expect).
+ */
+export function KaplanMeierChart({ curves, label, xLabel, showCi = true }: { curves: KmSeries[]; label: string; xLabel: string; showCi?: boolean }) {
+  const [hoverT, setHoverT] = useState<number | null>(null);
+  const width = 460;
+  const left = 78;
+  const right = 14;
+  const multi = curves.length > 1;
+  const top = multi ? 30 : 10;
+  const ph = 190;
+  const riskTop = top + ph + 46;
+  const rowH = 15;
+  const height = riskTop + 18 + curves.length * rowH + 4;
+  const pw = width - left - right;
+  const tMax = Math.max(1e-9, ...curves.flatMap((c) => c.steps.map((s) => s.time)));
+  const axis = linearAxis(0, tMax).filter((v) => v >= 0 && v <= tMax * 1.0001);
+  const X = (t: number) => left + (t / tMax) * pw;
+  const Y = (s: number) => top + (1 - s) * ph;
+  const color = (k: number) => (multi ? CATEGORICAL[k % CATEGORICAL.length] : SERIES);
+  const path = (c: KmSeries, key: 'survival' | 'lower' | 'upper') => {
+    let d = `M${X(0)},${Y(1)}`;
+    let prev = 1;
+    for (const st of c.steps) {
+      const v = st[key] ?? prev;
+      d += `H${X(st.time)}V${Y(v)}`;
+      prev = v;
+    }
+    return { d, prev };
+  };
+  const band = (c: KmSeries) => {
+    const up: string[] = [`${X(0)},${Y(1)}`];
+    let prev = 1;
+    for (const st of c.steps) {
+      up.push(`${X(st.time)},${Y(prev)}`);
+      prev = st.upper ?? prev;
+      up.push(`${X(st.time)},${Y(prev)}`);
+    }
+    const lo: string[] = [];
+    prev = 1;
+    lo.push(`${X(0)},${Y(1)}`);
+    for (const st of c.steps) {
+      lo.push(`${X(st.time)},${Y(prev)}`);
+      prev = st.lower ?? prev;
+      lo.push(`${X(st.time)},${Y(prev)}`);
+    }
+    return [...up, ...lo.reverse()].join(' ');
+  };
+  const move = (e: React.MouseEvent<SVGRectElement>) => {
+    const svg = e.currentTarget.ownerSVGElement;
+    const m = svg?.getScreenCTM();
+    if (!svg || !m) return;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const p = pt.matrixTransform(m.inverse());
+    setHoverT(Math.max(0, Math.min(tMax, ((p.x - left) / pw) * tMax)));
+  };
+  let lx = left;
+  const legend = curves.map((c, k) => {
+    const item = { label: c.label.length > 14 ? c.label.slice(0, 13) + '…' : c.label, k, x: lx };
+    lx += 26 + Math.min(c.label.length, 14) * 6.2;
+    return item;
+  });
+  const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${(100 * v).toFixed(1)}%`);
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      {multi &&
+        legend.map((it) => (
+          <g key={it.k}>
+            <line x1={it.x} x2={it.x + 14} y1={12} y2={12} stroke={color(it.k)} strokeWidth={2.5} strokeLinecap="round" />
+            <text x={it.x + 18} y={16} className="viz-label">{it.label}</text>
+          </g>
+        ))}
+      <g className="viz-axis">
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => (
+          <g key={t}>
+            <line x1={left} x2={left + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={left - 6} y={Y(t) + 4} textAnchor="end">{Math.round(t * 100)}%</text>
+          </g>
+        ))}
+        {axis.map((t) => (
+          <text key={t} x={X(t)} y={top + ph + 15} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <text x={left + pw / 2} y={top + ph + 32} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
+        <text transform={`translate(14 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">Survival probability</text>
+        <text x={4} y={riskTop + 8} className="viz-axis-title">Number at risk</text>
+      </g>
+      {showCi && curves.map((c, k) => <polygon key={`b${k}`} points={band(c)} fill={color(k)} fillOpacity={0.12} stroke="none" />)}
+      {curves.map((c, k) => (
+        <g key={`c${k}`}>
+          <path d={path(c, 'survival').d} fill="none" stroke={color(k)} strokeWidth={2} strokeLinejoin="round" />
+          {c.steps.filter((s) => s.censored > 0).map((s) => (
+            <line key={s.time} x1={X(s.time)} x2={X(s.time)} y1={Y(s.survival) - 4} y2={Y(s.survival) + 4} stroke={color(k)} strokeWidth={1.2} />
+          ))}
+        </g>
+      ))}
+      {curves.map((c, k) => {
+        const y = riskTop + 18 + k * rowH + 10;
+        return (
+          <g key={`r${k}`} className="viz-axis">
+            {multi && <line x1={4} x2={14} y1={y - 4} y2={y - 4} stroke={color(k)} strokeWidth={2.5} strokeLinecap="round" />}
+            <text x={multi ? 18 : 4} y={y} className="viz-label">{c.label.length > 10 ? c.label.slice(0, 9) + '…' : c.label}</text>
+            {axis.map((t) => (
+              <text key={t} x={X(t)} y={y} textAnchor="middle" className="viz-label">{atRisk(c, t)}</text>
+            ))}
+          </g>
+        );
+      })}
+      {hoverT !== null && <line x1={X(hoverT)} x2={X(hoverT)} y1={top} y2={top + ph} stroke={REF} strokeDasharray="3 3" />}
+      <rect x={left} y={top} width={pw} height={ph} fill="transparent" onMouseMove={move} onMouseLeave={() => setHoverT(null)} />
+      {hoverT !== null && (
+        <foreignObject x={X(hoverT) > left + pw * 0.6 ? X(hoverT) - 206 : X(hoverT) + 8} y={top + 4} width={198} height={22 + curves.length * 15} pointerEvents="none">
+          <div className="viz-tooltip">
+            <div><b>{xLabel} {tick(Number(hoverT.toPrecision(3)))}</b></div>
+            {curves.map((c, k) => {
+              const st = stepAt(c, hoverT);
+              return <div key={k} className="text-truncate">{multi ? `${c.label}: ` : ''}{pct(st ? st.survival : 1)} ({pct(st ? st.lower : 1)}–{pct(st ? st.upper : 1)}), {atRisk(c, hoverT)} at risk</div>;
+            })}
+          </div>
+        </foreignObject>
+      )}
     </svg>
   );
 }

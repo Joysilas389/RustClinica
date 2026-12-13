@@ -264,18 +264,20 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 // ---------------------------------------------------------------- design matrix
 
-struct Design {
+pub(crate) struct Design {
     /// Row-major n × p, first column the intercept.
-    x: Vec<f64>,
-    p: usize,
-    names: Vec<String>,
-    terms: Vec<String>,
-    levels: Vec<Option<String>>,
-    y: Vec<f64>,
-    offset: Vec<f64>,
+    pub(crate) x: Vec<f64>,
+    pub(crate) p: usize,
+    pub(crate) names: Vec<String>,
+    pub(crate) terms: Vec<String>,
+    pub(crate) levels: Vec<Option<String>>,
+    pub(crate) y: Vec<f64>,
+    pub(crate) offset: Vec<f64>,
     /// Source row ids (1-based rows of the imported file).
-    rows: Vec<usize>,
-    n_excluded: usize,
+    pub(crate) rows: Vec<usize>,
+    /// Dataset row indices of the rows used.
+    pub(crate) index: Vec<usize>,
+    pub(crate) n_excluded: usize,
 }
 
 enum Pred {
@@ -283,7 +285,13 @@ enum Pred {
     Factor(Vec<Option<String>>, Vec<String>),
 }
 
-fn build(d: &Dataset, s: &RegressionSpec) -> Res<(Design, Option<String>)> {
+/// Build the design matrix. `require` lists extra columns that must be present for a row
+/// to be used (for example a survival event indicator).
+pub(crate) fn build(
+    d: &Dataset,
+    s: &RegressionSpec,
+    require: &[&[Option<f64>]],
+) -> Res<(Design, Option<String>)> {
     if s.predictors.is_empty() {
         return Err("a regression needs at least one predictor".into());
     }
@@ -397,8 +405,12 @@ fn build(d: &Dataset, s: &RegressionSpec) -> Res<(Design, Option<String>)> {
     let mut y = Vec::new();
     let mut offset = Vec::new();
     let mut rows = Vec::new();
+    let mut index = Vec::new();
     'rows: for i in 0..n_all {
         let Some(yi) = y_raw[i] else { continue };
+        if require.iter().any(|r| r[i].is_none()) {
+            continue;
+        }
         let off = match &exposure {
             Some(e) => match e[i] {
                 Some(v) if v > 0.0 => ln(v),
@@ -427,6 +439,7 @@ fn build(d: &Dataset, s: &RegressionSpec) -> Res<(Design, Option<String>)> {
         y.push(yi);
         offset.push(off);
         rows.push(d.row_ids()[i]);
+        index.push(i);
     }
     let n = y.len();
     if n <= p {
@@ -442,6 +455,7 @@ fn build(d: &Dataset, s: &RegressionSpec) -> Res<(Design, Option<String>)> {
             y,
             offset,
             rows,
+            index,
             n_excluded: n_all - n,
         },
         positive,
@@ -700,7 +714,7 @@ fn every(n: usize, max: usize) -> impl Iterator<Item = usize> {
 // @glassbox:begin regression
 /// Fit a linear, logistic or Poisson regression with complete-case rows.
 pub fn regression(d: &Dataset, spec: &RegressionSpec) -> Res<RegressionResult> {
-    let (des, positive) = build(d, spec)?;
+    let (des, positive) = build(d, spec, &[])?;
     let (n, p) = (des.y.len(), des.p);
     let (nf, pf) = (n as f64, p as f64);
     let family = spec.family;
@@ -1046,7 +1060,7 @@ pub fn regression(d: &Dataset, spec: &RegressionSpec) -> Res<RegressionResult> {
 }
 // @glassbox:end regression
 
-fn fmt_num(v: f64) -> String {
+pub(crate) fn fmt_num(v: f64) -> String {
     if v == 0.0 || (v.abs() >= 0.001 && v.abs() < 1e5) {
         format!("{v:.3}")
     } else {
@@ -1054,7 +1068,7 @@ fn fmt_num(v: f64) -> String {
     }
 }
 
-fn fmt_p(p: f64) -> String {
+pub(crate) fn fmt_p(p: f64) -> String {
     if p < 0.001 {
         "<0.001".into()
     } else {

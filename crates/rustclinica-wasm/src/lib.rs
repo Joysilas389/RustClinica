@@ -120,6 +120,12 @@ pub fn external_sample_dataset() -> String {
     rustclinica_engine::sample::generate_external()
 }
 
+/// The synthetic two-year follow-up cohort for survival analysis, as CSV.
+#[wasm_bindgen]
+pub fn survival_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_survival()
+}
+
 /// Externally validate a recorded model, unchanged, on new CSV data.
 #[wasm_bindgen]
 pub fn validate_experiment(csv: &str, record_json: &str) -> String {
@@ -238,7 +244,8 @@ pub fn statistics_markdown(report_json: &str) -> String {
 }
 
 /// A table from a Statistical Studio report in a publication format (`markdown`, `html`,
-/// `latex` or `csv`): Table 1, or a regression model's coefficients. `index` is the result's
+/// `latex` or `csv`): Table 1, regression coefficients, a Kaplan–Meier summary or Cox hazard
+/// ratios. `index` is the result's
 /// position in the report.
 #[wasm_bindgen]
 pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
@@ -255,6 +262,8 @@ pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
     match r.results.get(index).map(|x| &x.output) {
         Some(AnalysisOutput::TableOne(t)) => render(t, f),
         Some(AnalysisOutput::Regression(m)) => rustclinica_stats::regression::render(m, f),
+        Some(AnalysisOutput::Survival(m)) => rustclinica_stats::survival::render_km(m, f),
+        Some(AnalysisOutput::Cox(m)) => rustclinica_stats::survival::render_cox(m, f),
         _ => err(format!("result {index} has no table to export")),
     }
 }

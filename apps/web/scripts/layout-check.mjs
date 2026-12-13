@@ -87,6 +87,35 @@ for (const width of widths) {
     console.log(`${open ? 'FAIL' : 'ok  '} ${width}px offcanvas navigation closes after selection`);
     if (open) failures++;
   }
+  // Survival analysis on the synthetic follow-up cohort: Kaplan–Meier by group and a Cox model.
+  await page.goto(`${base}#/app/statistics`);
+  await page.waitForTimeout(300);
+  if ((await page.locator('#st-add').count()) === 0) {
+    // After a reload no cohort is loaded: start from the empty state's link.
+    await page.getByRole('button', { name: /synthetic follow-up cohort/ }).click();
+  } else {
+    await page.locator('#st-add').selectOption('kaplan_meier');
+    await page.getByRole('button', { name: /Load the synthetic follow-up cohort/ }).click();
+  }
+  await page.getByText('Survival (time_days) overall').first().waitFor({ timeout: 20000 });
+  await page.locator('#st-add').selectOption('kaplan_meier');
+  await page.locator('#new-g').selectOption('follow_up');
+  await page.locator('#new-at').fill('365, 730');
+  await page.locator('#new-at').blur();
+  await page.getByRole('button', { name: /Add to plan/ }).click();
+  await page.locator('#st-add').selectOption('cox');
+  await page.getByRole('button', { name: /Add to plan/ }).click();
+  await page.getByRole('button', { name: /Run analyses/ }).click();
+  await page.getByText('Number at risk').first().waitFor({ timeout: 30000 });
+  await page.getByText('Scaled Schoenfeld residuals').first().waitFor({ timeout: 30000 });
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px survival analyses  scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-survival.png`, fullPage: true });
+  }
   if (errors.length) {
     failures++;
     console.log(`FAIL ${width}px console errors:\n  ${errors.join('\n  ')}`);

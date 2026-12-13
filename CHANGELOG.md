@@ -5,6 +5,28 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Statistical Studio part 3, survival analysis (`rustclinica_stats::survival`):
+  * **Kaplan–Meier:** survival with log(−log) Greenwood 95% intervals, median survival and its
+    interval, survival at chosen times, numbers at risk, overall or by group.
+  * **Group tests:** k-group log-rank, Gehan–Breslow (generalised Wilcoxon) and Tarone–Ware, with
+    observed and expected events. Log-rank p-values join the plan's multiple-comparison adjustment.
+  * **Cox proportional hazards:** Efron's method for ties; hazard ratios with Wald intervals;
+    likelihood-ratio test per predictor; model likelihood-ratio, Wald and score tests; Harrell's C;
+    AIC; warnings for few events per parameter, monotone likelihood and non-convergence.
+  * **Proportional-hazards check:** the Grambsch–Therneau test on scaled Schoenfeld residuals
+    (rank of time), with the residuals for plotting and a warning when p < 0.05.
+  * **Checking:** every number matches lifelines and statsmodels, including tied event times.
+  * **Data:** a synthetic two-year follow-up cohort with known hazard ratios
+    (`sample::generate_survival`, `rustclinica sample survival`, `survival_sample_dataset`). The
+    suggested plan adds a Kaplan–Meier curve when a dataset looks like survival data.
+  * **Interfaces:** `Analysis::{survival, kaplan_meier, cox}`, `Statistics::{survival, cox_models}`
+    and `p_text` in the `rustclinica` crate; `kaplan_meier` and `cox` in analysis plans (CLI, REST,
+    WASM).
+  * **Exports:** Kaplan–Meier summary and hazard-ratio tables as Markdown, HTML, LaTeX or CSV. Studio
+    figures (Kaplan–Meier curves with bands, censoring ticks and the number at risk; hazard-ratio
+    forest plot; scaled Schoenfeld residuals with a running mean) export as SVG or PNG at 300 or
+    600 dpi.
+  * **Docs:** tutorial 12.
 * Statistical Studio part 2, regression (`rustclinica_stats::regression`):
   * **Models:** linear (OLS), logistic and Poisson (with an exposure offset). Categorical predictors
     are dummy-coded against a chosen reference level, and numeric codes can be forced to categories.

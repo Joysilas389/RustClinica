@@ -8,11 +8,12 @@
 use crate::pipeline::DataSource;
 use rustclinica_core::hash::sha256_hex;
 use rustclinica_core::ENGINE_VERSION;
-use rustclinica_core::{Dataset, Result};
+use rustclinica_core::{Column, Dataset, Result};
 use rustclinica_data::{profile_dataset, DatasetProfile};
 use rustclinica_glassbox::Trace;
 use rustclinica_quality::{clean, CleaningConfig, ImplausibleAction, PlausibilityRule};
 use rustclinica_stats::analysis::{run_plan, AnalysisPlan, AnalysisResult, AnalysisSpec};
+use rustclinica_stats::survival::{LogRankWeight, SurvivalSpec};
 use rustclinica_stats::table_one::TableOneSpec;
 use rustclinica_stats::tests::Adjustment;
 use serde::{Deserialize, Serialize};
@@ -68,18 +69,61 @@ pub fn default_statistics_config(d: &Dataset) -> StatisticsConfig {
             implausible_action: p.implausible_action,
         }),
         plan: AnalysisPlan {
-            analyses: vec![AnalysisSpec::TableOne(TableOneSpec {
-                group: Some(p.target.clone()),
-                variables: vec![],
-                exclude: p.id_columns,
-                nonnormal: vec![],
-                normal: vec![],
-                tests: true,
-                smd: true,
-            })],
+            analyses: {
+                let mut a = vec![AnalysisSpec::TableOne(TableOneSpec {
+                    group: Some(p.target.clone()),
+                    variables: vec![],
+                    exclude: p.id_columns,
+                    nonnormal: vec![],
+                    normal: vec![],
+                    tests: true,
+                    smd: true,
+                })];
+                // A follow-up time next to a binary outcome suggests survival data.
+                if let Some(time) = follow_up_column(d, &p.target) {
+                    a.push(AnalysisSpec::KaplanMeier(SurvivalSpec {
+                        time,
+                        event: p.target.clone(),
+                        event_level: None,
+                        group: None,
+                        weight: LogRankWeight::LogRank,
+                        times: vec![],
+                    }));
+                }
+                a
+            },
             adjustment: Adjustment::None,
         },
     }
+}
+
+/// A numeric, non-negative column named like a follow-up time (time, days, follow-up,
+/// duration, survival), when the target is binary.
+fn follow_up_column(d: &Dataset, target: &str) -> Option<String> {
+    let binary = match d.column(target).ok()? {
+        Column::Numeric(v) => v.iter().flatten().all(|x| *x == 0.0 || *x == 1.0),
+        Column::Categorical(v) => {
+            let mut l: Vec<&String> = v.iter().flatten().collect();
+            l.sort();
+            l.dedup();
+            l.len() == 2
+        }
+    };
+    if !binary {
+        return None;
+    }
+    d.names().iter().find_map(|n| {
+        let lower = n.to_lowercase();
+        let named = ["time", "days", "follow", "duration", "survival"]
+            .iter()
+            .any(|k| lower.contains(k));
+        match d.column(n).ok()? {
+            Column::Numeric(v) if named && n != target && v.iter().flatten().all(|x| *x >= 0.0) => {
+                Some(n.clone())
+            }
+            _ => None,
+        }
+    })
 }
 
 /// Run a statistics configuration on a dataset from any supported source.
