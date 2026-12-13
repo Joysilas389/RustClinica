@@ -5,6 +5,11 @@
 //! plan produces (Table 1 p-values excluded: they are descriptive). The same
 //! plan runs identically from Rust, the CLI, the REST API and the browser.
 
+use crate::diagnostic::{
+    bland_altman, cohen_kappa, diagnostic_accuracy, icc, roc, BlandAltmanResult, BlandAltmanSpec,
+    DiagnosticResult, DiagnosticSpec, IccResult, IccSpec, KappaResult, KappaSpec, RocResult,
+    RocSpec,
+};
 use crate::regression::{regression, Family, RegressionResult, RegressionSpec};
 use crate::survival::{cox, kaplan_meier, CoxResult, CoxSpec, SurvivalResult, SurvivalSpec};
 use crate::table_one::{labels, ordered_levels, table_one, TableOne, TableOneSpec};
@@ -17,6 +22,7 @@ use std::collections::BTreeMap;
 const TESTS_FILE: &str = "crates/rustclinica-stats/src/tests.rs";
 const TABLE_FILE: &str = "crates/rustclinica-stats/src/table_one.rs";
 const SURVIVAL_FILE: &str = "crates/rustclinica-stats/src/survival.rs";
+const DIAGNOSTIC_FILE: &str = "crates/rustclinica-stats/src/diagnostic.rs";
 
 /// How to compare a numeric variable between groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -128,6 +134,46 @@ pub enum AnalysisSpec {
     KaplanMeier(SurvivalSpec),
     /// Cox proportional-hazards regression.
     Cox(CoxSpec),
+    /// Accuracy of an index test against a reference standard (2×2 table).
+    Diagnostic(DiagnosticSpec),
+    /// ROC curves and AUCs of numeric markers, with DeLong comparisons.
+    Roc(RocSpec),
+    /// Cohen's kappa between two raters.
+    Kappa(KappaSpec),
+    /// Bland–Altman agreement between two measurement methods.
+    BlandAltman(BlandAltmanSpec),
+    /// Intraclass correlation coefficients across raters.
+    Icc(IccSpec),
+}
+
+impl From<DiagnosticSpec> for AnalysisSpec {
+    fn from(s: DiagnosticSpec) -> Self {
+        AnalysisSpec::Diagnostic(s)
+    }
+}
+
+impl From<RocSpec> for AnalysisSpec {
+    fn from(s: RocSpec) -> Self {
+        AnalysisSpec::Roc(s)
+    }
+}
+
+impl From<KappaSpec> for AnalysisSpec {
+    fn from(s: KappaSpec) -> Self {
+        AnalysisSpec::Kappa(s)
+    }
+}
+
+impl From<BlandAltmanSpec> for AnalysisSpec {
+    fn from(s: BlandAltmanSpec) -> Self {
+        AnalysisSpec::BlandAltman(s)
+    }
+}
+
+impl From<IccSpec> for AnalysisSpec {
+    fn from(s: IccSpec) -> Self {
+        AnalysisSpec::Icc(s)
+    }
 }
 
 impl From<SurvivalSpec> for AnalysisSpec {
@@ -228,6 +274,11 @@ pub enum AnalysisOutput {
     Regression(RegressionResult),
     Survival(SurvivalResult),
     Cox(CoxResult),
+    Diagnostic(DiagnosticResult),
+    Roc(RocResult),
+    Kappa(KappaResult),
+    BlandAltman(BlandAltmanResult),
+    Icc(IccResult),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -448,6 +499,16 @@ fn contingency(d: &Dataset, row: &str, column: &str) -> Res<(Contingency, usize)
     ))
 }
 
+/// Record a diagnostic-module function in the step's GlassBox implementation.
+fn diag_step<T>(step: &mut StepBuilder, function: &str, r: Res<T>) -> Res<T> {
+    step.add_implementation(Implementation::new(
+        &format!("rustclinica_stats::diagnostic::{function}"),
+        DIAGNOSTIC_FILE,
+        crate::diagnostic::SOURCE,
+    ));
+    r
+}
+
 fn run_one(d: &Dataset, spec: &AnalysisSpec, step: &mut StepBuilder) -> Res<AnalysisOutput> {
     match spec {
         AnalysisSpec::Regression(s) => {
@@ -485,6 +546,35 @@ fn run_one(d: &Dataset, spec: &AnalysisSpec, step: &mut StepBuilder) -> Res<Anal
                 step.warn(n.clone());
             }
             Ok(AnalysisOutput::Cox(r))
+        }
+        AnalysisSpec::Diagnostic(s) => {
+            let r = diag_step(step, "diagnostic_accuracy", diagnostic_accuracy(d, s))?;
+            for n in &r.notes {
+                step.warn(n.clone());
+            }
+            Ok(AnalysisOutput::Diagnostic(r))
+        }
+        AnalysisSpec::Roc(s) => {
+            let r = diag_step(step, "roc", roc(d, s))?;
+            for n in &r.notes {
+                step.warn(n.clone());
+            }
+            Ok(AnalysisOutput::Roc(r))
+        }
+        AnalysisSpec::Kappa(s) => {
+            let r = diag_step(step, "cohen_kappa", cohen_kappa(d, s))?;
+            Ok(AnalysisOutput::Kappa(r))
+        }
+        AnalysisSpec::BlandAltman(s) => {
+            let r = diag_step(step, "bland_altman", bland_altman(d, s))?;
+            for n in &r.notes {
+                step.warn(n.clone());
+            }
+            Ok(AnalysisOutput::BlandAltman(r))
+        }
+        AnalysisSpec::Icc(s) => {
+            let r = diag_step(step, "icc", icc(d, s))?;
+            Ok(AnalysisOutput::Icc(r))
         }
         AnalysisSpec::TableOne(s) => {
             step.add_implementation(Implementation::new(
@@ -836,6 +926,11 @@ pub fn title(spec: &AnalysisSpec) -> String {
             s.event,
             s.predictors.join(", ")
         ),
+        AnalysisSpec::Diagnostic(s) => format!("Accuracy of {} against {}", s.test, s.reference),
+        AnalysisSpec::Roc(s) => format!("ROC of {} for {}", s.markers.join(", "), s.reference),
+        AnalysisSpec::Kappa(s) => format!("Agreement of {} and {} (kappa)", s.a, s.b),
+        AnalysisSpec::BlandAltman(s) => format!("Agreement of {} and {} (Bland–Altman)", s.a, s.b),
+        AnalysisSpec::Icc(s) => format!("Reliability across {} (ICC)", s.raters.join(", ")),
     }
 }
 
@@ -850,10 +945,16 @@ fn adjustable(results: &mut [AnalysisResult]) -> Vec<&mut TestResult> {
             }
             AnalysisOutput::Tests { tests } => out.extend(tests.iter_mut().map(|(_, t)| t)),
             AnalysisOutput::Survival(s) => out.extend(s.test.as_mut()),
+            AnalysisOutput::Roc(r) => out.extend(r.comparisons.iter_mut().map(|c| &mut c.test)),
             // Regression coefficients are estimates within one model and are not adjusted.
+            // Accuracy and agreement are estimates with intervals, not hypothesis tests.
             AnalysisOutput::TableOne(_)
             | AnalysisOutput::Regression(_)
-            | AnalysisOutput::Cox(_) => {}
+            | AnalysisOutput::Cox(_)
+            | AnalysisOutput::Diagnostic(_)
+            | AnalysisOutput::Kappa(_)
+            | AnalysisOutput::BlandAltman(_)
+            | AnalysisOutput::Icc(_) => {}
         }
     }
     out
@@ -1008,6 +1109,15 @@ pub fn results_markdown(results: &[AnalysisResult]) -> String {
             AnalysisOutput::Regression(m) => out.push_str(&crate::regression::to_markdown(m)),
             AnalysisOutput::Survival(m) => out.push_str(&crate::survival::km_markdown(m)),
             AnalysisOutput::Cox(m) => out.push_str(&crate::survival::cox_markdown(m)),
+            AnalysisOutput::Diagnostic(m) => {
+                out.push_str(&crate::diagnostic::diagnostic_markdown(m))
+            }
+            AnalysisOutput::Roc(m) => out.push_str(&crate::diagnostic::roc_markdown(m)),
+            AnalysisOutput::Kappa(m) => out.push_str(&crate::diagnostic::kappa_markdown(m)),
+            AnalysisOutput::BlandAltman(m) => {
+                out.push_str(&crate::diagnostic::bland_altman_markdown(m))
+            }
+            AnalysisOutput::Icc(m) => out.push_str(&crate::diagnostic::icc_markdown(m)),
             AnalysisOutput::TableOne(t) => out.push_str(&crate::table_one::to_markdown(t)),
             AnalysisOutput::Test {
                 test,

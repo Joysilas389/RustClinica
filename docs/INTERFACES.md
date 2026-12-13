@@ -97,15 +97,25 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     CoxResult, render_km, render_cox, km_markdown, cox_markdown}`. `SurvivalSpec {time, event,
     event_level?, group?, weight: log_rank | wilcoxon | tarone_ware, times?}`; `CoxSpec {time,
     event, event_level?, predictors, categorical?, reference?}`.
+  * `diagnostic::{diagnostic_accuracy(dataset, DiagnosticSpec) -> DiagnosticResult, roc(dataset, RocSpec) ->
+    RocResult, cohen_kappa(dataset, KappaSpec) -> KappaResult, bland_altman(dataset, BlandAltmanSpec) ->
+    BlandAltmanResult, icc(dataset, IccSpec) -> IccResult}`, with `render_*` and `*_markdown` for
+    each. `DiagnosticSpec {test, reference, test_positive?, threshold?, direction: higher | lower,
+    reference_positive?, prevalence?}`; `RocSpec {reference, reference_positive?, markers,
+    directions?}`; `KappaSpec {a, b, weights: none | linear | quadratic, levels?}`;
+    `BlandAltmanSpec {a, b, relative}`; `IccSpec {raters}`.
+  * `dist::f_quantile(p, d1, d2)`.
 
   Plan types:
   * `AnalysisPlan {analyses: [AnalysisSpec], adjustment}`. `AnalysisSpec` is tagged by `type`:
     `table_one | compare_groups | paired | one_sample | association | mcnemar | correlation |
-    normality | equal_variances | proportion | goodness_of_fit | regression | kaplan_meier | cox`.
+    normality | equal_variances | proportion | goodness_of_fit | regression | kaplan_meier | cox |
+    diagnostic | roc | kappa | bland_altman | icc`.
   * `AnalysisResult {title, spec, output, warnings?}`. `output` is tagged by `kind`:
     `table_one | test {test, groups?, table?, measures?, checks?} | correlation {method, variables,
     pairs} | tests {tests: [[name, TestResult]]} | regression (RegressionResult) | survival
-    (SurvivalResult) | cox (CoxResult)`.
+    (SurvivalResult) | cox (CoxResult) | diagnostic | roc | kappa | bland_altman | icc`. ROC DeLong
+    comparisons are adjusted with the plan's tests.
   * A failed analysis has no result. Its step carries a warning starting "Not computed:".
 
   Engine (`rustclinica_engine::statistics`):
@@ -122,9 +132,12 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * REST: `POST /api/v1/statistics` (`{csv | parquet_base64, config?}` → `StatisticsReport`) and
     `POST /api/v1/statistics/report` (→ `text/markdown`).
   * WASM: `suggest_statistics[_parquet]`, `analyze_statistics[_parquet]`, `statistics_markdown`,
-    `table_export(report_json, index, format)` (Table 1, regression, Kaplan–Meier or Cox),
-    `survival_sample_dataset`.
+    `table_export(report_json, index, format)` (Table 1, regression, Kaplan–Meier, Cox,
+    diagnostic accuracy, ROC, kappa, Bland–Altman or ICC), `survival_sample_dataset`,
+    `diagnostic_sample_dataset`.
   * Facade: `Study::{table_one, statistics}`, `Analysis::*`, and
     `Statistics::{report, results, table_one, table_one_markdown, table_one_as, markdown, tests,
-    models, survival, cox_models, summary, warnings}`, `Analysis::{linear, logistic, poisson,
-    regression, survival, kaplan_meier, cox}`, `p_text`, `survival_sample_dataset`.
+    models, survival, cox_models, accuracy, rocs, kappas, bland_altman, iccs, summary, warnings}`,
+    `Analysis::{linear, logistic, poisson, regression, survival, kaplan_meier, cox, diagnostic,
+    accuracy_at, roc, kappa, bland_altman, icc}`, `p_text`, `survival_sample_dataset`,
+    `diagnostic_sample_dataset`.

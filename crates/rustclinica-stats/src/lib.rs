@@ -11,11 +11,15 @@
 //! * [`regression`]: linear, logistic and Poisson regression with diagnostics.
 //! * [`survival`]: Kaplan–Meier curves, weighted log-rank tests and Cox proportional hazards
 //!   with the Grambsch–Therneau check.
+//! * [`diagnostic`]: diagnostic accuracy at a threshold, ROC curves with DeLong intervals and
+//!   comparisons, Cohen's and weighted kappa, Bland–Altman limits of agreement and intraclass
+//!   correlation.
 //! * [`analysis`]: serialisable analysis plans run on dataset columns, one GlassBox step each.
 //!
 //! Every method is checked in the unit tests against reference values computed with SciPy and
-//! statsmodels or lifelines (`reference/generate_*.py`, a development tool never run at runtime).
+//! statsmodels, lifelines or pingouin (`reference/generate_*.py`, a development tool never run at runtime).
 pub mod analysis;
+pub mod diagnostic;
 pub mod dist;
 pub mod regression;
 pub mod survival;

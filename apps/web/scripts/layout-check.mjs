@@ -116,6 +116,29 @@ for (const width of widths) {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px survival analyses  scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-survival.png`, fullPage: true });
   }
+  // Diagnostic accuracy and agreement on the synthetic diagnostic study.
+  await page.goto(`${base}#/app/statistics`);
+  await page.locator('#st-add').selectOption('roc');
+  await page.getByRole('button', { name: /Load the synthetic diagnostic study/ }).click();
+  await page.getByText(/synthetic_diagnostic_study/).last().waitFor({ state: 'attached', timeout: 20000 });
+  for (const t of ['diagnostic', 'roc', 'kappa', 'bland_altman', 'icc']) {
+    await page.locator('#st-add').selectOption(t);
+    if (t === 'roc') await page.getByRole('button', { name: 'crp', exact: true }).click();
+    if (t === 'kappa') await page.locator('#new-w').selectOption('quadratic');
+    await page.getByRole('button', { name: /Add to plan/ }).click();
+  }
+  await page.getByRole('button', { name: /Run analyses/ }).click();
+  await page.getByText('DeLong comparisons').first().waitFor({ timeout: 30000 });
+  await page.getByText('Intraclass correlation coefficients').first().waitFor({ timeout: 30000 });
+  {
+    const notComputed = await page.getByText('Not computed', { exact: true }).count();
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0 && notComputed === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px diagnostic analyses scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}${notComputed ? ' NOT COMPUTED' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-diagnostic.png`, fullPage: true });
+  }
   if (errors.length) {
     failures++;
     console.log(`FAIL ${width}px console errors:\n  ${errors.join('\n  ')}`);

@@ -126,6 +126,12 @@ pub fn survival_sample_dataset() -> String {
     rustclinica_engine::sample::generate_survival()
 }
 
+/// The synthetic diagnostic-accuracy and method-comparison study, as CSV.
+#[wasm_bindgen]
+pub fn diagnostic_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_diagnostic()
+}
+
 /// Externally validate a recorded model, unchanged, on new CSV data.
 #[wasm_bindgen]
 pub fn validate_experiment(csv: &str, record_json: &str) -> String {
@@ -244,8 +250,8 @@ pub fn statistics_markdown(report_json: &str) -> String {
 }
 
 /// A table from a Statistical Studio report in a publication format (`markdown`, `html`,
-/// `latex` or `csv`): Table 1, regression coefficients, a Kaplan–Meier summary or Cox hazard
-/// ratios. `index` is the result's
+/// `latex` or `csv`): Table 1, regression coefficients, a Kaplan–Meier summary, Cox hazard
+/// ratios, diagnostic accuracy, AUCs, kappa, Bland–Altman or ICC. `index` is the result's
 /// position in the report.
 #[wasm_bindgen]
 pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
@@ -264,6 +270,15 @@ pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
         Some(AnalysisOutput::Regression(m)) => rustclinica_stats::regression::render(m, f),
         Some(AnalysisOutput::Survival(m)) => rustclinica_stats::survival::render_km(m, f),
         Some(AnalysisOutput::Cox(m)) => rustclinica_stats::survival::render_cox(m, f),
+        Some(AnalysisOutput::Diagnostic(m)) => {
+            rustclinica_stats::diagnostic::render_diagnostic(m, f)
+        }
+        Some(AnalysisOutput::Roc(m)) => rustclinica_stats::diagnostic::render_roc(m, f),
+        Some(AnalysisOutput::Kappa(m)) => rustclinica_stats::diagnostic::render_kappa(m, f),
+        Some(AnalysisOutput::BlandAltman(m)) => {
+            rustclinica_stats::diagnostic::render_bland_altman(m, f)
+        }
+        Some(AnalysisOutput::Icc(m)) => rustclinica_stats::diagnostic::render_icc(m, f),
         _ => err(format!("result {index} has no table to export")),
     }
 }

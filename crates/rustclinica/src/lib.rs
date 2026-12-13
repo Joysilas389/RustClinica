@@ -16,7 +16,8 @@
 //! * **Fairness screen**: performance by patient subgroup with gap flags.
 //! * **Statistical Studio**: Table 1, hypothesis tests with effect sizes and
 //!   intervals, correlations, multiple-comparison adjustment, linear, logistic and
-//!   Poisson regression, Kaplan–Meier curves and Cox proportional hazards.
+//!   Poisson regression, Kaplan–Meier curves, Cox proportional hazards, diagnostic
+//!   accuracy, ROC comparison and agreement (kappa, Bland–Altman, ICC).
 //! * **GlassBox**: each step records its method, parameters, limitations and the
 //!   exact Rust source that ran.
 //! * **Reproducible**: experiment and results hashes; native and WebAssembly runs
@@ -92,6 +93,12 @@ pub fn survival_sample_dataset() -> String {
     rustclinica_engine::sample::generate_survival()
 }
 
+/// A synthetic diagnostic-accuracy and method-comparison study (400 patients: a reference
+/// standard, a rapid test, markers, paired methods and repeated ratings; no real patients).
+pub fn diagnostic_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_diagnostic()
+}
+
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
     pub use crate::{
@@ -101,6 +108,7 @@ pub mod prelude {
     pub use rustclinica_stats::analysis::{
         AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,
     };
+    pub use rustclinica_stats::diagnostic::{Direction, KappaWeights};
     pub use rustclinica_stats::regression::{Family, RegressionSpec};
     pub use rustclinica_stats::survival::{CoxSpec, LogRankWeight, SurvivalSpec};
     pub use rustclinica_stats::table_one::TableFormat;

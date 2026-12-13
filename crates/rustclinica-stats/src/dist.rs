@@ -303,6 +303,29 @@ pub fn chi2_sf(x: f64, df: f64) -> f64 {
     inc_gamma_q(df / 2.0, x / 2.0)
 }
 
+/// Quantile of the F distribution with `d1` and `d2` degrees of freedom (which may be
+/// fractional), by bisection on the regularised incomplete beta function.
+pub fn f_quantile(p: f64, d1: f64, d2: f64) -> f64 {
+    if p <= 0.0 {
+        return 0.0;
+    }
+    if p >= 1.0 {
+        return f64::INFINITY;
+    }
+    // X = d1 F / (d1 F + d2) is Beta(d1/2, d2/2).
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if inc_beta(d1 / 2.0, d2 / 2.0, mid) < p {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let x = 0.5 * (lo + hi);
+    d2 * x / (d1 * (1.0 - x))
+}
+
 /// Upper tail of the F distribution, P(X ≥ f).
 pub fn f_sf(f: f64, d1: f64, d2: f64) -> f64 {
     if f <= 0.0 {
