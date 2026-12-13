@@ -306,6 +306,79 @@ pub fn table_export(report_json: &str, index: usize, format: &str) -> String {
     }
 }
 
+/// The synthetic ward observation chart (CSV): repeated vital signs for 40 inpatients.
+#[wasm_bindgen]
+pub fn ward_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_ward()
+}
+
+/// The detected column mapping (`EwsSpec`) of an observation table, or `{"error"}`.
+#[wasm_bindgen]
+pub fn suggest_ews(csv: &str) -> String {
+    match rustclinica_engine::suggest_ews_source(DataSource::Csv(csv)) {
+        Ok(Some(s)) => ok(&s),
+        Ok(None) => err("no patient and time columns found"),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+fn run_ews(src: DataSource, spec_json: &str) -> String {
+    let spec: Option<rustclinica_engine::longitudinal::EwsSpec> = if spec_json.trim().is_empty() {
+        None
+    } else {
+        match serde_json::from_str(spec_json) {
+            Ok(s) => Some(s),
+            Err(e) => return err(format!("invalid specification: {e}")),
+        }
+    };
+    match rustclinica_engine::analyze_ews_source(src, spec.as_ref()) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// NEWS2, qSOFA and trajectories from CSV; an empty `spec_json` detects the columns.
+#[wasm_bindgen]
+pub fn analyze_ews(csv: &str, spec_json: &str) -> String {
+    run_ews(DataSource::Csv(csv), spec_json)
+}
+
+/// The same from Parquet bytes.
+#[wasm_bindgen]
+pub fn analyze_ews_parquet(bytes: &[u8], spec_json: &str) -> String {
+    run_ews(DataSource::Parquet(bytes), spec_json)
+}
+
+/// An early-warning report as Markdown.
+#[wasm_bindgen]
+pub fn ews_markdown(report_json: &str) -> String {
+    match serde_json::from_str::<rustclinica_engine::EwsReport>(report_json) {
+        Ok(r) => rustclinica_engine::ews_report_markdown(&r),
+        Err(e) => err(format!("invalid early-warning report: {e}")),
+    }
+}
+
+/// The cohort (`table` = "cohort") or patient (`table` = "patients") table of an
+/// early-warning report as `markdown`, `html`, `latex` or `csv`.
+#[wasm_bindgen]
+pub fn ews_table_export(report_json: &str, table: &str, format: &str) -> String {
+    use rustclinica_longitudinal::trajectory::{render_cohort, render_patients};
+    use rustclinica_stats::table_one::TableFormat;
+    let r: rustclinica_engine::EwsReport = match serde_json::from_str(report_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid early-warning report: {e}")),
+    };
+    let f: TableFormat = match serde_json::from_value(serde_json::Value::String(format.into())) {
+        Ok(f) => f,
+        Err(_) => return err(format!("unknown table format '{format}'")),
+    };
+    match table {
+        "cohort" => render_cohort(&r.result, f),
+        "patients" => render_patients(&r.result, f),
+        _ => err(format!("unknown table '{table}': use cohort or patients")),
+    }
+}
+
 /// A starting sample size and power plan (`PowerPlan`) to edit.
 #[wasm_bindgen]
 pub fn default_power_plan() -> String {

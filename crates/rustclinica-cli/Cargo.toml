@@ -20,4 +20,5 @@ serde_json.workspace = true
 serde.workspace = true
 rustclinica-store.workspace = true
 rustclinica-stats.workspace = true
+rustclinica-longitudinal.workspace = true
 getrandom = "0.3"

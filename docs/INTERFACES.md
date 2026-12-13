@@ -81,6 +81,34 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   but `/health` when a tokens file is configured (401 missing/unknown, 403 role too low; GET = viewer,
   POST = analyst, DELETE = admin). Audit entries: `{seq, time_unix_ms, principal, role, method, path,
   status, duration_ms, prev_sha256, entry_sha256}`, one JSON object per line. Errors: `{"error": "..."}` with 400/422. Body limit 64 MiB. Breaking changes go to `/api/v2`.
+* **Longitudinal intelligence** (`rustclinica-longitudinal`, ADR 0017). Part 1, early-warning
+  scores and trajectories:
+  * `ews::{news2(&Vitals, Spo2Scale) -> News2, qsofa(&Vitals) -> Qsofa}`; `Vitals
+    {respiratory_rate, spo2, on_oxygen, systolic_bp, pulse, consciousness: Acvpu, temperature}`
+    (all optional); `Acvpu::parse` (letters, words or a GCS total); `Spo2Scale: scale1 | scale2`;
+    `Risk: low | low_medium | medium | high`; `News2 {parts, total, complete, missing, red_score,
+    risk?, scale}` with `max_interval_hours(low_hours)` (`None` = continuous); `Qsofa {score,
+    complete, positive?}`. `risk` is present for an incomplete score only when the missing
+    parameters cannot change the band.
+  * `trajectory::run_ews(&Dataset, &EwsSpec) -> (EwsResult, steps)`; `EwsSpec {patient, time,
+    time_unit: minutes | hours | days, respiratory_rate?, spo2?, oxygen?, systolic_bp?, pulse?,
+    consciousness?, temperature?, spo2_scale?, low_risk_interval_hours (6), trend_window_hours
+    (24)}` with `EwsSpec::detect`; `EwsResult {spec, cohort: CohortSummary, patients:
+    [PatientTrajectory], notes}`; `render_cohort`, `render_patients`, `ews_markdown`.
+    GlassBox step ids `ews_extract`, `ews_trajectories`, `ews_cohort`, stage `longitudinal`.
+  * Engine (`rustclinica_engine::longitudinal`): `EwsReport {schema_version (1), engine_version,
+    report_id, dataset_sha256, spec, result, trace, results_sha256}`; `analyze_ews(csv, spec?)`,
+    `analyze_ews_source`, `suggest_ews_source`, `ews_hash`, `ews_report_markdown`.
+  * CLI: `sample ward`, `ews-spec <data>`, `ews <data> [spec.json]`, `ews-report <data>
+    [spec.json] [--format F]`.
+  * REST: `POST /api/v1/ews` (`{csv | parquet_base64, spec?}` → `EwsReport`) and
+    `POST /api/v1/ews/report` (→ `text/markdown`).
+  * WASM: `ward_sample_dataset`, `suggest_ews(csv)`, `analyze_ews(csv, spec_json)` (empty spec =
+    detect), `analyze_ews_parquet`, `ews_markdown`, `ews_table_export(report_json, "cohort" |
+    "patients", format)`.
+  * Facade: `Study::{early_warning_spec, early_warning, early_warning_with}`, `EarlyWarning::{report,
+    spec, cohort, patients, patient, markdown, cohort_table, patient_table}`,
+    `ward_sample_dataset`, `rustclinica::longitudinal`.
 * **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
   * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
     null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with

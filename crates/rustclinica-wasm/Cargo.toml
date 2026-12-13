@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 rustclinica-engine.workspace = true
 rustclinica-stats.workspace = true
+rustclinica-longitudinal.workspace = true
 rustclinica-data.workspace = true
 serde_json.workspace = true
 serde.workspace = true

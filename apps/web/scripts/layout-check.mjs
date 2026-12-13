@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -161,6 +161,20 @@ for (const width of widths) {
     if (!ok) failures++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px signal analyses    scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}${notComputed ? ' NOT COMPUTED' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-signal.png`, fullPage: true });
+  }
+  // Early warning: NEWS2 and qSOFA trajectories on the synthetic ward chart.
+  await page.goto(`${base}#/app/early-warning`);
+  await page.getByRole('button', { name: 'synthetic ward chart', exact: true }).click();
+  await page.getByText('Patients by highest risk band').first().waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'W006', exact: true }).click();
+  await page.locator('#ews-patient-title').filter({ hasText: 'W006' }).waitFor({ timeout: 10000 });
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px early warning      scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-early-warning.png`, fullPage: true });
   }
   // Sample size and power: every design, each solve mode, and the example protocol plan.
   await page.goto(`${base}#/app/power`);

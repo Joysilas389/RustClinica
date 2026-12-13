@@ -32,6 +32,15 @@
   heel of predictive analytics. *BMC Med*. 2019;17:230.
   [doi:10.1186/s12916-019-1466-7](https://doi.org/10.1186/s12916-019-1466-7)
 
+## Early-warning scores
+
+* Royal College of Physicians. *National Early Warning Score (NEWS) 2: Standardising the
+  assessment of acute-illness severity in the NHS.* Updated report of a working party. London:
+  RCP; 2017.
+* Seymour CW, Liu VX, Iwashyna TJ, et al. Assessment of clinical criteria for sepsis: for the Third
+  International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA*.
+  2016;315(8):762–774. [doi:10.1001/jama.2016.0288](https://doi.org/10.1001/jama.2016.0288)
+
 ## Models
 
 * Breiman L. Random forests. *Mach Learn*. 2001;45:5–32.

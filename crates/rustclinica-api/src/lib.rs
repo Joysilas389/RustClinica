@@ -20,6 +20,8 @@
 //! | POST | `/api/v1/statistics/report` | same | the report as Markdown (`text/markdown`) |
 //! | POST | `/api/v1/power` | `{plan?}` | `PowerReport` (a starting plan of common designs when `plan` is omitted) |
 //! | POST | `/api/v1/power/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/ews` | `{csv \| parquet_base64, spec?}` | `EwsReport`: NEWS2, qSOFA and trajectories (columns found by name when `spec` is omitted) |
+//! | POST | `/api/v1/ews/report` | same | the report as Markdown (`text/markdown`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -419,6 +421,38 @@ async fn statistics_report_handler(
 }
 
 #[derive(Deserialize)]
+struct EwsRequest {
+    csv: Option<String>,
+    parquet_base64: Option<String>,
+    spec: Option<rustclinica_engine::longitudinal::EwsSpec>,
+}
+
+fn run_ews(req: EwsRequest) -> Result<rustclinica_engine::EwsReport, ApiError> {
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    rustclinica_engine::analyze_ews_source(input.source(), req.spec.as_ref()).map_err(unprocessable)
+}
+
+/// Early-warning scores and trajectories from repeated observations.
+async fn ews_handler(
+    Json(req): Json<EwsRequest>,
+) -> Result<Json<rustclinica_engine::EwsReport>, ApiError> {
+    blocking(move || run_ews(req).map(Json)).await
+}
+
+/// The same analysis as a Markdown report (text/markdown).
+async fn ews_report_handler(Json(req): Json<EwsRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_ews(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::ews_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct PowerRequest {
     #[serde(default)]
     plan: Option<rustclinica_engine::power::PowerPlan>,
@@ -631,6 +665,8 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/statistics/report", post(statistics_report_handler))
         .route("/api/v1/power", post(power_handler))
         .route("/api/v1/power/report", post(power_report_handler))
+        .route("/api/v1/ews", post(ews_handler))
+        .route("/api/v1/ews/report", post(ews_report_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)

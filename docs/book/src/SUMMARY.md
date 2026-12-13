@@ -35,11 +35,13 @@
 - [13. Diagnostic accuracy and agreement](tutorials/13-diagnostic.md)
 - [14. Sample size and power](tutorials/14-power.md)
 - [15. Statistical signal processing](tutorials/15-signal.md)
+- [16. Early-warning scores and trajectories](tutorials/16-early-warning.md)
 
 # Guides
 
 - [Choosing a model](guides/choosing-a-model.md)
 - [Statistical Studio](guides/statistics.md)
+- [Longitudinal and signal intelligence](guides/longitudinal.md)
 - [Configuration reference](guides/configuration.md)
 - [REST API and deployment](guides/rest-api.md)
 - [Deploying the server behind TLS](guides/deployment-tls.md)
