@@ -14,13 +14,16 @@
 //! * [`diagnostic`]: diagnostic accuracy at a threshold, ROC curves with DeLong intervals and
 //!   comparisons, Cohen's and weighted kappa, Bland–Altman limits of agreement and intraclass
 //!   correlation.
+//! * [`power`]: sample size, power and detectable effect for means, proportions, ANOVA,
+//!   correlation, survival, AUC and diagnostic precision.
 //! * [`analysis`]: serialisable analysis plans run on dataset columns, one GlassBox step each.
 //!
 //! Every method is checked in the unit tests against reference values computed with SciPy and
-//! statsmodels, lifelines or pingouin (`reference/generate_*.py`, a development tool never run at runtime).
+//! statsmodels, lifelines, pingouin or R (`reference/generate_*.py`, a development tool never run at runtime).
 pub mod analysis;
 pub mod diagnostic;
 pub mod dist;
+pub mod power;
 pub mod regression;
 pub mod survival;
 pub mod table_one;

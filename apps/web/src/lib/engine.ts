@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { ExperimentRecord, Inspection, PipelineConfig, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -87,6 +87,18 @@ export const engine = {
   /** A Table 1 or regression table in a publication format, rendered in Rust. */
   tableExport: (r: StatisticsReport, index: number, format: 'markdown' | 'html' | 'latex' | 'csv') =>
     textOrThrow(wasm.table_export(rawJson.get(r) ?? JSON.stringify(r), index, format)),
+  /** Sample size and power: solve a plan of calculations in Rust. */
+  planPower: (calculations: PowerSpec[]) => {
+    const json = wasm.plan_power(JSON.stringify({ calculations }));
+    const r = parse<PowerReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  defaultPowerPlan: () => parse<{ calculations: PowerSpec[] }>(wasm.default_power_plan()),
+  powerMarkdown: (r: PowerReport) => textOrThrow(wasm.power_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  powerJson: (r: PowerReport) => rawJson.get(r) ?? JSON.stringify(r),
+  powerTableExport: (r: PowerReport, index: number, format: 'markdown' | 'html' | 'latex' | 'csv') =>
+    textOrThrow(wasm.power_table_export(rawJson.get(r) ?? JSON.stringify(r), index, format)),
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {
     const r = recordJson(record);

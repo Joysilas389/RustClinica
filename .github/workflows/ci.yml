@@ -72,7 +72,7 @@ jobs:
         run: |
           for ex in 01_quickstart 02_data_quality 03_compare_models 04_fairness \
                     05_explain_glassbox 06_reproducibility 07_your_own_data 08_external_validation \
-                    09_signed_records 10_statistics 11_regression 12_survival 13_diagnostic; do
+                    09_signed_records 10_statistics 11_regression 12_survival 13_diagnostic 14_power; do
             echo "::group::$ex"
             cargo run -q --release -p rustclinica --example "$ex"
             echo "::endgroup::"

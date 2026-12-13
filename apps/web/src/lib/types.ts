@@ -758,3 +758,55 @@ export interface IccResult {
   rows: { kind: string; description: string; value: number; ci: [number, number]; f: number; df1: number; df2: number; p_value: number }[];
   notes: string[];
 }
+
+// ---- Sample size and power (rustclinica_stats::power) ----
+export type Sided = 'two_sided' | 'one_sided';
+export type SolveFor = 'sample_size' | 'power' | 'effect';
+export type ProportionMethod = 'pooled' | 'arcsine';
+export type SurvivalMethod = 'schoenfeld' | 'freedman';
+export type PowerDesign =
+  | { design: 'two_means'; difference: number; sd: number; ratio: number }
+  | { design: 'paired_means'; difference: number; sd_difference: number }
+  | { design: 'one_mean'; difference: number; sd: number }
+  | { design: 'two_proportions'; p1: number; p2: number; ratio: number; method: ProportionMethod }
+  | { design: 'one_proportion'; p0: number; p1: number }
+  | { design: 'anova'; means: number[]; sd: number }
+  | { design: 'correlation'; r: number; r0: number }
+  | { design: 'survival'; hazard_ratio: number; event_probability_1: number; event_probability_2: number; ratio: number; method: SurvivalMethod }
+  | { design: 'auc'; auc: number; auc0: number; ratio: number }
+  | { design: 'diagnostic_precision'; sensitivity: number; specificity: number; prevalence: number; half_width: number };
+export type PowerDesignKind = PowerDesign['design'];
+export type PowerSpec = PowerDesign & { solve_for: SolveFor; alpha: number; sided: Sided; power: number; n?: number; dropout: number };
+export interface PowerResult {
+  design: string;
+  test: string;
+  solve_for: SolveFor;
+  alpha: number;
+  sided: Sided;
+  power: number;
+  achieved_power?: number;
+  n_exact: number;
+  groups: { name: string; n: number }[];
+  n_total: number;
+  dropout: number;
+  n_enrol: number;
+  events?: number;
+  effect: Estimate[];
+  curve: [number, number][];
+  statement: string;
+  notes: string[];
+}
+export interface PowerAnalysis {
+  title: string;
+  spec: PowerSpec;
+  result: PowerResult;
+}
+export interface PowerReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  plan: { calculations: PowerSpec[] };
+  results: PowerAnalysis[];
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}

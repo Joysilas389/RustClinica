@@ -7,8 +7,8 @@ proportions, regression models, survival analysis, diagnostic accuracy and agree
 (`POST /api/v1/statistics`) and the web app. All of them run the code in `crates/rustclinica-stats`.
 
 It is delivered in six parts. Parts 1 (descriptives and tests), 2 (regression), 3 (survival
-analysis) and 4 (diagnostic accuracy and agreement) are available. Sample size and power, and
-statistical signal processing follow, each held to the same standard.
+analysis), 4 (diagnostic accuracy and agreement) and 5 (sample size and power) are available.
+Statistical signal processing follows, held to the same standard.
 
 ## The plan
 
@@ -109,6 +109,16 @@ Kappa results (`kind: "kappa"`) hold the agreement `table`, `observed` and `expe
 `points`. ICC results (`kind: "icc"`) hold one row per form with its value, CI, F, degrees of
 freedom and p-value. See [tutorial 13](../tutorials/13-diagnostic.md).
 
+## Sample size and power
+
+Sample size calculations need no data, so they have their own plan (`{"calculations": [...]}`),
+command (`rustclinica power`), endpoint (`POST /api/v1/power`) and web workspace (**Sample Size &
+Power**). Each calculation solves for the sample size, the power or the smallest detectable
+effect, for two or one means, two or one proportions, one-way ANOVA, a correlation, time to
+event, an AUC, or the precision of sensitivity and specificity. Results give the group sizes,
+the number to enrol after dropout, the power at the rounded sizes, a power curve and a methods
+sentence. See [tutorial 14](../tutorials/14-power.md).
+
 ## Results
 
 Every test result has the same fields:
@@ -136,6 +146,7 @@ hash, natively and in the browser.
 | What | Formats | Where |
 |---|---|---|
 | Table 1, regression coefficients, Kaplan–Meier summary, Cox hazard ratios, diagnostic accuracy, ROC, kappa, Bland–Altman, ICC | Markdown, HTML (Word-ready), LaTeX (booktabs), CSV | `table_one::render`, `Statistics::table_one_as`, `rustclinica table1 --format`, web *Copy for Word* and download buttons |
+| Sample size calculations | Markdown, HTML (Word-ready), LaTeX (booktabs), CSV | `power::render_power`, `rustclinica power-report`, web *Copy for Word* and download buttons |
 | Report | Markdown with provenance; JSON | `statistics_markdown`, `Statistics::markdown`, `rustclinica stats-report`, web downloads |
 | Figures | SVG (vector, styles inlined, no interactive overlays); PNG at 300 or 600 dpi with the resolution in the file | web app, at 89, 140 or 183 mm wide |
 
@@ -143,8 +154,8 @@ The figures are a covariate-balance (SMD) plot for Table 1, a five-number summar
 comparisons, 100% stacked bars for contingency tables, a diverging heatmap for correlation
 matrices, forest plots of ratios, residual, Q–Q and calibration plots for regression, Kaplan–Meier
 curves with 95% bands, censoring ticks and the number at risk, scaled Schoenfeld residual plots, ROC
-curves with Youden points, Bland–Altman plots with the limits of agreement and their intervals, and
-a forest plot of ICCs. Their colours come from a palette checked for colour-vision deficiency, with a neutral
+curves with Youden points, Bland–Altman plots with the limits of agreement and their intervals,
+a forest plot of ICCs, and power curves against sample size. Their colours come from a palette checked for colour-vision deficiency, with a neutral
 midpoint for correlations.
 
 ## How the numbers are checked
@@ -178,6 +189,12 @@ statsmodels. It is a development tool and is never run by RustClinica. The outpu
   * Bland–Altman bias, limits of agreement and their intervals, absolute and relative
   * ICC(1), ICC(2), ICC(3) and their k-rater forms from pingouin, with F tests; the CIs match to 0.005 because pingouin rounds them
   * the F quantile, from SciPy
+* **Sample size and power** (`reference/generate_power.py`, statsmodels, lifelines and SciPy):
+  * noncentral t and F distributions, against SciPy
+  * two-sample, one-sample and paired t-test power and sample sizes, one- and two-sided, with unequal allocation; Cohen's h for two proportions; ANOVA with Cohen's f, from statsmodels
+  * Freedman's survival sample sizes and power, from lifelines
+  * Fleiss's pooled two-proportion method, the one-proportion score test, Fisher's z, Schoenfeld's events formula, the Hanley–McNeil AUC variance and Buderer's precision formula, written out from the papers and solved with SciPy
+  * R's documented `power.t.test` and `power.prop.test` examples
 
 To regenerate after changing a method:
 `python3 crates/rustclinica-stats/reference/generate_tests.py > crates/rustclinica-stats/src/reference_values.rs`.
@@ -194,6 +211,8 @@ To regenerate after changing a method:
   same data, so it is optimistic. ICC needs complete rows across all raters; rows with a missing
   rating are excluded and counted. Kappa treats the values as categories; for continuous
   measurements use Bland–Altman or ICC.
+* Sample size methods cover independent observations only: cluster-randomised, repeated-measures,
+  non-inferiority margins and multivariable models are not yet included.
 * Table 1 handles at most 12 groups. Categorical variables with more than 50 levels are left out,
   with a note.
 * The Studio uses only synthetic or properly authorised data. See

@@ -963,3 +963,68 @@ export function BlandAltmanChart({ points, bias, lower, upper, xLabel, yLabel, l
     </svg>
   );
 }
+
+/**
+ * Power against total sample size: the curve, the target power as a dashed reference line and
+ * the chosen sample size as a marked point, with a crosshair readout.
+ */
+export function PowerCurve({ points, target, chosen, label }: { points: [number, number][]; target: number | null; chosen: [number, number] | null; label: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  if (points.length < 2) return null;
+  const x0 = points[0][0];
+  const x1 = points[points.length - 1][0];
+  const X = (v: number) => M.l + ((v - x0) / (x1 - x0 || 1)) * iw;
+  const Y = (v: number) => sy(v);
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const v = x0 + ((e.clientX - r.left) / r.width) * (x1 - x0);
+    let best = 0;
+    points.forEach((p, i) => {
+      if (Math.abs(p[0] - v) < Math.abs(points[best][0] - v)) best = i;
+    });
+    setHover(best);
+  };
+  const hp = hover !== null ? points[hover] : null;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {ticks.map((t) => (
+          <g key={`y${t}`}>
+            <line x1={M.l} x2={M.l + iw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={M.l - 6} y={Y(t) + 4} textAnchor="end">{t}</text>
+          </g>
+        ))}
+        {linearAxis(x0, x1).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={H - M.b + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <text x={M.l + iw / 2} y={H - 4} textAnchor="middle" className="viz-axis-title">Total sample size</text>
+        <text transform={`translate(12 ${M.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">Power</text>
+      </g>
+      {target !== null && (
+        <g>
+          <line x1={M.l} x2={M.l + iw} y1={Y(target)} y2={Y(target)} stroke={REF} strokeDasharray="4 4" />
+          <text x={M.l + iw - 2} y={Y(target) + 14} textAnchor="end" className="viz-label">target {Math.round(100 * target)}%</text>
+        </g>
+      )}
+      <path d={points.map((p, i) => `${i ? 'L' : 'M'}${X(p[0])},${Y(p[1])}`).join('')} fill="none" stroke={SERIES} strokeWidth={2} strokeLinejoin="round" />
+      {chosen && chosen[0] >= x0 && chosen[0] <= x1 && (
+        <g>
+          <line x1={X(chosen[0])} x2={X(chosen[0])} y1={Y(0)} y2={Y(chosen[1])} stroke={REF} strokeDasharray="2 3" />
+          <circle cx={X(chosen[0])} cy={Y(chosen[1])} r={5} fill="var(--viz-surface)" stroke={SERIES} strokeWidth={2.5} />
+          <text x={X(chosen[0]) + 8} y={Y(chosen[1]) + 16} className="viz-label">n = {chosen[0]}</text>
+        </g>
+      )}
+      {hp && (
+        <g>
+          <line x1={X(hp[0])} x2={X(hp[0])} y1={M.t} y2={M.t + ih} stroke="var(--viz-text)" strokeOpacity={0.25} />
+          <circle cx={X(hp[0])} cy={Y(hp[1])} r={4} fill={SERIES} stroke="var(--viz-surface)" strokeWidth={2} />
+          <Tooltip x={X(hp[0])} y={Y(hp[1])}>
+            <div>n = {Math.round(hp[0])}</div>
+            <div>Power {(100 * hp[1]).toFixed(1)}%</div>
+          </Tooltip>
+        </g>
+      )}
+      <rect x={M.l} y={M.t} width={iw} height={ih} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+    </svg>
+  );
+}

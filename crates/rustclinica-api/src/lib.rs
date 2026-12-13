@@ -18,6 +18,8 @@
 //! | GET | `/api/v1/experiments/{a}/compare/{b}` | – | `ExperimentComparison` |
 //! | POST | `/api/v1/statistics` | `{csv \| parquet_base64, config?}` | `StatisticsReport` (Table 1 by the outcome when `config` is omitted) |
 //! | POST | `/api/v1/statistics/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/power` | `{plan?}` | `PowerReport` (a starting plan of common designs when `plan` is omitted) |
+//! | POST | `/api/v1/power/report` | same | the report as Markdown (`text/markdown`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -416,6 +418,38 @@ async fn statistics_report_handler(
     .await
 }
 
+#[derive(Deserialize)]
+struct PowerRequest {
+    #[serde(default)]
+    plan: Option<rustclinica_engine::power::PowerPlan>,
+}
+
+fn run_power(req: PowerRequest) -> rustclinica_engine::PowerReport {
+    let plan = req
+        .plan
+        .unwrap_or_else(rustclinica_engine::default_power_plan);
+    rustclinica_engine::plan_power(&plan)
+}
+
+/// Sample size and power calculations; no data are needed.
+async fn power_handler(
+    Json(req): Json<PowerRequest>,
+) -> Result<Json<rustclinica_engine::PowerReport>, ApiError> {
+    blocking(move || Ok(Json(run_power(req)))).await
+}
+
+/// The same calculations as a Markdown report (text/markdown).
+async fn power_report_handler(Json(req): Json<PowerRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::power_report_markdown(&run_power(req)),
+        )
+            .into_response())
+    })
+    .await
+}
+
 /// Externally validate a developed model (given inline or by saved id) on new data.
 async fn validate_handler(
     State(state): State<AppState>,
@@ -595,6 +629,8 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/signing-key", get(signing_key_handler))
         .route("/api/v1/statistics", post(statistics_handler))
         .route("/api/v1/statistics/report", post(statistics_report_handler))
+        .route("/api/v1/power", post(power_handler))
+        .route("/api/v1/power/report", post(power_report_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)

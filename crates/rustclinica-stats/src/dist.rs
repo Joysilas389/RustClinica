@@ -1,4 +1,4 @@
-//! Probability distributions used by the hypothesis tests.
+//! Probability distributions used by the hypothesis tests and power calculations.
 //!
 //! Everything is pure Rust over `libm`, so results are bit-identical natively and
 //! in WebAssembly. Accuracy is checked against SciPy reference values in the
@@ -334,6 +334,108 @@ pub fn f_sf(f: f64, d1: f64, d2: f64) -> f64 {
     inc_beta(d2 / 2.0, d1 / 2.0, d2 / (d2 + d1 * f))
 }
 
+/// Cumulative distribution function of the noncentral t distribution, P(T ≤ t), with
+/// `df` degrees of freedom (which may be fractional) and noncentrality `delta`.
+///
+/// Lenth's algorithm AS 243 (1989): the twin Poisson-weighted series of incomplete beta
+/// functions, summed until the error bound is below 1e-14. For |delta| > 37, where the
+/// Poisson weights underflow, it uses the normal approximation of Abramowitz and Stegun
+/// 26.7.10 (the probabilities there are within 1e-6 of 0 or 1 in power calculations).
+pub fn nct_cdf(t: f64, df: f64, delta: f64) -> f64 {
+    if delta == 0.0 {
+        return t_cdf(t, df);
+    }
+    if delta.abs() > 37.0 {
+        let z = (t * (1.0 - 1.0 / (4.0 * df)) - delta) / (1.0 + t * t / (2.0 * df)).sqrt();
+        return normal_cdf(z);
+    }
+    let (tt, del, neg) = if t < 0.0 {
+        (-t, -delta, true)
+    } else {
+        (t, delta, false)
+    };
+    let x = tt * tt / (tt * tt + df);
+    let mut total = 0.0;
+    if x > 0.0 {
+        let lambda = del * del;
+        let mut p = 0.5 * exp(-0.5 * lambda);
+        let mut q = (2.0 / std::f64::consts::PI).sqrt() * p * del;
+        let mut s = 0.5 - p;
+        let mut a = 0.5;
+        let b = 0.5 * df;
+        let rxb = exp(b * ln(1.0 - x));
+        let albeta = ln_gamma(a) + ln_gamma(b) - ln_gamma(a + b);
+        let mut xodd = inc_beta(a, b, x);
+        let mut godd = 2.0 * rxb * exp(a * ln(x) - albeta);
+        let mut xeven = 1.0 - rxb;
+        let mut geven = b * x * rxb;
+        total = p * xodd + q * xeven;
+        let mut en = 1.0;
+        for _ in 0..5000 {
+            a += 1.0;
+            xodd -= godd;
+            xeven -= geven;
+            godd *= x * (a + b - 1.0) / a;
+            geven *= x * (a + b - 0.5) / (a + 0.5);
+            p *= lambda / (2.0 * en);
+            q *= lambda / (2.0 * en + 1.0);
+            s -= p;
+            en += 1.0;
+            total += p * xodd + q * xeven;
+            if 2.0 * s * (xodd - godd) <= 1e-14 {
+                break;
+            }
+        }
+    }
+    total += normal_cdf(-del);
+    let total = total.clamp(0.0, 1.0);
+    if neg {
+        1.0 - total
+    } else {
+        total
+    }
+}
+
+/// Upper tail of the noncentral F distribution, P(F ≥ f), with `d1` and `d2` degrees of
+/// freedom and noncentrality `lambda`: the Poisson(λ/2) mixture of central beta tails,
+/// summed outwards from the largest weight until the remaining weight is below 1e-15.
+pub fn ncf_sf(f: f64, d1: f64, d2: f64, lambda: f64) -> f64 {
+    if f <= 0.0 {
+        return 1.0;
+    }
+    if lambda <= 0.0 {
+        return f_sf(f, d1, d2);
+    }
+    let y = d1 * f / (d1 * f + d2);
+    let h = lambda / 2.0;
+    let mode = h.floor();
+    let weight = |j: f64| exp(-h + j * ln(h) - ln_gamma(j + 1.0));
+    let term = |j: f64| weight(j) * (1.0 - inc_beta(d1 / 2.0 + j, d2 / 2.0, y));
+    let mut total = 0.0;
+    let mut used = 0.0;
+    let mut j = mode;
+    // Downwards from the mode (including it), then upwards.
+    loop {
+        total += term(j);
+        used += weight(j);
+        if j == 0.0 || weight(j) < 1e-17 {
+            break;
+        }
+        j -= 1.0;
+    }
+    let mut j = mode + 1.0;
+    while 1.0 - used > 1e-15 && j < mode + 100_000.0 {
+        let w = weight(j);
+        total += term(j);
+        used += w;
+        if w < 1e-17 && j > mode + 10.0 {
+            break;
+        }
+        j += 1.0;
+    }
+    total.clamp(0.0, 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,5 +473,28 @@ mod tests {
         close(chi2_sf(3.84, 1.0), 0.05004352124870519, 1e-13);
         close(chi2_sf(20.0, 7.0), 0.005569683072945574, 1e-13);
         close(f_sf(3.2, 2.0, 40.0), 0.051385456071628095, 1e-12);
+    }
+
+    #[test]
+    fn noncentral_t_and_f_match_scipy() {
+        // scipy.stats.nct.cdf and scipy.stats.ncf.sf (SciPy 1.18).
+        for (t, df, d, want) in [
+            (2.0, 10.0, 1.5, 0.6591540724421909),
+            (-1.3, 7.5, 0.8, 0.02510863218205904),
+            (1.97, 198.0, 2.5, 0.29808904167856165),
+            (0.5, 3.0, -1.2, 0.9485633248112533),
+            (3.2, 40.0, 5.0, 0.04337497155922646),
+            (1.0, 5.0, 0.0, 0.8183912661754386),
+        ] {
+            close(nct_cdf(t, df, d), want, 1e-11);
+        }
+        for (f, d1, d2, l, want) in [
+            (2.5, 3.0, 40.0, 6.0, 0.5481613541166706),
+            (3.1, 2.0, 27.0, 12.5, 0.8793929247965436),
+            (1.2, 5.0, 100.0, 0.7, 0.39239084843061384),
+            (2.0, 4.0, 95.0, 40.0, 0.9999169092264615),
+        ] {
+            close(ncf_sf(f, d1, d2, l), want, 1e-11);
+        }
     }
 }

@@ -104,7 +104,19 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     reference_positive?, prevalence?}`; `RocSpec {reference, reference_positive?, markers,
     directions?}`; `KappaSpec {a, b, weights: none | linear | quadratic, levels?}`;
     `BlandAltmanSpec {a, b, relative}`; `IccSpec {raters}`.
-  * `dist::f_quantile(p, d1, d2)`.
+  * `dist::{f_quantile(p, d1, d2), nct_cdf(t, df, delta), ncf_sf(f, d1, d2, lambda)}`.
+  * `power::{solve(PowerSpec) -> PowerResult, power_at(design, sizes, alpha, sided),
+    run_power_plan(PowerPlan) -> (Vec<PowerAnalysis>, Vec<StepRecord>), render_power,
+    power_markdown}`. `PowerSpec {design (flattened, tagged by `design`), solve_for: sample_size |
+    power | effect, alpha (0.05), sided: two_sided | one_sided, power (0.8), n?, dropout (0)}`;
+    designs `two_means {difference, sd, ratio} | paired_means {difference, sd_difference} |
+    one_mean {difference, sd} | two_proportions {p1, p2, ratio, method: pooled | arcsine} |
+    one_proportion {p0, p1} | anova {means, sd} | correlation {r, r0} | survival {hazard_ratio,
+    event_probability_1, event_probability_2, ratio, method: schoenfeld | freedman} | auc {auc,
+    auc0, ratio} | diagnostic_precision {sensitivity, specificity, prevalence, half_width}`.
+    `PowerResult {design, test, solve_for, alpha, sided, power, achieved_power?, n_exact, groups:
+    [{name, n}], n_total, dropout, n_enrol, events?, effect: [Estimate], curve: [[n, power]],
+    statement, notes}`. `PowerPlan {calculations}`; `PowerAnalysis {title, spec, result}`.
 
   Plan types:
   * `AnalysisPlan {analyses: [AnalysisSpec], adjustment}`. `AnalysisSpec` is tagged by `type`:
@@ -125,19 +137,27 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * `analyze(csv, cfg)`, `analyze_source`, `default_statistics_config`, `statistics_hash`,
     `statistics_markdown`. GlassBox step ids are `analysis_{n}` and `adjust`, with stage
     `statistics`.
+  * Power (`rustclinica_engine::power`): `PowerReport {schema_version (1), engine_version,
+    report_id, plan, results, trace, results_sha256}`; `plan_power`, `power_hash`,
+    `default_power_plan`, `power_report_markdown`. Step ids `power_{n}`, stage `power`.
 
   Interfaces:
   * CLI: `stats <data> [plan.json]`, `stats-report`, `stats-plan`, `table1 <data> [group]
-    [--format F]`.
+    [--format F]`, `power [plan.json]`, `power-report`, `power-plan`.
   * REST: `POST /api/v1/statistics` (`{csv | parquet_base64, config?}` → `StatisticsReport`) and
-    `POST /api/v1/statistics/report` (→ `text/markdown`).
+    `POST /api/v1/statistics/report` (→ `text/markdown`); `POST /api/v1/power` (`{plan?}` →
+    `PowerReport`) and `POST /api/v1/power/report` (→ `text/markdown`).
   * WASM: `suggest_statistics[_parquet]`, `analyze_statistics[_parquet]`, `statistics_markdown`,
     `table_export(report_json, index, format)` (Table 1, regression, Kaplan–Meier, Cox,
     diagnostic accuracy, ROC, kappa, Bland–Altman or ICC), `survival_sample_dataset`,
-    `diagnostic_sample_dataset`.
+    `diagnostic_sample_dataset`, `default_power_plan`, `plan_power`, `power_markdown`,
+    `power_table_export(report_json, index, format)`.
   * Facade: `Study::{table_one, statistics}`, `Analysis::*`, and
     `Statistics::{report, results, table_one, table_one_markdown, table_one_as, markdown, tests,
     models, survival, cox_models, accuracy, rocs, kappas, bland_altman, iccs, summary, warnings}`,
     `Analysis::{linear, logistic, poisson, regression, survival, kaplan_meier, cox, diagnostic,
     accuracy_at, roc, kappa, bland_altman, icc}`, `p_text`, `survival_sample_dataset`,
-    `diagnostic_sample_dataset`.
+    `diagnostic_sample_dataset`; `power::{two_means, paired_means, one_mean, two_proportions,
+    one_proportion, anova, correlation, survival, auc, diagnostic_precision, with_ratio, plan}`
+    with `PowerSpecExt::{with_alpha, with_power, with_dropout, one_sided, power_with, effect_with,
+    solve}`.
