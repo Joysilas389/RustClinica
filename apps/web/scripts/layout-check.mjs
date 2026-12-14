@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/landmarks', 'app/timeline', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/automl', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/landmarks', 'app/timeline', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -50,6 +50,23 @@ for (const width of widths) {
     if (!ok) failures++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px /${r.padEnd(16)} scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-${r.replace(/\//g, '_') || 'landing'}.png`, fullPage: r === '' });
+  }
+  // Clinical AutoML: run quick search on the synthetic clinical dataset and check leaderboard layout.
+  await page.goto(`${base}#/app/automl`);
+  await page.waitForTimeout(200);
+  if ((await page.getByRole('button', { name: /Load synthetic clinical dataset/ }).count()) > 0) {
+    await page.getByRole('button', { name: /Load synthetic clinical dataset/ }).click();
+  }
+  await page.getByRole('button', { name: /Run AutoML search/ }).first().click();
+  await page.getByText('Advisory Governance Notice').first().waitFor({ timeout: 60000 });
+  await page.getByText(/Candidate leaderboard/).first().waitFor({ timeout: 60000 });
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px automl search      scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-automl.png`, fullPage: true });
   }
   if (width === 1280) {
     // Publication export: a vector SVG and a 300 dpi PNG that records its resolution.

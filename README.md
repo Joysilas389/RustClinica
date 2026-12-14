@@ -31,6 +31,9 @@ A complete, tested clinical ML workflow, executed by Rust:
 11. **Record** a reproducible experiment with a GlassBox trace and a results hash
 12. **Validate externally**: test the unchanged model on another hospital's patients, with case-mix
     shift, observed/expected ratio and a suggested recalibration that is never applied automatically
+13. **Screen models with Clinical AutoML**: leakage-safe multi-family search across all six model
+    families ranked by a clinical composite objective (discrimination + calibration) with held-out
+    subgroup fairness screening and a strict advisory-only governance boundary (never auto-deploys)
 
 **GlassBox** shows, for every step, why it ran, the mathematics, parameters, fitted values, warnings,
 limitations, timings, each changed value and excluded row traced back to its original row, and the
@@ -121,7 +124,7 @@ crates/
   rustclinica-features        Stratified split, imputation, encoding, scaling
   rustclinica-ml              Logistic (ridge, elastic net), CART, random forest, gradient boosting, tabular MLP (AdamW, early stopping), metrics
   rustclinica-explainability  Permutation importance, local explanations (additive, tree path, Saabas, Integrated Gradients)
-  rustclinica-engine          Pipeline execution, experiment records, reproducibility
+  rustclinica-engine          Pipeline execution, Clinical AutoML, experiment records, reproducibility
   rustclinica-wasm            WebAssembly bindings
   rustclinica-cli             Command-line interface
   rustclinica-api             Versioned REST API (Axum) over the same engine
@@ -146,7 +149,7 @@ docs/                         Documentation book (docs/book), architecture repor
 ## Roadmap
 
 Phase 2 Workflow Studio · Phase 3 Statistical Studio (all six parts done: descriptives, tests, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing), Longitudinal and Signal Intelligence (all four parts done: early-warning
-scores and trajectories, signal quality and waveform features, landmark datasets and mixed models, single-patient clinical timelines), Clinical Deep Learning (tabular MLP with AdamW, early stopping and Integrated Gradients done; ADR 0018), AutoML and imaging intelligence · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
+scores and trajectories, signal quality and waveform features, landmark datasets and mixed models, single-patient clinical timelines), Clinical Deep Learning (tabular MLP with AdamW, early stopping and Integrated Gradients done; ADR 0018), Clinical AutoML (leakage-safe multi-family search, clinical composite objective, subgroup fairness screening and advisory-only governance done; ADR 0019), and imaging intelligence · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
 a Rust-native agentic AI runtime · Phase 6 production maturity. See the architecture report.
 
 ## Licence

@@ -1256,3 +1256,73 @@ export interface TimelineReport {
   trace: { steps: StepRecord[] };
   results_sha256: string;
 }
+
+// ---- Clinical AutoML (crates/rustclinica-engine/src/automl.rs, ADR 0019) ----
+export type AutoMlObjective = 'auroc' | 'brier' | 'clinical_composite';
+export type SearchPreset = 'quick' | 'standard' | 'thorough';
+
+export interface AutoMlCandidateSpec {
+  name: string;
+  config: ModelConfig;
+}
+
+export interface AutoMlSpec {
+  outcome: string;
+  positive_class: string;
+  id_columns: string[];
+  group_column?: string | null;
+  sensitive_columns: string[];
+  cv_folds: number;
+  seed: number;
+  preset: SearchPreset;
+  objective: AutoMlObjective;
+  include_neural_net: boolean;
+  custom_candidates: AutoMlCandidateSpec[];
+}
+
+export interface CandidateResult {
+  rank: number;
+  name: string;
+  family: string;
+  config: ModelConfig;
+  cv_auroc: number;
+  cv_auroc_sd: number;
+  cv_auprc: number;
+  cv_brier: number;
+  cv_ece: number;
+  cv_cal_slope: number;
+  cv_cal_intercept: number;
+  test_auroc: number;
+  test_brier: number;
+  test_ece: number;
+  test_cal_slope: number;
+  fairness_max_auroc_gap?: number | null;
+  objective_score: number;
+  warnings: string[];
+}
+
+export interface AutoMlResult {
+  n_rows: number;
+  n_features: number;
+  n_candidates: number;
+  cv_folds: number;
+  grouped: boolean;
+  objective: AutoMlObjective;
+  leaderboard: CandidateResult[];
+  recommended_index: number;
+  recommendation_summary: string;
+  governance_notice: string;
+  warnings: string[];
+}
+
+export interface AutoMlReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  dataset_sha256: string;
+  spec: AutoMlSpec;
+  result: AutoMlResult;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}
+

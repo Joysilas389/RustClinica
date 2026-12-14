@@ -755,3 +755,49 @@ async fn timeline_endpoints() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn automl_endpoints() {
+    let csv = rustclinica_engine::sample::generate();
+    let body = serde_json::json!({
+        "csv": csv,
+        "spec": {
+            "outcome": "outcome",
+            "positive_class": "1",
+            "id_columns": ["patient_id"],
+            "sensitive_columns": ["sex", "age"],
+            "cv_folds": 3,
+            "preset": "quick",
+            "objective": "clinical_composite"
+        }
+    })
+    .to_string();
+
+    let (s, v, text) = call("POST", "/api/v1/automl", "application/json", body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["result"]["n_candidates"], 6);
+    assert_eq!(v["result"]["leaderboard"].as_array().unwrap().len(), 6);
+    assert_eq!(v["result"]["leaderboard"][0]["rank"], 1);
+    assert!(v["result"]["governance_notice"]
+        .as_str()
+        .unwrap()
+        .contains("Advisory ranking only"));
+    assert_eq!(v["trace"]["steps"].as_array().unwrap().len(), 4);
+
+    // Markdown report.
+    let (s, _, md) = call("POST", "/api/v1/automl/report", "application/json", body).await;
+    assert_eq!(s, StatusCode::OK, "{md}");
+    assert!(md.starts_with("# Clinical AutoML report"), "{md}");
+    assert!(md.contains("Governance notice"), "{md}");
+    assert!(md.contains("Candidate leaderboard"), "{md}");
+
+    // Invalid input -> 422 Unprocessable Entity.
+    let (s, _, _) = call(
+        "POST",
+        "/api/v1/automl",
+        "application/json",
+        serde_json::json!({ "csv": "a,b\n1,2\n" }).to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

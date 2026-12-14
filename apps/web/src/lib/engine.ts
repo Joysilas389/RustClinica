@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { EwsReport, EwsSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -247,6 +247,26 @@ export const engine = {
   powerJson: (r: PowerReport) => rawJson.get(r) ?? JSON.stringify(r),
   powerTableExport: (r: PowerReport, index: number, format: 'markdown' | 'html' | 'latex' | 'csv') =>
     textOrThrow(wasm.power_table_export(rawJson.get(r) ?? JSON.stringify(r), index, format)),
+  /** Clinical AutoML: detected specification for a tabular dataset (null when none fits). */
+  suggestAutoMl: (d: DataInput): AutoMlSpec | null => {
+    if (d.kind !== 'csv') return null;
+    try {
+      return parse<AutoMlSpec>(wasm.suggest_automl(d.text));
+    } catch {
+      return null;
+    }
+  },
+  /** Clinical AutoML: leakage-safe multi-family model search in Rust. */
+  analyzeAutoMl: (d: DataInput, spec?: AutoMlSpec) => {
+    const s = spec ? JSON.stringify(spec) : '';
+    const json = d.kind === 'csv' ? wasm.analyze_automl(d.text, s) : wasm.analyze_automl_parquet(d.bytes, s);
+    const r = parse<AutoMlReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  automlMarkdown: (r: AutoMlReport) => textOrThrow(wasm.automl_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  automlTableExport: (r: AutoMlReport, format: TableFormat) =>
+    textOrThrow(wasm.automl_table_export(rawJson.get(r) ?? JSON.stringify(r), format)),
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {
     const r = recordJson(record);

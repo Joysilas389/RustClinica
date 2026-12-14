@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { fmt } from '../lib/format';
-import type { EventKind, LandmarkStatus, Risk, TimelineResult, TimelineTrack } from '../lib/types';
+import type { CandidateResult, EventKind, LandmarkStatus, Risk, TimelineResult, TimelineTrack } from '../lib/types';
 
 // Hand-built responsive SVG charts (viewBox-based, so they never overflow their card).
 // One series per chart in the reference blue; reference lines in neutral gray.
@@ -2296,3 +2296,256 @@ export function PatientTimelineChart({
     </svg>
   );
 }
+
+const AUTOML_FAMILY_ORDER = [
+  'Logistic regression',
+  'Elastic net',
+  'Decision tree',
+  'Random forest',
+  'Gradient boosting',
+  'Neural network',
+] as const;
+
+const AUTOML_FAMILY_COLORS: Record<string, string> = {
+  'Logistic regression': CATEGORICAL[0],
+  'Elastic net': CATEGORICAL[1],
+  'Decision tree': CATEGORICAL[2],
+  'Random forest': CATEGORICAL[3],
+  'Gradient boosting': CATEGORICAL[4],
+  'Neural network': CATEGORICAL[6],
+};
+
+function automlFamilyColor(family: string): string {
+  return AUTOML_FAMILY_COLORS[family] ?? CATEGORICAL[5];
+}
+
+/**
+ * Ranked Clinical AutoML leaderboard chart: candidates on the y-axis, horizontal CV AUROC ± SD
+ * error bars, held-out test AUROC diamond markers, fixed CATEGORICAL family colours, legend, and
+ * foreignObject hover tooltip.
+ */
+export function AutoMlLeaderboardChart({
+  candidates,
+  recommendedIndex = 0,
+  label = 'Clinical AutoML candidate leaderboard',
+}: {
+  candidates: CandidateResult[];
+  recommendedIndex?: number;
+  label?: string;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+
+  if (!candidates.length) {
+    return <p className="small text-body-secondary mb-0">No candidates to plot.</p>;
+  }
+
+  const width = 680;
+  const left = 196;
+  const right = 92;
+  const rowH = 30;
+
+  // Present families in canonical order for a compact legend.
+  const presentSet = new Set(candidates.map((c) => c.family));
+  const families: string[] = [
+    ...AUTOML_FAMILY_ORDER.filter((f) => presentSet.has(f)),
+    ...Array.from(presentSet).filter((f) => !(AUTOML_FAMILY_ORDER as readonly string[]).includes(f)),
+  ];
+
+  // Lay out family legend items cleanly across 1 or 2 rows.
+  const legendItems: { family: string; x: number; y: number }[] = [];
+  let lx = left;
+  let ly = 30;
+  for (const fam of families) {
+    const itemW = 16 + fam.length * 6.0 + 14;
+    if (lx > left && lx + itemW > width - 12) {
+      lx = left;
+      ly += 16;
+    }
+    legendItems.push({ family: fam, x: lx, y: ly });
+    lx += itemW;
+  }
+
+  const top = ly + 18;
+  const bottom = 42;
+  const pw = width - left - right;
+  const ph = candidates.length * rowH;
+  const height = top + ph + bottom;
+
+  // Compute x-axis range spanning all CV ± SD bounds and test AUROC points.
+  const vals: number[] = [];
+  for (const c of candidates) {
+    if (Number.isFinite(c.cv_auroc)) {
+      const sd = Number.isFinite(c.cv_auroc_sd) ? c.cv_auroc_sd : 0;
+      vals.push(Math.max(0, c.cv_auroc - sd), Math.min(1, c.cv_auroc + sd));
+    }
+    if (Number.isFinite(c.test_auroc)) {
+      vals.push(Math.max(0, Math.min(1, c.test_auroc)));
+    }
+  }
+  const rawMin = vals.length ? Math.min(...vals) : 0.5;
+  const rawMax = vals.length ? Math.max(...vals) : 1.0;
+  let xMin = Math.max(0, Math.floor((rawMin - 0.03) * 20) / 20);
+  let xMax = Math.min(1, Math.ceil((rawMax + 0.02) * 20) / 20);
+  if (xMax - xMin < 0.15) {
+    const mid = (xMin + xMax) / 2;
+    xMin = Math.max(0, Number((mid - 0.08).toFixed(2)));
+    xMax = Math.min(1, Number((mid + 0.08).toFixed(2)));
+    if (xMax - xMin < 0.1) {
+      xMin = Math.max(0, xMax - 0.15);
+    }
+  }
+
+  const X = (v: number) => left + ((Math.max(xMin, Math.min(xMax, v)) - xMin) / (xMax - xMin)) * pw;
+  const Y = (i: number) => top + (i + 0.5) * rowH;
+  const xTicks = linearAxis(xMin, xMax).filter((t) => t >= xMin - 1e-9 && t <= xMax + 1e-9);
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      {/* Marker legend (row 1) */}
+      <g className="viz-label">
+        <line x1={left} x2={left + 16} y1={13} y2={13} stroke="var(--viz-text)" strokeWidth={2} />
+        <circle cx={left + 8} cy={13} r={4} fill="var(--viz-text)" stroke="var(--viz-surface)" strokeWidth={1.2} />
+        <text x={left + 22} y={17}>CV AUROC ± SD</text>
+
+        <polygon
+          points={`${left + 128},8.5 ${left + 132.5},13 ${left + 128},17.5 ${left + 123.5},13`}
+          fill="var(--viz-surface)"
+          stroke="var(--viz-text)"
+          strokeWidth={1.6}
+        />
+        <text x={left + 138} y={17}>Held-out test AUROC</text>
+      </g>
+
+      {/* Family colour legend */}
+      <g className="viz-label">
+        {legendItems.map((it) => (
+          <g key={it.family}>
+            <rect x={it.x} y={it.y - 8} width={10} height={10} rx={2} fill={automlFamilyColor(it.family)} />
+            <text x={it.x + 14} y={it.y}>{it.family}</text>
+          </g>
+        ))}
+      </g>
+
+      {/* Grid & x-axis */}
+      <g className="viz-axis">
+        {xTicks.map((t) => (
+          <g key={`ax-${t}`}>
+            <line x1={X(t)} x2={X(t)} y1={top - 4} y2={top + ph} className="viz-grid" />
+            <text x={X(t)} y={top + ph + 16} textAnchor="middle">{t.toFixed(2)}</text>
+          </g>
+        ))}
+        {xMin <= 0.5 && xMax >= 0.5 && (
+          <line x1={X(0.5)} x2={X(0.5)} y1={top - 4} y2={top + ph} stroke={REF} strokeWidth={1.2} strokeDasharray="4 3" />
+        )}
+        <line x1={left} x2={left + pw} y1={top + ph} y2={top + ph} stroke="var(--viz-axis)" />
+        <text x={left + pw / 2} y={height - 6} textAnchor="middle" className="viz-axis-title">
+          AUROC (cross-validated mean ± SD and held-out test)
+        </text>
+      </g>
+
+      {/* Ranked candidate rows */}
+      {candidates.map((c, i) => {
+        const cy = Y(i);
+        const col = automlFamilyColor(c.family);
+        const isTop = i === recommendedIndex;
+        const lo = Math.max(0, c.cv_auroc - c.cv_auroc_sd);
+        const hi = Math.min(1, c.cv_auroc + c.cv_auroc_sd);
+        const xLo = X(lo);
+        const xHi = X(hi);
+        const xCv = X(c.cv_auroc);
+        const xTest = X(c.test_auroc);
+        const shortName = c.name.length > 26 ? `${c.name.slice(0, 25)}…` : c.name;
+        const dimmed = hover !== null && hover !== i;
+        return (
+          <g
+            key={`${c.rank}-${c.name}`}
+            opacity={dimmed ? 0.45 : 1}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+          >
+            {/* Subtle row highlight for top-ranked candidate or hovered row */}
+            {(isTop || hover === i) && (
+              <rect
+                x={4}
+                y={cy - rowH / 2 + 2}
+                width={width - 8}
+                height={rowH - 4}
+                rx={4}
+                fill={isTop ? col : 'var(--viz-text)'}
+                fillOpacity={hover === i ? 0.08 : 0.06}
+              />
+            )}
+            {/* Candidate rank & name */}
+            <text
+              x={left - 8}
+              y={cy + 4}
+              textAnchor="end"
+              className="viz-label"
+              fontWeight={isTop ? 700 : 400}
+            >
+              #{c.rank} {shortName}
+            </text>
+
+            {/* Horizontal CV AUROC ± SD error bar with caps */}
+            <line x1={xLo} x2={xHi} y1={cy} y2={cy} stroke={col} strokeWidth={2.2} strokeLinecap="round" />
+            <line x1={xLo} x2={xLo} y1={cy - 4.5} y2={cy + 4.5} stroke={col} strokeWidth={1.6} />
+            <line x1={xHi} x2={xHi} y1={cy - 4.5} y2={cy + 4.5} stroke={col} strokeWidth={1.6} />
+
+            {/* CV AUROC circle marker */}
+            <circle
+              cx={xCv}
+              cy={cy}
+              r={hover === i ? 5.5 : 4.5}
+              fill={col}
+              stroke="var(--viz-surface)"
+              strokeWidth={1.5}
+            />
+
+            {/* Held-out test AUROC diamond marker */}
+            {Number.isFinite(c.test_auroc) && (
+              <polygon
+                points={`${xTest},${cy - 5} ${xTest + 5},${cy} ${xTest},${cy + 5} ${xTest - 5},${cy}`}
+                fill="var(--viz-surface)"
+                stroke={col}
+                strokeWidth={1.8}
+              />
+            )}
+
+            {/* Right-side numeric summary */}
+            <text x={left + pw + 8} y={cy + 4} className="viz-axis" fontWeight={isTop ? 600 : 400}>
+              {fmt(c.cv_auroc, 3)} ± {fmt(c.cv_auroc_sd, 3)}
+            </text>
+
+            {/* Full-row transparent hit target */}
+            <rect x={4} y={cy - rowH / 2} width={width - 8} height={rowH} fill="transparent" />
+          </g>
+        );
+      })}
+
+      {/* Hover tooltip */}
+      {hover !== null && (() => {
+        const c = candidates[hover];
+        const cy = Y(hover);
+        const anchorX = X(c.cv_auroc);
+        const tipW = 216;
+        const tipH = 114;
+        const placeLeft = anchorX > left + pw * 0.52;
+        const tx = placeLeft ? Math.max(left + 4, anchorX - tipW - 12) : Math.min(width - tipW - 6, anchorX + 12);
+        const ty = Math.max(top, Math.min(cy - tipH / 2, top + ph - tipH));
+        return (
+          <foreignObject x={tx} y={ty} width={tipW} height={tipH} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div className="fw-semibold">#{c.rank} {c.name}</div>
+              <div>CV AUROC: <b>{fmt(c.cv_auroc, 3)} ± {fmt(c.cv_auroc_sd, 3)}</b></div>
+              <div>Test AUROC: <b>{fmt(c.test_auroc, 3)}</b></div>
+              <div>Brier: <b>{fmt(c.cv_brier, 3)}</b> · ECE: <b>{fmt(c.cv_ece, 3)}</b></div>
+              <div>Cal slope: <b>{fmt(c.cv_cal_slope, 2)}</b> · Gap: <b>{c.fairness_max_auroc_gap !== null && c.fairness_max_auroc_gap !== undefined ? fmt(c.fairness_max_auroc_gap, 3) : '—'}</b></div>
+              <div>Objective score: <b>{fmt(c.objective_score, 3)}</b></div>
+            </div>
+          </foreignObject>
+        );
+      })()}
+    </svg>
+  );
+}
+

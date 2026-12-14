@@ -40,6 +40,7 @@
 - [18. Landmark datasets and mixed models](tutorials/18-landmarks-mixed.md)
 - [19. Patient timeline](tutorials/19-timeline.md)
 - [20. Clinical deep learning (MLP)](tutorials/20-deep-learning.md)
+- [21. Clinical AutoML](tutorials/21-automl.md)
 
 # Guides
 

@@ -6,6 +6,7 @@ import Dashboard from './app/workspaces/Dashboard';
 import DataStudio from './app/workspaces/DataStudio';
 import Quality from './app/workspaces/Quality';
 import Experiment from './app/workspaces/Experiment';
+import AutoMl from './app/workspaces/AutoMl';
 import Results from './app/workspaces/Results';
 import Explain from './app/workspaces/Explain';
 import Fairness from './app/workspaces/Fairness';
@@ -32,6 +33,7 @@ export default function App() {
             <Route path="data" element={<DataStudio />} />
             <Route path="quality" element={<Quality />} />
             <Route path="experiment" element={<Experiment />} />
+            <Route path="automl" element={<AutoMl />} />
             <Route path="results" element={<Results />} />
             <Route path="explain" element={<Explain />} />
             <Route path="fairness" element={<Fairness />} />

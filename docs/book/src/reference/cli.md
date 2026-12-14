@@ -54,6 +54,11 @@ rustclinica timeline <data> [spec.json] [--patient ID]
 rustclinica timeline-report <data> [spec.json] [--patient ID] [--format F]
                                                      The same as Markdown; with --format, the tracks
                                                      table in F
+rustclinica automl-spec <data>                       Print the detected AutoML spec (JSON) to edit
+rustclinica automl <data> [spec.json] [--preset P]   Clinical AutoML: leakage-safe multi-family search and
+                                                     advisory leaderboard (JSON); P = quick, standard, thorough
+rustclinica automl-report <data> [spec.json] [--preset P] [--format F]
+                                                     The same as Markdown, or the leaderboard table in F
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -173,6 +178,25 @@ rustclinica timeline-spec inpatient.csv > timeline.json
 rustclinica timeline inpatient.csv timeline.json > timeline.json.out
 rustclinica timeline-report inpatient.csv --patient A0188 > patient_A0188.md
 rustclinica timeline-report inpatient.csv --patient A0188 --format latex > tracks.tex
+```
+
+## Clinical AutoML
+
+`automl` and `automl-report` run a leakage-safe multi-family search across all six clinical model
+families using shared cleaning, a deterministic 75/25 split (patient-grouped when `group_column`
+is set), per-fold preprocessing refitting, a clinical composite objective (discrimination +
+calibration), and held-out subgroup fairness screening. Without a spec the outcome, identifier,
+grouping, and sensitive columns are detected automatically; print and edit the specification with
+`automl-spec`. Pass `--preset quick|standard|thorough` to choose the candidate budget, and
+`--format markdown|html|latex|csv` on `automl-report` to emit the leaderboard table directly.
+Rankings are strictly advisory and never auto-deploy or overwrite a model. See
+[tutorial 21](../tutorials/21-automl.md).
+
+```sh
+rustclinica automl-spec data.csv > automl.json
+rustclinica automl data.csv automl.json --preset quick > automl_report.json
+rustclinica automl-report data.csv --preset quick > automl_report.md
+rustclinica automl-report data.csv --preset quick --format latex > leaderboard.tex
 ```
 
 ## Sample size and power

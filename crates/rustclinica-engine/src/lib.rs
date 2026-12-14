@@ -9,6 +9,7 @@
 //! → imputation → encoding → scaling → training → evaluation (train & test)
 //! → permutation importance → local explanations → experiment record.
 
+pub mod automl;
 pub mod config;
 pub mod cv;
 pub mod landmark;
@@ -23,6 +24,11 @@ pub mod timeline;
 pub mod validation;
 pub mod waveform;
 
+pub use automl::{
+    analyze_automl_csv, analyze_automl_source, automl_hash, automl_report_markdown,
+    render_leaderboard, suggest_automl_source, AutoMlCandidateSpec, AutoMlObjective, AutoMlReport,
+    AutoMlResult, AutoMlSpec, CandidateResult, SearchPreset, AUTOML_SCHEMA_VERSION,
+};
 pub use config::{default_config, PipelineConfig, TuningConfig};
 pub use landmark::{
     build_landmarks_csv, build_landmarks_source, landmark_hash, landmark_report_markdown,

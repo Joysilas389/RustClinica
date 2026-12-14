@@ -66,6 +66,11 @@ USAGE:
   rustclinica timeline-report <data> [spec.json] [--patient ID] [--format F]
                                                        The same as Markdown, or the tracks table in F
   rustclinica timeline-spec <data>                     Print the detected timeline spec (JSON) to edit
+  rustclinica automl <data> [spec.json] [--preset P]   Clinical AutoML: leakage-safe multi-family search and
+                                                       advisory leaderboard (JSON); P = quick, standard, thorough
+  rustclinica automl-report <data> [spec.json] [--preset P] [--format F]
+                                                       The same as Markdown, or the leaderboard table in F
+  rustclinica automl-spec <data>                       Print the detected AutoML spec (JSON) to edit
   rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                        F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
@@ -531,6 +536,71 @@ fn run(args: &[String]) -> Result<String, String> {
                     rustclinica_longitudinal::timeline::render_tracks(&r.result, f),
                 ),
                 ("timeline-report", None) => Ok(rustclinica_engine::timeline_report_markdown(&r)),
+                _ => s(&r),
+            }
+        }
+        Some("automl-spec") if args.len() == 2 => {
+            let input = read_data(&args[1])?;
+            match rustclinica_engine::suggest_automl_source(input.source())
+                .map_err(|e| e.to_string())?
+            {
+                Some(spec) => s(&spec),
+                None => {
+                    Err("no binary outcome and predictor columns found; write the specification by hand".into())
+                }
+            }
+        }
+        Some(cmd @ ("automl" | "automl-report")) if args.len() >= 2 => {
+            let mut rest: Vec<String> = args[2..].to_vec();
+            let format = take_format(&mut rest)?;
+            let preset_str = take_flag_value(&mut rest, "--preset")?;
+            if rest.len() > 1
+                || (format.is_some() && cmd != "automl-report")
+                || rest.first().is_some_and(|a| a.starts_with("--"))
+            {
+                return Err(USAGE.to_string());
+            }
+            let input = read_data(&args[1])?;
+            let mut spec: Option<rustclinica_engine::AutoMlSpec> =
+                rest.first().map(|p| read_spec(p)).transpose()?;
+            if let Some(p) = preset_str {
+                let preset: rustclinica_engine::SearchPreset =
+                    serde_json::from_value(serde_json::Value::String(p.clone())).map_err(|_| {
+                        format!("unknown preset '{p}': use quick, standard or thorough")
+                    })?;
+                let mut resolved = match spec {
+                    Some(s) => s,
+                    None => rustclinica_engine::suggest_automl_source(input.source())
+                        .map_err(|e| e.to_string())?
+                        .ok_or_else(|| {
+                            "no binary outcome and predictor columns found; write the specification by hand"
+                                .to_string()
+                        })?,
+                };
+                resolved.preset = preset;
+                spec = Some(resolved);
+            }
+            let r = rustclinica_engine::analyze_automl_source(input.source(), spec.as_ref())
+                .map_err(|e| e.to_string())?;
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            let top = &r.result.leaderboard[r.result.recommended_index];
+            eprintln!(
+                "report {}  results {}  advisory #1: {} (CV AUROC {:.3}, score {:.4})",
+                &r.report_id[..12],
+                &r.results_sha256[..12],
+                top.name,
+                top.cv_auroc,
+                top.objective_score,
+            );
+            match (cmd, format) {
+                ("automl-report", Some(f)) => {
+                    Ok(rustclinica_engine::render_leaderboard(&r.result, f))
+                }
+                ("automl-report", None) => Ok(rustclinica_engine::automl_report_markdown(&r)),
                 _ => s(&r),
             }
         }
