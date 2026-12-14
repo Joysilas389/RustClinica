@@ -1,0 +1,18 @@
+[package]
+name = "rustclinica-imaging"
+description = "Clinical imaging quality control and IBSI-inspired radiomics feature extraction for RustClinica."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustclinica-core.workspace = true
+rustclinica-glassbox.workspace = true
+rustclinica-stats.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rustclinica-data.workspace = true

@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, ImagingReport, ImagingSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -267,6 +267,19 @@ export const engine = {
   automlMarkdown: (r: AutoMlReport) => textOrThrow(wasm.automl_markdown(rawJson.get(r) ?? JSON.stringify(r))),
   automlTableExport: (r: AutoMlReport, format: TableFormat) =>
     textOrThrow(wasm.automl_table_export(rawJson.get(r) ?? JSON.stringify(r), format)),
+  /** Clinical Imaging: bundled synthetic cohort (24 32×32 chest-radiograph-like phantoms) as JSON. */
+  imagingSampleDataset: () => wasm.imaging_sample_dataset(),
+  /** Clinical Imaging: image QC and IBSI-inspired radiomics in Rust. */
+  analyzeImaging: (imagesJson: string, spec?: ImagingSpec) => {
+    const s = spec ? JSON.stringify(spec) : '';
+    const json = wasm.analyze_imaging(imagesJson, s);
+    const r = parse<ImagingReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  imagingMarkdown: (r: ImagingReport) => textOrThrow(wasm.imaging_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  imagingTableExport: (r: ImagingReport, table: 'qc' | 'features', format: TableFormat) =>
+    textOrThrow(wasm.imaging_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {
     const r = recordJson(record);

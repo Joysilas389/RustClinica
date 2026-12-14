@@ -96,6 +96,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 10 Clinical Deep Learning | `rustclinica-ml::neural_net`: deterministic tabular MLP (AdamW, inverted dropout, stratified early stopping) and Integrated Gradients local attribution (ADR 0018) | Tabular MLP done (Phase 3) |
 | 11 Clinical AutoML | `rustclinica-engine::automl`: leakage-safe multi-family search, clinical composite objective, held-out subgroup fairness screening, advisory-only governance boundary (ADR 0019) | Done (Phase 3) |
 | 12–13 Longitudinal and Signal Intelligence | `rustclinica-longitudinal`: NEWS2, qSOFA, vital-sign trajectories, monitoring audit; signal quality indices and windowed waveform features; landmark datasets; single-patient clinical timeline (ADR 0017); mixed models in `rustclinica-stats` | Parts 1–4 done (Phase 3) |
+| 14 Clinical Imaging | `rustclinica-imaging`: 2D clinical image QC (SNR, CNR, clipping, Laplacian sharpness), IBSI-inspired first-order and 4-orientation GLCM radiomics, deterministic synthetic phantoms, tabular radiomics CSV bridge (ADR 0020) | Done (Phase 3) |
 | 15 Explainable AI | permutation importance, local explanations (additive, tree path, Saabas, Integrated Gradients) | Done |
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
 | 21 Workflow | `rustclinica-engine` pipeline (linear workflow) | Done (visual editor: Phase 2) |
@@ -104,7 +105,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 28 Testing & Verification | Rust unit/integration tests, reference values, layout tests | Done |
 | 29 Documentation | README, this report, ADRs, data docs | Done |
 | 30 Integration & Release | CI, Pages deployment, CHANGELOG | Done |
-| 06, 14, 17–20, 23, 24, 26, 27 | Standards, imaging, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
+| 06, 17–20, 23, 24, 26, 27 | Standards, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
 
 Coordination rules: a new crate needs an entry in `INTERFACES.md` (purpose, public API, inputs/outputs,
 errors, dependencies, tests, integration points, versioning) before code lands; crates depend only
@@ -125,15 +126,16 @@ working feature lands (no empty crates).
 | `rustclinica-features` | Leakage-safe preparation | `binary_target`, `stratified_split`, `fit_transform` |
 | `rustclinica-ml` | Models and evaluation | `train`, `Classifier`, `ModelConfig`, `TrainedModel`, `Activation`, `DenseLayer`, `NeuralNet`, `evaluate`, `metrics::{auroc, wilson, calibration}` |
 | `rustclinica-explainability` | Explanations | `permutation_importance`, `explain_instance` |
-| `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `prelude` |
-| `rustclinica-engine` | Orchestration, AutoML, and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord`, `automl::{AutoMlSpec, AutoMlReport, analyze_automl_source}` |
-| `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset` |
-| `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce` |
+| `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `ImagingStudy`, `prelude` |
+| `rustclinica-engine` | Orchestration, AutoML, imaging reports, and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord`, `automl::{AutoMlSpec, AutoMlReport, analyze_automl_source}`, `imaging::{ImagingReport, analyze_imaging_json}` |
+| `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset`, `analyze_imaging` |
+| `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce | automl | imaging` |
 | `rustclinica-api` | Versioned REST API (Axum, Tokio) | `app() -> Router`, `app_with_store`; binary `rustclinica-server` |
 | `rustclinica-store` | Persisted, integrity-checked experiment records | `Store`, `ExperimentSummary`, `compare` |
 | `rustclinica-bias` | Subgroup performance (fairness screen) | `SubgroupSpec`, `subgroup_analysis`, `FairnessReport` |
 | `rustclinica-stats` | Statistical Studio: distributions, hypothesis tests, Table 1, regression, survival, diagnostic accuracy, power, signal processing, analysis plans | `tests::*`, `table_one::{table_one, render}`, `analysis::{run_plan, AnalysisPlan, AnalysisSpec}`, `power::solve`, `signal::*`, `signal_analysis::*` |
 | `rustclinica-longitudinal` | Longitudinal intelligence: early-warning scores, vital-sign trajectories, signal quality and waveform features, landmark datasets, single-patient clinical timelines | `news2`, `qsofa`, `run_ews`, `EwsSpec`, `EwsResult`, `run_waveform`, `WaveformSpec`, `feature_table_csv`, `build_landmarks`, `LandmarkSpec`, `build_timeline`, `TimelineSpec`, `TimelineResult` |
+| `rustclinica-imaging` | Clinical imaging quality control and IBSI-inspired radiomics | `ClinicalImage`, `RoiBox`, `ImagingSpec`, `ImagingResult`, `analyze_images`, `render_qc`, `render_features`, `imaging_markdown`, `sample::{imaging_sample_cohort, imaging_sample_json}` |
 
 The Statistical Studio (ADR 0016) is complete in `rustclinica-stats`, including statistical signal
 processing (`signal`, `signal_analysis`). Longitudinal and Signal Intelligence (ADR 0017) is
@@ -144,7 +146,9 @@ Deep Learning (ADR 0018) delivers deterministic tabular MLPs with AdamW, early s
 Integrated Gradients natively in `rustclinica-ml::neural_net`. Clinical AutoML (ADR 0019) delivers
 leakage-safe multi-family search, clinical composite (discrimination + calibration) ranking,
 held-out subgroup fairness screening and a strict advisory-only governance boundary in
-`rustclinica-engine::automl`. Planned after that, in order:
+`rustclinica-engine::automl`. Clinical Imaging (ADR 0020) delivers pure-Rust 2D clinical image QC,
+IBSI-inspired first-order and 4-orientation GLCM radiomics, deterministic synthetic phantoms, and a
+tabular radiomics CSV bridge in `rustclinica-imaging`. Planned after that, in order:
 `rustclinica-workflows` (graph representation shared with the visual editor), a database backend
 for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-sentinel`,
 `rustclinica-agents`.

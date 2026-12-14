@@ -248,6 +248,32 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     `automl_table_export(report_json, format)`.
   * Facade: `Study::{automl_spec, automl, automl_with}`, `AutoMl::{report, spec, result,
     leaderboard, recommended, markdown, leaderboard_table}`.
+* **Clinical Imaging** (`rustclinica-imaging`, ADR 0020):
+  * `RoiBox {x, y, width, height}`; `ClinicalImage {id, modality, label?, width, height,
+    pixel_spacing_mm, pixels, roi?}`; `ImagingSpec {histogram_bins (16), glcm_levels (16),
+    min_snr_db (8.0), max_clip_fraction (0.15), min_sharpness (0.0005)}`; `QcStatus: pass | warn |
+    fail`; `ImageQc {snr_db, cnr, dynamic_range, clipped_low_fraction, clipped_high_fraction,
+    sharpness, status, flags}`; `HistogramBin {low, high, count, proportion}`;
+    `FirstOrderFeatures {n_pixels, mean, sd, min, max, median, iqr, p10, p90, skewness, kurtosis,
+    energy, entropy, histogram}`; `GlcmFeatures {levels, contrast, dissimilarity, homogeneity, asm,
+    energy, correlation}` (symmetric 4-orientation 0°/45°/90°/135° averaged); `ImageAnalysis {id,
+    modality, label?, width, height, pixel_spacing_mm, roi?, qc, first_order, glcm}`;
+    `ImagingResult {n_images, n_pass, n_warn, n_fail, pass_rate, images, radiomics_csv, warnings}`.
+    `analyze_images(&[ClinicalImage], &ImagingSpec) -> (ImagingResult, steps)`, `render_qc`,
+    `render_features`, `imaging_markdown`; `sample::{imaging_sample_cohort, imaging_sample_json}`.
+    GlassBox step ids `imaging_qc`, `imaging_radiomics`, `imaging_cohort_summary`, stage `imaging`.
+  * Engine (`rustclinica_engine::imaging`): `IMAGING_SCHEMA_VERSION (1)`, `ImagingReport
+    {schema_version, engine_version, report_id, input_sha256, spec, result, trace,
+    results_sha256}`; `imaging_sample_dataset`, `analyze_imaging_json`, `imaging_hash`,
+    `imaging_report_markdown`.
+  * CLI: `sample imaging`, `imaging <images.json> [spec.json]`, `imaging-report <images.json>
+    [spec.json] [--format F]`.
+  * REST: `POST /api/v1/imaging` (`{images, spec?}` → `ImagingReport`) and
+    `POST /api/v1/imaging/report` (→ `text/markdown`).
+  * WASM: `imaging_sample_dataset()`, `analyze_imaging(images_json, spec_json)`,
+    `imaging_markdown(report_json)`, `imaging_table_export(report_json, "qc" | "features", format)`.
+  * Facade: `ImagingStudy::{from_json, from_json_with, report, result, radiomics_csv, study,
+    markdown, qc_table, features_table}`, `imaging_sample_dataset`, `rustclinica::imaging`.
 * **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
   * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
     null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with

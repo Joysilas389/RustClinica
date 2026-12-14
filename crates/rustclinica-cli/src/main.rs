@@ -16,16 +16,17 @@ use std::process::ExitCode;
 const USAGE: &str = "rustclinica — Rust-native clinical ML engine
 
 USAGE:
-  rustclinica sample [external|survival|diagnostic|signal|ward|monitor|inpatient]
-                                                       Print the synthetic sample dataset (CSV); `external`
-                                                       prints a second hospital's cohort for validation,
+  rustclinica sample [external|survival|diagnostic|signal|ward|monitor|inpatient|imaging]
+                                                       Print the synthetic sample dataset (CSV; `imaging` is JSON);
+                                                       `external` prints a second hospital's cohort for validation,
                                                        `survival` a two-year follow-up cohort, `diagnostic`
                                                        a diagnostic accuracy and agreement study, `signal`
                                                        a two-minute ECG and respiration recording (250 Hz),
                                                        `ward` a ward chart of repeated vital signs,
                                                        `monitor` four bedside-monitor recordings
                                                        (ECG, PPG, respiration at 125 Hz) with artefacts,
-                                                       `inpatient` five-day courses of 300 inpatients
+                                                       `inpatient` five-day courses of 300 inpatients,
+                                                       `imaging` 24 synthetic 32x32 chest-radiograph phantoms
   rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
   rustclinica config <data>                            Print a suggested pipeline config (JSON)
   rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -71,6 +72,9 @@ USAGE:
   rustclinica automl-report <data> [spec.json] [--preset P] [--format F]
                                                        The same as Markdown, or the leaderboard table in F
   rustclinica automl-spec <data>                       Print the detected AutoML spec (JSON) to edit
+  rustclinica imaging <images.json> [spec.json]        Clinical imaging QC and radiomics extraction (JSON)
+  rustclinica imaging-report <images.json> [spec.json] [--format F]
+                                                       The same as Markdown, or the radiomics feature table in F
   rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                        F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
@@ -391,6 +395,47 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(rustclinica_engine::sample::generate_inpatient()
                 .trim_end()
                 .to_string())
+        }
+        Some("sample") if args.len() == 2 && args[1] == "imaging" => {
+            Ok(rustclinica_engine::imaging_sample_dataset()
+                .trim_end()
+                .to_string())
+        }
+        Some(cmd @ ("imaging" | "imaging-report")) if args.len() >= 2 => {
+            let mut rest: Vec<String> = args[2..].to_vec();
+            let format = take_format(&mut rest)?;
+            if rest.len() > 1
+                || (format.is_some() && cmd != "imaging-report")
+                || rest.first().is_some_and(|a| a.starts_with("--"))
+            {
+                return Err(USAGE.to_string());
+            }
+            let images_json = read(&args[1])?;
+            let spec: Option<rustclinica_imaging::ImagingSpec> =
+                rest.first().map(|p| read_spec(p)).transpose()?;
+            let r = rustclinica_engine::analyze_imaging_json(&images_json, spec.as_ref())
+                .map_err(|e| e.to_string())?;
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            eprintln!(
+                "report {}  results {}  images {} (pass {}, warn {}, fail {})",
+                &r.report_id[..12],
+                &r.results_sha256[..12],
+                r.result.n_images,
+                r.result.n_pass,
+                r.result.n_warn,
+                r.result.n_fail,
+            );
+            match (cmd, format) {
+                ("imaging-report", Some(f)) => {
+                    Ok(rustclinica_imaging::render_features(&r.result, f))
+                }
+                ("imaging-report", None) => Ok(rustclinica_engine::imaging_report_markdown(&r)),
+                _ => s(&r),
+            }
         }
         Some("landmark-spec") if args.len() == 2 => {
             let input = read_data(&args[1])?;

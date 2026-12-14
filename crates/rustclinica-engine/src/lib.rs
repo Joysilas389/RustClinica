@@ -12,6 +12,7 @@
 pub mod automl;
 pub mod config;
 pub mod cv;
+pub mod imaging;
 pub mod landmark;
 pub mod longitudinal;
 pub mod mixed;
@@ -30,6 +31,10 @@ pub use automl::{
     AutoMlResult, AutoMlSpec, CandidateResult, SearchPreset, AUTOML_SCHEMA_VERSION,
 };
 pub use config::{default_config, PipelineConfig, TuningConfig};
+pub use imaging::{
+    analyze_imaging_json, imaging_hash, imaging_report_markdown, imaging_sample_dataset,
+    ImagingReport, IMAGING_SCHEMA_VERSION,
+};
 pub use landmark::{
     build_landmarks_csv, build_landmarks_source, landmark_hash, landmark_report_markdown,
     suggest_landmark_source, LandmarkReport,
