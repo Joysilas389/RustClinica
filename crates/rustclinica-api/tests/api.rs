@@ -834,3 +834,57 @@ async fn imaging_endpoints() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn workflow_endpoints() {
+    let spec = rustclinica_engine::WorkflowSpec::preset("clinical_prediction").unwrap();
+    let (s, v, text) = call(
+        "POST",
+        "/api/v1/workflow/validate",
+        "application/json",
+        serde_json::to_string(&spec).unwrap(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["valid"], true);
+    assert_eq!(v["execution_order"].as_array().unwrap().len(), 5);
+
+    let csv = rustclinica_engine::sample::generate();
+    let body = serde_json::json!({
+        "csv": csv,
+        "preset": "clinical_prediction"
+    })
+    .to_string();
+
+    let (s, v, text) = call(
+        "POST",
+        "/api/v1/workflow/run",
+        "application/json",
+        body.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["result"]["nodes"].as_array().unwrap().len(), 5);
+    assert_eq!(v["trace"]["steps"].as_array().unwrap().len(), 3);
+    assert!(v["result"]["governance_notice"]
+        .as_str()
+        .unwrap()
+        .contains("Research workflow output"));
+
+    // Markdown report.
+    let (s, _, md) = call("POST", "/api/v1/workflow/report", "application/json", body).await;
+    assert_eq!(s, StatusCode::OK, "{md}");
+    assert!(md.starts_with("# Visual Workflow Studio report"), "{md}");
+    assert!(md.contains("Governance notice"), "{md}");
+    assert!(md.contains("Execution summary"), "{md}");
+
+    // Unknown preset -> 422 Unprocessable Entity.
+    let (s, _, _) = call(
+        "POST",
+        "/api/v1/workflow/run",
+        "application/json",
+        serde_json::json!({ "csv": csv, "preset": "nonexistent" }).to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

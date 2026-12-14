@@ -99,7 +99,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 14 Clinical Imaging | `rustclinica-imaging`: 2D clinical image QC (SNR, CNR, clipping, Laplacian sharpness), IBSI-inspired first-order and 4-orientation GLCM radiomics, deterministic synthetic phantoms, tabular radiomics CSV bridge (ADR 0020) | Done (Phase 3) |
 | 15 Explainable AI | permutation importance, local explanations (additive, tree path, Saabas, Integrated Gradients) | Done |
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
-| 21 Workflow | `rustclinica-engine` pipeline (linear workflow) | Done (visual editor: Phase 2) |
+| 21 Workflow | `rustclinica-engine::workflow`: declarative clinical workflow DAG, deterministic Kahn topological validation, leakage-safe downstream propagation, GlassBox provenance, and visual editor (ADR 0021) | Done (Phase 2) |
 | 22 Frontend & UX | Bootstrap design system, landing page, app shell, 9 workspaces | Done |
 | 25 API & Integration | WASM, CLI and REST (`/api/v1`) JSON contracts | Done |
 | 28 Testing & Verification | Rust unit/integration tests, reference values, layout tests | Done |
@@ -126,10 +126,10 @@ working feature lands (no empty crates).
 | `rustclinica-features` | Leakage-safe preparation | `binary_target`, `stratified_split`, `fit_transform` |
 | `rustclinica-ml` | Models and evaluation | `train`, `Classifier`, `ModelConfig`, `TrainedModel`, `Activation`, `DenseLayer`, `NeuralNet`, `evaluate`, `metrics::{auroc, wilson, calibration}` |
 | `rustclinica-explainability` | Explanations | `permutation_importance`, `explain_instance` |
-| `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `ImagingStudy`, `prelude` |
-| `rustclinica-engine` | Orchestration, AutoML, imaging reports, and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord`, `automl::{AutoMlSpec, AutoMlReport, analyze_automl_source}`, `imaging::{ImagingReport, analyze_imaging_json}` |
-| `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset`, `analyze_imaging` |
-| `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce | automl | imaging` |
+| `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `ImagingStudy`, `WorkflowRun`, `prelude` |
+| `rustclinica-engine` | Orchestration, AutoML, imaging reports, Visual Workflow Studio DAGs, and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord`, `automl::{AutoMlSpec, AutoMlReport, analyze_automl_source}`, `imaging::{ImagingReport, analyze_imaging_json}`, `workflow::{WorkflowSpec, validate_workflow, run_workflow_source, WorkflowReport}` |
+| `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset`, `analyze_imaging`, `run_workflow` |
+| `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce | automl | imaging | workflow-run` |
 | `rustclinica-api` | Versioned REST API (Axum, Tokio) | `app() -> Router`, `app_with_store`; binary `rustclinica-server` |
 | `rustclinica-store` | Persisted, integrity-checked experiment records | `Store`, `ExperimentSummary`, `compare` |
 | `rustclinica-bias` | Subgroup performance (fairness screen) | `SubgroupSpec`, `subgroup_analysis`, `FairnessReport` |
@@ -148,10 +148,13 @@ leakage-safe multi-family search, clinical composite (discrimination + calibrati
 held-out subgroup fairness screening and a strict advisory-only governance boundary in
 `rustclinica-engine::automl`. Clinical Imaging (ADR 0020) delivers pure-Rust 2D clinical image QC,
 IBSI-inspired first-order and 4-orientation GLCM radiomics, deterministic synthetic phantoms, and a
-tabular radiomics CSV bridge in `rustclinica-imaging`. Planned after that, in order:
-`rustclinica-workflows` (graph representation shared with the visual editor), a database backend
-for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-sentinel`,
-`rustclinica-agents`.
+tabular radiomics CSV bridge in `rustclinica-imaging`. Phase 2 Visual Workflow Studio (ADR 0021) is
+complete in `rustclinica-engine::workflow`, providing declarative clinical analysis DAGs,
+deterministic Kahn topological validation, leakage-safe downstream dataset and experiment
+propagation, GlassBox provenance, and a visual editor sharing the same JSON contract across Rust,
+CLI, REST API, and WebAssembly. Planned after that, in order: a database backend for
+`rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it,
+`rustclinica-sentinel`, `rustclinica-agents`.
 
 Dependency policy (ADR 0003): small, mature, permissively licensed crates only (`serde`, `serde_json`,
 `csv`, `thiserror`, `sha2`, `libm`, `web-time`, `wasm-bindgen`). All transitive licences are Apache-2.0,
@@ -266,7 +269,7 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M5l Signed records | Detached Ed25519 signatures over experiment id, results and dataset hashes and engine version; CLI keygen/sign/verify, store, server signing, browser verification | Done |
 | M5m TLS deployment | Tested nginx, Caddy and systemd configurations in `deploy/`; unauthenticated server refuses proxied requests | Done |
 | M5 Phase 1 completion | All Phase 1 milestones done | Done |
-| Phase 2 | Workflow Studio: graph representation in Rust shared by the visual editor and engine; import/export | Planned |
+| Phase 2 | Visual Workflow Studio: declarative clinical workflow DAG in Rust (`rustclinica-engine::workflow`, ADR 0021) shared by the visual editor, CLI, REST API, and WASM; deterministic Kahn validation, leakage-safe downstream propagation, GlassBox provenance, import/export | Done |
 
 Initial-release acceptance criteria from the master prompt, as of v0.1: open the app ✔, import a dataset
 ✔, inspect it ✔, detect quality issues ✔, configure preprocessing ✔, generate features ✔, train ✔,

@@ -823,3 +823,78 @@ pub fn imaging_table_export(report_json: &str, table: &str, format: &str) -> Str
         _ => err(format!("unknown table '{table}': use qc or features")),
     }
 }
+
+/// Return one of the built-in Visual Workflow Studio presets (`clinical_prediction`,
+/// `governed_automl`, or `longitudinal_landmark`) as JSON, or `{"error"}`.
+#[wasm_bindgen]
+pub fn workflow_preset(name: &str) -> String {
+    match rustclinica_engine::WorkflowSpec::preset(name) {
+        Ok(spec) => ok(&spec),
+        Err(e) => err(e),
+    }
+}
+
+/// Validate a Visual Workflow Studio DAG specification JSON and return a `WorkflowValidation`.
+#[wasm_bindgen]
+pub fn validate_workflow_json(spec_json: &str) -> String {
+    let spec: rustclinica_engine::WorkflowSpec = match serde_json::from_str(spec_json) {
+        Ok(s) => s,
+        Err(e) => return err(format!("invalid workflow specification: {e}")),
+    };
+    ok(&rustclinica_engine::validate_workflow(&spec))
+}
+
+fn run_workflow_src(src: DataSource, spec_json: &str) -> String {
+    let spec: rustclinica_engine::WorkflowSpec = if spec_json.trim().is_empty() {
+        match rustclinica_engine::WorkflowSpec::preset("clinical_prediction") {
+            Ok(s) => s,
+            Err(e) => return err(e),
+        }
+    } else {
+        match serde_json::from_str(spec_json) {
+            Ok(s) => s,
+            Err(e) => return err(format!("invalid workflow specification: {e}")),
+        }
+    };
+    match rustclinica_engine::run_workflow_source(src, &spec) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// Execute a Visual Workflow Studio DAG on CSV text; an empty `spec_json` runs the
+/// `clinical_prediction` preset.
+#[wasm_bindgen]
+pub fn run_workflow(csv: &str, spec_json: &str) -> String {
+    run_workflow_src(DataSource::Csv(csv), spec_json)
+}
+
+/// Execute a Visual Workflow Studio DAG on Parquet bytes; an empty `spec_json` runs the
+/// `clinical_prediction` preset.
+#[wasm_bindgen]
+pub fn run_workflow_parquet(bytes: &[u8], spec_json: &str) -> String {
+    run_workflow_src(DataSource::Parquet(bytes), spec_json)
+}
+
+fn workflow_report(report_json: &str) -> Result<rustclinica_engine::WorkflowReport, String> {
+    serde_json::from_str(report_json).map_err(|e| err(format!("invalid workflow report: {e}")))
+}
+
+/// A Visual Workflow Studio report as Markdown.
+#[wasm_bindgen]
+pub fn workflow_markdown(report_json: &str) -> String {
+    match workflow_report(report_json) {
+        Ok(r) => rustclinica_engine::workflow_report_markdown(&r),
+        Err(e) => e,
+    }
+}
+
+/// Export the per-node execution summary table of a Visual Workflow Studio report as
+/// `markdown`, `html`, `latex` or `csv`.
+#[wasm_bindgen]
+pub fn workflow_table_export(report_json: &str, format: &str) -> String {
+    match (workflow_report(report_json), table_format(format)) {
+        (Ok(r), Ok(f)) => rustclinica_engine::render_workflow_summary(&r.result, f),
+        (Err(e), _) | (_, Err(e)) => e,
+    }
+}

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { fmt } from '../lib/format';
-import type { CandidateResult, ClinicalImage, EventKind, HistogramBin, ImageAnalysis, LandmarkStatus, Risk, TimelineResult, TimelineTrack } from '../lib/types';
+import type { CandidateResult, ClinicalImage, EventKind, HistogramBin, ImageAnalysis, LandmarkStatus, NodeKind, NodeStatus, Risk, TimelineResult, TimelineTrack, WorkflowResult, WorkflowSpec } from '../lib/types';
 
 // Hand-built responsive SVG charts (viewBox-based, so they never overflow their card).
 // One series per chart in the reference blue; reference lines in neutral gray.
@@ -2887,3 +2887,352 @@ export function IntensityHistogramChart({
     </svg>
   );
 }
+
+// ---- Visual Workflow Studio DAG chart (ADR 0021) ----
+
+const WORKFLOW_KIND_COLOR: Record<NodeKind, string> = {
+  data_source: CATEGORICAL[0],
+  data_quality: CATEGORICAL[2],
+  table_one: CATEGORICAL[4],
+  landmarks: CATEGORICAL[3],
+  train_evaluate: CATEGORICAL[6],
+  auto_ml: CATEGORICAL[1],
+  fairness_audit: CATEGORICAL[5],
+};
+
+const WORKFLOW_KIND_LABEL: Record<NodeKind, string> = {
+  data_source: 'Data source',
+  data_quality: 'Data quality',
+  table_one: 'Table 1',
+  landmarks: 'Landmarks',
+  train_evaluate: 'Train & evaluate',
+  auto_ml: 'Clinical AutoML',
+  fairness_audit: 'Fairness audit',
+};
+
+const WORKFLOW_STATUS_STYLE: Record<NodeStatus | 'idle', { label: string; fg: string; bg: string }> = {
+  succeeded: { label: 'Succeeded', fg: '#198754', bg: 'rgba(25, 135, 84, 0.14)' },
+  warning: { label: 'Warning', fg: '#b45309', bg: 'rgba(245, 158, 11, 0.18)' },
+  failed: { label: 'Failed', fg: '#dc3545', bg: 'rgba(220, 53, 69, 0.14)' },
+  skipped: { label: 'Skipped', fg: '#6c757d', bg: 'rgba(108, 117, 125, 0.14)' },
+  idle: { label: 'Idle', fg: '#6c757d', bg: 'rgba(108, 117, 125, 0.14)' },
+};
+
+function truncText(s: string, max: number): string {
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/**
+ * Interactive SVG DAG for Visual Workflow Studio (ADR 0021): directional cubic Bezier
+ * edges with arrowheads, kind-coded rounded node cards, execution status pills,
+ * selection highlight ring, and hover tooltips via foreignObject.
+ */
+export function WorkflowDagChart({
+  spec,
+  result,
+  selectedId,
+  onSelect,
+}: {
+  spec: WorkflowSpec;
+  result?: WorkflowResult | null;
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
+}) {
+  const [hoverId, setHoverId] = useState<string | null>(null);
+
+  const width = 920;
+  const height = 340;
+  const cardW = 164;
+  const cardH = 74;
+
+  const nodeMap = new Map(spec.nodes.map((n) => [n.id, n]));
+  const resultMap = new Map((result?.nodes ?? []).map((r) => [r.id, r]));
+  const orderIndex = new Map((result?.execution_order ?? []).map((id, idx) => [id, idx + 1]));
+
+  const hoverNode = hoverId ? nodeMap.get(hoverId) ?? null : null;
+  const hoverRes = hoverId ? resultMap.get(hoverId) ?? null : null;
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="viz"
+      role="img"
+      aria-label={`Visual workflow DAG: ${spec.name}`}
+    >
+      <defs>
+        <marker
+          id="wf-arrow"
+          viewBox="0 0 10 10"
+          refX="8.5"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--viz-reference)" />
+        </marker>
+        <marker
+          id="wf-arrow-active"
+          viewBox="0 0 10 10"
+          refX="8.5"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--viz-series-1)" />
+        </marker>
+        <pattern id="wf-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+          <circle cx="2" cy="2" r="1" fill="var(--viz-grid)" fillOpacity={0.75} />
+        </pattern>
+      </defs>
+
+      {/* Subtle canvas background */}
+      <rect x={1} y={1} width={width - 2} height={height - 2} rx={10} fill="url(#wf-dots)" stroke="var(--viz-grid)" strokeWidth={1} />
+
+      {/* Legend strip at top */}
+      <g className="viz-label" fontSize={10}>
+        <text x={16} y={20} fill="var(--viz-reference)" fontWeight={600}>
+          {spec.name} · {spec.nodes.length} stages · {spec.edges.length} edges
+        </text>
+      </g>
+
+      {/* Directional cubic Bezier edges */}
+      {spec.edges.map((edge, idx) => {
+        const src = nodeMap.get(edge.from);
+        const dst = nodeMap.get(edge.to);
+        if (!src || !dst) return null;
+        const forward = dst.x >= src.x;
+        const x1 = forward ? src.x + cardW : src.x;
+        const y1 = src.y + cardH / 2;
+        const x2 = forward ? dst.x - 4 : dst.x + cardW + 4;
+        const y2 = dst.y + cardH / 2;
+        const dx = Math.max(32, Math.abs(x2 - x1) * 0.48);
+        const c1x = forward ? x1 + dx : x1 - dx;
+        const c2x = forward ? x2 - dx : x2 + dx;
+        const pathD = `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`;
+        const active =
+          selectedId === edge.from ||
+          selectedId === edge.to ||
+          hoverId === edge.from ||
+          hoverId === edge.to;
+
+        return (
+          <path
+            key={`${edge.from}->${edge.to}-${idx}`}
+            d={pathD}
+            fill="none"
+            stroke={active ? 'var(--viz-series-1)' : 'var(--viz-reference)'}
+            strokeWidth={active ? 2.2 : 1.6}
+            strokeOpacity={active ? 0.95 : 0.72}
+            markerEnd={active ? 'url(#wf-arrow-active)' : 'url(#wf-arrow)'}
+          />
+        );
+      })}
+
+      {/* Node cards */}
+      {spec.nodes.map((node) => {
+        const accent = WORKFLOW_KIND_COLOR[node.kind] ?? CATEGORICAL[0];
+        const kindLabel = WORKFLOW_KIND_LABEL[node.kind] ?? node.kind;
+        const nodeRes = resultMap.get(node.id);
+        const statusKey: NodeStatus | 'idle' = nodeRes ? nodeRes.status : 'idle';
+        const st = WORKFLOW_STATUS_STYLE[statusKey];
+        const stepNum = orderIndex.get(node.id);
+        const isSelected = selectedId === node.id;
+        const isHover = hoverId === node.id;
+
+        return (
+          <g
+            key={node.id}
+            style={{ cursor: onSelect ? 'pointer' : undefined }}
+            onClick={() => onSelect?.(node.id)}
+            onMouseEnter={() => setHoverId(node.id)}
+            onMouseLeave={() => setHoverId(null)}
+          >
+            {/* Selection highlight ring */}
+            {isSelected && (
+              <rect
+                x={node.x - 3.5}
+                y={node.y - 3.5}
+                width={cardW + 7}
+                height={cardH + 7}
+                rx={11}
+                fill="none"
+                stroke={accent}
+                strokeWidth={2.5}
+                strokeOpacity={0.5}
+              />
+            )}
+
+            {/* Main rounded card */}
+            <rect
+              x={node.x}
+              y={node.y}
+              width={cardW}
+              height={cardH}
+              rx={8}
+              fill="var(--viz-surface)"
+              stroke={isSelected || isHover ? accent : 'var(--viz-grid)'}
+              strokeWidth={isSelected ? 2 : 1.25}
+            />
+
+            {/* Left kind accent bar with rounded left corners */}
+            <path
+              d={`M ${node.x + 6} ${node.y} L ${node.x + 8} ${node.y} Q ${node.x} ${node.y} ${node.x} ${node.y + 8} L ${node.x} ${node.y + cardH - 8} Q ${node.x} ${node.y + cardH} ${node.x + 8} ${node.y + cardH} L ${node.x + 6} ${node.y + cardH} Z`}
+              fill={accent}
+            />
+            <rect x={node.x} y={node.y} width={6} height={cardH} rx={3} fill={accent} />
+
+            {/* Execution order badge (top-right) */}
+            {stepNum !== undefined && (
+              <g>
+                <rect
+                  x={node.x + cardW - 26}
+                  y={node.y + 7}
+                  width={20}
+                  height={15}
+                  rx={4}
+                  fill="var(--viz-hover)"
+                />
+                <text
+                  x={node.x + cardW - 16}
+                  y={node.y + 18}
+                  textAnchor="middle"
+                  fontSize={9}
+                  fontWeight={600}
+                  fill="var(--viz-reference)"
+                >
+                  #{stepNum}
+                </text>
+              </g>
+            )}
+
+            {/* Node label */}
+            <text
+              x={node.x + 14}
+              y={node.y + 23}
+              fontSize={11.5}
+              fontWeight={600}
+              fill="var(--viz-text)"
+            >
+              {truncText(node.label, stepNum !== undefined ? 17 : 20)}
+            </text>
+
+            {/* Kind subtitle */}
+            <text
+              x={node.x + 14}
+              y={node.y + 39}
+              fontSize={9.8}
+              fill="var(--viz-reference)"
+            >
+              {kindLabel}
+            </text>
+
+            {/* Status pill */}
+            <g transform={`translate(${node.x + 14}, ${node.y + 49})`}>
+              <rect x={0} y={0} width={76} height={17} rx={8.5} fill={st.bg} />
+              <circle cx={9} cy={8.5} r={3.2} fill={st.fg} />
+              <text x={16.5} y={11.8} fontSize={9.4} fontWeight={600} fill={st.fg}>
+                {st.label}
+              </text>
+            </g>
+
+            {/* Compact metric count hint on bottom-right when executed */}
+            {nodeRes && nodeRes.metrics.length > 0 && (
+              <text
+                x={node.x + cardW - 8}
+                y={node.y + 61}
+                textAnchor="end"
+                fontSize={8.8}
+                fill="var(--viz-reference)"
+              >
+                {nodeRes.metrics.length} metric{nodeRes.metrics.length === 1 ? '' : 's'}
+              </text>
+            )}
+          </g>
+        );
+      })}
+
+      {/* Edge labels rendered above node borders so short gaps never clip text */}
+      {spec.edges.map((edge, idx) => {
+        if (!edge.label) return null;
+        const src = nodeMap.get(edge.from);
+        const dst = nodeMap.get(edge.to);
+        if (!src || !dst) return null;
+        const forward = dst.x >= src.x;
+        const x1 = forward ? src.x + cardW : src.x;
+        const y1 = src.y + cardH / 2;
+        const x2 = forward ? dst.x - 4 : dst.x + cardW + 4;
+        const y2 = dst.y + cardH / 2;
+        const mx = (x1 + x2) / 2;
+        const horizontal = Math.abs(y2 - y1) < 16;
+        const my = horizontal ? y1 - 15 : (y1 + y2) / 2 - 10;
+        const lbl = truncText(edge.label, 22);
+        const pillW = Math.max(46, lbl.length * 5.6 + 12);
+        return (
+          <g key={`lbl-${edge.from}->${edge.to}-${idx}`} pointerEvents="none">
+            <rect
+              x={mx - pillW / 2}
+              y={my - 9}
+              width={pillW}
+              height={15}
+              rx={4}
+              fill="var(--viz-surface)"
+              fillOpacity={0.94}
+              stroke="var(--viz-grid)"
+              strokeWidth={0.75}
+            />
+            <text
+              x={mx}
+              y={my + 1.5}
+              textAnchor="middle"
+              fontSize={9.2}
+              fill="var(--viz-reference)"
+            >
+              {lbl}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Hover tooltip via foreignObject */}
+      {hoverNode && (() => {
+        const tipW = 236;
+        const tipH = hoverRes ? 116 : 74;
+        const placeLeft = hoverNode.x + cardW + tipW + 14 > width;
+        const tx = placeLeft
+          ? Math.max(8, hoverNode.x - tipW - 10)
+          : Math.min(width - tipW - 8, hoverNode.x + cardW + 10);
+        const ty = Math.max(8, Math.min(hoverNode.y - 6, height - tipH - 8));
+        const topMetrics = hoverRes ? hoverRes.metrics.slice(0, 3) : [];
+        return (
+          <foreignObject x={tx} y={ty} width={tipW} height={tipH} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div className="fw-semibold">{hoverNode.label}</div>
+              <div style={{ opacity: 0.8 }}>
+                {WORKFLOW_KIND_LABEL[hoverNode.kind]} · {hoverRes ? WORKFLOW_STATUS_STYLE[hoverRes.status].label : 'Idle'}
+              </div>
+              {hoverRes ? (
+                <>
+                  <div style={{ marginTop: 3 }}>{truncText(hoverRes.summary, 92)}</div>
+                  {topMetrics.length > 0 && (
+                    <div style={{ marginTop: 3, fontSize: '0.7rem' }}>
+                      {topMetrics.map((m) => (
+                        <div key={m.key}>
+                          <span>{m.key}:</span> <b>{m.value}</b>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div style={{ marginTop: 3 }}>Click &ldquo;Run workflow&rdquo; to execute this stage.</div>
+              )}
+            </div>
+          </foreignObject>
+        );
+      })()}
+    </svg>
+  );
+}
+

@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, ImagingReport, ImagingSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, ImagingReport, ImagingSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, WorkflowReport, WorkflowSpec, WorkflowValidation, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -280,6 +280,21 @@ export const engine = {
   imagingMarkdown: (r: ImagingReport) => textOrThrow(wasm.imaging_markdown(rawJson.get(r) ?? JSON.stringify(r))),
   imagingTableExport: (r: ImagingReport, table: 'qc' | 'features', format: TableFormat) =>
     textOrThrow(wasm.imaging_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
+  /** Visual Workflow Studio: return one of the built-in clinical DAG presets. */
+  workflowPreset: (name: string) => parse<WorkflowSpec>(wasm.workflow_preset(name)),
+  /** Visual Workflow Studio: validate a workflow DAG specification in Rust. */
+  validateWorkflow: (spec: WorkflowSpec) => parse<WorkflowValidation>(wasm.validate_workflow_json(JSON.stringify(spec))),
+  /** Visual Workflow Studio: execute a clinical DAG on CSV or Parquet data in Rust. */
+  runWorkflow: (d: DataInput, spec?: WorkflowSpec) => {
+    const s = spec ? JSON.stringify(spec) : '';
+    const json = d.kind === 'csv' ? wasm.run_workflow(d.text, s) : wasm.run_workflow_parquet(d.bytes, s);
+    const r = parse<WorkflowReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  workflowMarkdown: (r: WorkflowReport) => textOrThrow(wasm.workflow_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  workflowTableExport: (r: WorkflowReport, format: TableFormat) =>
+    textOrThrow(wasm.workflow_table_export(rawJson.get(r) ?? JSON.stringify(r), format)),
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {
     const r = recordJson(record);

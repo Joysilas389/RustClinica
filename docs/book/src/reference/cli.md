@@ -63,6 +63,15 @@ rustclinica automl-report <data> [spec.json] [--preset P] [--format F]
 rustclinica imaging <images.json> [spec.json]        Clinical imaging QC and radiomics extraction (JSON)
 rustclinica imaging-report <images.json> [spec.json] [--format F]
                                                      The same as Markdown, or the radiomics feature table in F
+rustclinica workflow-preset [NAME]                   Print a built-in Visual Workflow Studio DAG preset (JSON):
+                                                     clinical_prediction (default), governed_automl,
+                                                     or longitudinal_landmark
+rustclinica workflow-validate <spec.json>            Validate a workflow DAG (JSON): cycles and clinical ordering
+rustclinica workflow-run <data> [spec.json] [--preset NAME]
+                                                     Execute a clinical workflow DAG on <data> (JSON);
+                                                     defaults to --preset clinical_prediction without spec.json
+rustclinica workflow-report <data> [spec.json] [--preset NAME] [--format F]
+                                                     The same as Markdown, or the node summary table in F
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -219,6 +228,28 @@ rustclinica sample imaging > phantoms.json
 rustclinica imaging phantoms.json > imaging_report.json
 rustclinica imaging-report phantoms.json > imaging_report.md
 rustclinica imaging-report phantoms.json --format latex > radiomics.tex
+```
+
+## Visual workflow studio
+
+`workflow-preset`, `workflow-validate`, `workflow-run` and `workflow-report` compose, validate and
+execute declarative clinical analysis DAGs (`WorkflowSpec`) through the unified RustClinica engine.
+Built-in presets are `clinical_prediction` (default), `governed_automl`, and
+`longitudinal_landmark`. `workflow-validate` checks unique node IDs, edge endpoints, cycle freedom
+via deterministic Kahn's topological sort, and clinical ordering invariants (`DataSource` root,
+`FairnessAudit` requires an upstream `TrainEvaluate`). Derived datasets (such as patient-grouped
+landmark tables from `Landmarks`) and trained `ExperimentRecord`s flow downstream automatically.
+Pass `--format markdown|html|latex|csv` on `workflow-report` to emit the per-node execution summary
+table directly. Every report embeds a mandatory research-governance notice. See
+[tutorial 23](../tutorials/23-workflow.md).
+
+```sh
+rustclinica workflow-preset clinical_prediction > workflow.json
+rustclinica workflow-validate workflow.json
+rustclinica workflow-run data.csv workflow.json > workflow_report.json
+rustclinica workflow-run inpatient.csv --preset longitudinal_landmark > landmark_workflow.json
+rustclinica workflow-report data.csv workflow.json > workflow_report.md
+rustclinica workflow-report data.csv --preset governed_automl --format latex > workflow.tex
 ```
 
 ## Sample size and power

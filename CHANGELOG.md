@@ -5,6 +5,32 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Visual Workflow Studio (Phase 2) — declarative clinical analysis DAGs compiled onto the unified
+  RustClinica engine (`rustclinica_engine::workflow`, ADR 0021):
+  * **Declarative DAG & presets:** serialisable `WorkflowSpec` (`WorkflowNode`, `WorkflowEdge`,
+    seven typed `NodeKind` stages: `DataSource`, `DataQuality`, `TableOne`, `Landmarks`,
+    `TrainEvaluate`, `AutoMl`, `FairnessAudit`) with three built-in clinical presets
+    (`clinical_prediction`, `governed_automl`, `longitudinal_landmark`).
+  * **Deterministic topological validation (`workflow_validate`):** unique node IDs, valid edge
+    endpoints, self-loop rejection, deterministic Kahn's topological sort keyed by declaration
+    order for cycle detection, and clinical ordering invariants (`DataSource` root, `FairnessAudit`
+    requires an ancestor `TrainEvaluate`) plus methodological advisories.
+  * **Leakage-safe downstream propagation (`workflow_execute`):** derived datasets (e.g.
+    patient-grouped landmark CSVs from `Landmarks`) and trained `ExperimentRecord`s (from
+    `TrainEvaluate` to `FairnessAudit`) flow automatically along DAG edges through the unified
+    engine.
+  * **GlassBox provenance & advisory governance (`workflow_summarize`):** three `@glassbox` steps
+    (`workflow_validate`, `workflow_execute`, `workflow_summarize`), deterministic `report_id` and
+    `results_sha256` hashes, publication summary tables (`render_workflow_summary`), Markdown
+    reports (`workflow_report_markdown`), and a mandatory research-governance notice.
+  * **Interfaces:** facade `Study::{workflow_preset, run_workflow}` and `WorkflowRun`; CLI
+    `workflow-preset`, `workflow-validate`, `workflow-run`, `workflow-report` (with `--preset` and
+    `--format`); REST `POST /api/v1/workflow/validate`, `/api/v1/workflow/run`,
+    `/api/v1/workflow/report`; WASM `workflow_preset`, `validate_workflow_json`,
+    `run_workflow[_parquet]`, `workflow_markdown`, `workflow_table_export`; **Workflow Studio** web
+    workspace.
+  * **Docs:** ADR 0021, tutorial 23, example `23_workflow`, CLI reference, interface registry,
+    architecture, and CI updates.
 * Clinical Imaging — pure-Rust 2D clinical image quality control and IBSI-inspired radiomics
   feature extraction (new crate `rustclinica-imaging`, ADR 0020):
   * **Image quality control (`imaging_qc`):** high-frequency noise SD via Immerkaer's 3×3

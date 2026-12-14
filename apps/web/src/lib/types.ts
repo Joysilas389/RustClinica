@@ -1434,3 +1434,82 @@ export interface ImagingReport {
   trace: { steps: StepRecord[] };
   results_sha256: string;
 }
+
+// ---- Visual Workflow Studio (crates/rustclinica-engine/src/workflow.rs, ADR 0021) ----
+
+export type NodeKind =
+  | 'data_source'
+  | 'data_quality'
+  | 'table_one'
+  | 'landmarks'
+  | 'train_evaluate'
+  | 'auto_ml'
+  | 'fairness_audit';
+
+export type NodeStatus = 'succeeded' | 'warning' | 'skipped' | 'failed';
+
+export interface WorkflowNode {
+  id: string;
+  label: string;
+  kind: NodeKind;
+  x: number;
+  y: number;
+  params: Record<string, unknown>;
+}
+
+export interface WorkflowEdge {
+  from: string;
+  to: string;
+  label?: string | null;
+}
+
+export interface WorkflowSpec {
+  name: string;
+  description: string;
+  nodes: WorkflowNode[];
+  edges: WorkflowEdge[];
+}
+
+export interface WorkflowValidation {
+  valid: boolean;
+  execution_order: string[];
+  errors: string[];
+  warnings: string[];
+}
+
+export interface MetricPair {
+  key: string;
+  value: string;
+}
+
+export interface WorkflowNodeResult {
+  id: string;
+  label: string;
+  kind: NodeKind;
+  status: NodeStatus;
+  summary: string;
+  metrics: MetricPair[];
+  warnings: string[];
+}
+
+export interface WorkflowResult {
+  name: string;
+  execution_order: string[];
+  nodes: WorkflowNodeResult[];
+  n_succeeded: number;
+  n_warnings: number;
+  warnings: string[];
+  governance_notice: string;
+}
+
+export interface WorkflowReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  dataset_sha256: string;
+  spec: WorkflowSpec;
+  result: WorkflowResult;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}
+
