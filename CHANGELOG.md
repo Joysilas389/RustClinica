@@ -5,6 +5,24 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Longitudinal intelligence part 4, single-patient clinical timeline
+  (`rustclinica_longitudinal::timeline`, ADR 0017):
+  * **Clinical tracks:** vital-sign and laboratory time series with built-in general adult
+    reference ranges (`Normal`, `Low`, `High`, `Unknown` flags) and PELT mean-shift change-point
+    segmentation reporting change-point times and per-segment means, SDs and slopes.
+  * **Clinical context:** NEWS2 and qSOFA trajectory strip along the patient's stay, chronological
+    event, intervention and categorical state-change markers, landmark risk-window evaluations
+    `(L, L + H]`, and a cohort patient roster with deterministic highest-acuity default selection.
+  * **GlassBox provenance:** steps `timeline_roster`, `timeline_tracks` and `timeline_context`
+    with deterministic `report_id` and `results_sha256`.
+  * **Interfaces:** engine `suggest_timeline_source`, `analyze_timeline[_csv|_source]`,
+    `timeline_hash`, `timeline_report_markdown`; `Study::{timeline_spec, timeline, timeline_with}`
+    and `Timeline`; `rustclinica timeline-spec`, `timeline`, `timeline-report` (with `--patient`
+    and `--format`); `POST /api/v1/timeline` and `/api/v1/timeline/report`; WASM
+    `suggest_timeline`, `analyze_timeline[_parquet]`, `timeline_markdown`,
+    `timeline_table_export`; a **Patient Timeline** web workspace.
+  * **Docs:** tutorial 19, example 19, the longitudinal guide, CLI reference, ADR 0017 and
+    interface registry.
 * Longitudinal intelligence part 3, landmark datasets and mixed models (ADR 0017):
   * **Landmark datasets** (`rustclinica_longitudinal::landmark`): one row per patient at risk at
     each landmark time, with last value, hours since it, mean, minimum, maximum, slope and count

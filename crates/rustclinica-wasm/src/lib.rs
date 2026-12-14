@@ -653,3 +653,70 @@ pub fn mixed_table_export(report_json: &str, format: &str) -> String {
         (Err(e), _) | (_, Err(e)) => e,
     }
 }
+
+/// The detected patient timeline specification (`TimelineSpec`) of a longitudinal table, or
+/// `{"error"}`.
+#[wasm_bindgen]
+pub fn suggest_timeline(csv: &str) -> String {
+    match rustclinica_engine::suggest_timeline_source(DataSource::Csv(csv)) {
+        Ok(Some(s)) => ok(&s),
+        Ok(None) => err("no patient and time columns found"),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+fn run_timeline(src: DataSource, spec_json: &str) -> String {
+    let spec = match spec_from::<rustclinica_engine::timeline::TimelineSpec>(spec_json) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    match rustclinica_engine::analyze_timeline_source(src, spec.as_ref()) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// Single-patient clinical timeline from CSV; an empty `spec_json` detects the columns and
+/// selects the highest-acuity patient.
+#[wasm_bindgen]
+pub fn analyze_timeline(csv: &str, spec_json: &str) -> String {
+    run_timeline(DataSource::Csv(csv), spec_json)
+}
+
+/// The same from Parquet bytes.
+#[wasm_bindgen]
+pub fn analyze_timeline_parquet(bytes: &[u8], spec_json: &str) -> String {
+    run_timeline(DataSource::Parquet(bytes), spec_json)
+}
+
+fn timeline_report(report_json: &str) -> Result<rustclinica_engine::TimelineReport, String> {
+    serde_json::from_str(report_json).map_err(|e| err(format!("invalid timeline report: {e}")))
+}
+
+/// A patient timeline report as Markdown.
+#[wasm_bindgen]
+pub fn timeline_markdown(report_json: &str) -> String {
+    match timeline_report(report_json) {
+        Ok(r) => rustclinica_engine::timeline_report_markdown(&r),
+        Err(e) => e,
+    }
+}
+
+/// The tracks (`table` = "tracks"), events (`"events"`) or cohort roster (`"patients"`) table
+/// of a timeline report as `markdown`, `html`, `latex` or `csv`.
+#[wasm_bindgen]
+pub fn timeline_table_export(report_json: &str, table: &str, format: &str) -> String {
+    use rustclinica_longitudinal::timeline::{render_events, render_patients, render_tracks};
+    let (r, f) = match (timeline_report(report_json), table_format(format)) {
+        (Ok(r), Ok(f)) => (r, f),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    match table {
+        "tracks" => render_tracks(&r.result, f),
+        "events" => render_events(&r.result, f),
+        "patients" => render_patients(&r.result, f),
+        _ => err(format!(
+            "unknown table '{table}': use tracks, events or patients"
+        )),
+    }
+}

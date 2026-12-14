@@ -47,6 +47,13 @@ rustclinica mixed <data> [spec.json]                 Linear mixed model for repe
 rustclinica mixed-report <data> [spec.json] [--format F]
                                                      The same as Markdown; with --format, the model
                                                      table in F
+rustclinica timeline-spec <data>                     Print the detected timeline spec (JSON)
+rustclinica timeline <data> [spec.json] [--patient ID]
+                                                     Single-patient clinical timeline: tracks, EWS, events
+                                                     and landmark windows (JSON)
+rustclinica timeline-report <data> [spec.json] [--patient ID] [--format F]
+                                                     The same as Markdown; with --format, the tracks
+                                                     table in F
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -150,6 +157,22 @@ rustclinica landmark-data inpatient.csv landmark.json > landmarks.csv
 rustclinica run landmarks.csv
 rustclinica mixed-spec inpatient.csv > mixed.json
 rustclinica mixed-report inpatient.csv mixed.json --format latex > mixed.tex
+```
+
+## Patient timeline
+
+`timeline` and `timeline-report` build a single-patient clinical timeline from a longitudinal
+observation table. Without a spec the columns are detected by name and the highest-acuity patient
+is selected deterministically; pass `--patient ID` to inspect a specific patient, or print and
+edit the detected specification with `timeline-spec`. With `--format F`, `timeline-report` outputs
+the tracks table in Markdown, HTML, LaTeX or CSV. See [tutorial 19](../tutorials/19-timeline.md).
+
+```sh
+rustclinica sample inpatient > inpatient.csv
+rustclinica timeline-spec inpatient.csv > timeline.json
+rustclinica timeline inpatient.csv timeline.json > timeline.json.out
+rustclinica timeline-report inpatient.csv --patient A0188 > patient_A0188.md
+rustclinica timeline-report inpatient.csv --patient A0188 --format latex > tracks.tex
 ```
 
 ## Sample size and power

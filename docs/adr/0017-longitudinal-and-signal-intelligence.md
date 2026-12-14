@@ -2,8 +2,8 @@
 
 * Status: accepted
 * Date: 2026-12-13
-* Progress: parts 1 (early-warning scores and trajectories), 2 (signal quality and waveform
-  features) and 3 (landmark datasets and mixed models) delivered; part 4 planned
+* Progress: all 4 parts delivered — parts 1 (early-warning scores and trajectories), 2 (signal
+  quality and waveform features), 3 (landmark datasets and mixed models) and 4 (patient timeline)
 
 ## Context
 
@@ -40,7 +40,13 @@ the future into the past.
      audit of every row, and patient-grouped splits that the model pipeline also uses
      (`PipelineConfig.group_column`); linear mixed models with random intercepts and slopes by
      REML or ML (profiled likelihood as in lme4, Bates et al. 2015)
-  4. a patient timeline workspace
+  4. a single-patient clinical timeline (`timeline`): auto-detected vital-sign and laboratory
+     tracks with general adult reference ranges, out-of-range flags and PELT mean-shift
+     change-point segmentation (per-segment means, SDs and slopes), overlaid NEWS2/qSOFA
+     trajectory strip, chronological event, intervention and categorical state-change markers,
+     landmark risk-window evaluations `(L, L + H]`, and a cohort patient roster with deterministic
+     highest-acuity default selection (`timeline_roster`, `timeline_tracks`, `timeline_context`
+     GlassBox steps)
 
 ## Consequences
 

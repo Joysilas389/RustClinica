@@ -32,6 +32,9 @@
 //!   it, a leakage audit and patient-grouped splits ([`Study::group_by`]).
 //! * **Linear mixed models** ([`Study::mixed_model`]): random intercepts and slopes per patient,
 //!   REML or ML, variance components, intraclass correlation and per-patient effects.
+//! * **Patient timelines** ([`Study::timeline`]): vital-sign and laboratory tracks with adult
+//!   reference ranges and PELT change points, NEWS2/qSOFA trajectory, clinical events and
+//!   landmark risk-window context.
 //! * **Sample size and power** ([`power`]): means, proportions, ANOVA, correlation,
 //!   survival, AUC and diagnostic precision, solved for size, power or effect.
 //! * **GlassBox**: each step records its method, parameters, limitations and the
@@ -72,6 +75,7 @@ mod landmarks;
 mod model;
 mod statistics;
 mod study;
+mod timeline;
 mod validation;
 mod waveforms;
 
@@ -82,6 +86,7 @@ pub use landmarks::{Landmarks, MixedModel};
 pub use model::Model;
 pub use statistics::{p_text, Analysis, Statistics};
 pub use study::{Study, Subgroup};
+pub use timeline::Timeline;
 pub use validation::Validation;
 pub use waveforms::Waveforms;
 
@@ -153,12 +158,13 @@ pub mod prelude {
     pub use crate::power::PowerSpecExt;
     pub use crate::{
         Analysis, Comparison, EarlyWarning, Experiment, Landmarks, MixedModel, Model, Statistics,
-        Study, Subgroup, Validation, Waveforms,
+        Study, Subgroup, Timeline, Validation, Waveforms,
     };
     pub use rustclinica_longitudinal::landmark::{Censoring, EventSource, Summary, TimeOrigin};
+    pub use rustclinica_longitudinal::timeline::{EventKind, LandmarkStatus, RangeFlag, TrackRole};
     pub use rustclinica_longitudinal::waveform::{Channel, QualityThresholds};
     pub use rustclinica_longitudinal::{
-        EwsSpec, LandmarkSpec, Risk, SignalKind, Spo2Scale, WaveformSpec,
+        EwsSpec, LandmarkSpec, Risk, SignalKind, Spo2Scale, TimelineSpec, WaveformSpec,
     };
     pub use rustclinica_quality::{ImplausibleAction, Severity};
     pub use rustclinica_stats::analysis::{

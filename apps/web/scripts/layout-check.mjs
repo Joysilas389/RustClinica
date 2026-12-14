@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/landmarks', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/landmarks', 'app/timeline', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -223,6 +223,30 @@ for (const width of widths) {
     const ok = grouped === 'patient_id' && engineError === 0;
     if (!ok) failures++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px landmark → model  group column=${grouped || 'none'}${engineError ? ' ENGINE ERROR' : ''}`);
+  }
+  // Patient Timeline: inpatient course sample (labs, vitals, events, landmarks) and ward sample (NEWS2 strip).
+  await page.goto(`${base}#/app/timeline`);
+  await page.getByRole('button', { name: /Load inpatient/ }).first().click();
+  await page.getByText('Selected patient', { exact: true }).waitFor({ timeout: 30000 });
+  await page.locator('svg.viz').first().waitFor({ timeout: 30000 });
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px timeline inpatient scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-timeline-inpatient.png`, fullPage: true });
+  }
+  await page.getByRole('button', { name: /Load ward/ }).first().click();
+  await page.getByText('Peak NEWS2', { exact: true }).waitFor({ timeout: 30000 });
+  await page.locator('svg.viz text', { hasText: 'NEWS2' }).first().waitFor({ timeout: 10000 });
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px timeline ward      scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-timeline-ward.png`, fullPage: true });
   }
   // Sample size and power: every design, each solve mode, and the example protocol plan.
   await page.goto(`${base}#/app/power`);

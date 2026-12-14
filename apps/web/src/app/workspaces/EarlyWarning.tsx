@@ -144,7 +144,10 @@ function PatientView({ p, report }: { p: PatientTrajectory; report: EwsReport })
     <section className="card" aria-labelledby="ews-patient-title">
       <div className="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
         <h2 className="h6 mb-0" id="ews-patient-title"><i className="bi bi-person-lines-fill me-2 text-primary" aria-hidden="true" />Patient {p.patient}</h2>
-        <button type="button" className="btn btn-sm btn-light border" onClick={csv}><i className="bi bi-filetype-csv me-1" aria-hidden="true" />Scored observations (CSV)</button>
+        <div className="d-flex flex-wrap gap-2">
+          <Link to={`/app/timeline?patient=${encodeURIComponent(p.patient)}`} className="btn btn-sm btn-outline-primary"><i className="bi bi-person-lines-fill me-1" aria-hidden="true" />View timeline</Link>
+          <button type="button" className="btn btn-sm btn-light border" onClick={csv}><i className="bi bi-filetype-csv me-1" aria-hidden="true" />Scored observations (CSV)</button>
+        </div>
       </div>
       <div className="card-body">
         <div className="result-headline mb-3">
@@ -333,7 +336,7 @@ export default function EarlyWarning() {
                         <TableButtons report={report} table="patients" name="ews_patients" />
                         <div className="table-responsive" style={{ maxHeight: 360 }}>
                           <table className="table table-sm table-hover small mb-0 stat-figure">
-                            <thead className="sticky-top bg-body"><tr><th scope="col">Patient</th><th scope="col">Sets</th><th scope="col">Hours</th><th scope="col">Max NEWS2</th><th scope="col">Highest band</th><th scope="col">To medium</th><th scope="col">To high</th><th scope="col">Late</th></tr></thead>
+                            <thead className="sticky-top bg-body"><tr><th scope="col">Patient</th><th scope="col">Sets</th><th scope="col">Hours</th><th scope="col">Max NEWS2</th><th scope="col">Highest band</th><th scope="col">To medium</th><th scope="col">To high</th><th scope="col">Late</th><th scope="col">Timeline</th></tr></thead>
                             <tbody>
                               {patients.map((p) => (
                                 <tr key={p.patient} className={p.patient === current?.patient ? 'table-active' : ''} style={{ cursor: 'pointer' }} onClick={() => setSelected(p.patient)}>
@@ -345,6 +348,7 @@ export default function EarlyWarning() {
                                   <td>{hours(p.first_medium_hours)}</td>
                                   <td>{hours(p.first_high_hours)}</td>
                                   <td>{p.late}/{p.due}</td>
+                                  <td><Link to={`/app/timeline?patient=${encodeURIComponent(p.patient)}`} onClick={(e) => e.stopPropagation()} className="btn btn-link btn-sm p-0 text-nowrap">View timeline</Link></td>
                                 </tr>
                               ))}
                             </tbody>

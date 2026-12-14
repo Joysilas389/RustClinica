@@ -60,6 +60,12 @@ USAGE:
   rustclinica mixed-report <data> [spec.json] [--format F]
                                                        The same as Markdown, or the model table in F
   rustclinica mixed-spec <data>                        Print a suggested model (JSON) to edit
+  rustclinica timeline <data> [spec.json] [--patient ID]
+                                                       Single-patient clinical timeline: tracks, EWS, events
+                                                       and landmark windows (JSON)
+  rustclinica timeline-report <data> [spec.json] [--patient ID] [--format F]
+                                                       The same as Markdown, or the tracks table in F
+  rustclinica timeline-spec <data>                     Print the detected timeline spec (JSON) to edit
   rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                        F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
@@ -469,6 +475,65 @@ fn run(args: &[String]) -> Result<String, String> {
                 _ => s(&r),
             }
         }
+        Some("timeline-spec") if args.len() == 2 => {
+            let input = read_data(&args[1])?;
+            match rustclinica_engine::suggest_timeline_source(input.source())
+                .map_err(|e| e.to_string())?
+            {
+                Some(spec) => s(&spec),
+                None => {
+                    Err("no patient and time columns found; write the specification by hand".into())
+                }
+            }
+        }
+        Some(cmd @ ("timeline" | "timeline-report")) if args.len() >= 2 => {
+            let mut rest: Vec<String> = args[2..].to_vec();
+            let format = take_format(&mut rest)?;
+            let patient = take_flag_value(&mut rest, "--patient")?;
+            if rest.len() > 1
+                || (format.is_some() && cmd != "timeline-report")
+                || rest.first().is_some_and(|a| a.starts_with("--"))
+            {
+                return Err(USAGE.to_string());
+            }
+            let input = read_data(&args[1])?;
+            let mut spec: Option<rustclinica_engine::timeline::TimelineSpec> =
+                rest.first().map(|p| read_spec(p)).transpose()?;
+            if let Some(id) = patient {
+                let mut resolved = match spec {
+                    Some(s) => s,
+                    None => rustclinica_engine::suggest_timeline_source(input.source())
+                        .map_err(|e| e.to_string())?
+                        .ok_or_else(|| {
+                            "no patient and time columns found; write the specification by hand"
+                                .to_string()
+                        })?,
+                };
+                resolved.patient_id = Some(id);
+                spec = Some(resolved);
+            }
+            let r = rustclinica_engine::analyze_timeline_source(input.source(), spec.as_ref())
+                .map_err(|e| e.to_string())?;
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            eprintln!(
+                "report {}  results {}  patient {}  tracks {}",
+                &r.report_id[..12],
+                &r.results_sha256[..12],
+                r.result.patient_id,
+                r.result.tracks.len()
+            );
+            match (cmd, format) {
+                ("timeline-report", Some(f)) => Ok(
+                    rustclinica_longitudinal::timeline::render_tracks(&r.result, f),
+                ),
+                ("timeline-report", None) => Ok(rustclinica_engine::timeline_report_markdown(&r)),
+                _ => s(&r),
+            }
+        }
         Some("waveform-spec") if args.len() == 2 => {
             let input = read_data(&args[1])?;
             match rustclinica_engine::suggest_waveform_source(input.source())
@@ -825,6 +890,19 @@ fn take_format(
     serde_json::from_value(serde_json::Value::String(f.clone()))
         .map(Some)
         .map_err(|_| format!("unknown format '{f}': use markdown, html, latex or csv"))
+}
+
+/// Remove `<flag> VALUE` from the arguments and return the value.
+fn take_flag_value(rest: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
+    let Some(i) = rest.iter().position(|a| a == flag) else {
+        return Ok(None);
+    };
+    let v = rest
+        .get(i + 1)
+        .ok_or_else(|| format!("{flag} needs a value"))?
+        .clone();
+    rest.drain(i..=i + 1);
+    Ok(Some(v))
 }
 
 /// Read a JSON specification file.

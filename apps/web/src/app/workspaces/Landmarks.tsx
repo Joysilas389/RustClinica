@@ -235,6 +235,7 @@ function LandmarkPanel() {
           <>
             <div className="d-flex flex-wrap gap-2 mb-3">
               <button type="button" className="btn btn-primary" onClick={modelIt} title="Open the landmark dataset in Experiment Design; the split keeps each patient's rows together"><i className="bi bi-sliders me-1" aria-hidden="true" />Model this dataset</button>
+              <Link to="/app/timeline" className="btn btn-outline-primary"><i className="bi bi-person-lines-fill me-1" aria-hidden="true" />Patient timeline</Link>
               <button type="button" className="btn btn-outline-secondary" onClick={() => download(`landmark_dataset_${shortHash(report.report_id)}.csv`, out.dataset_csv, 'text/csv')}><i className="bi bi-table me-1" aria-hidden="true" />Dataset CSV</button>
               <button type="button" className="btn btn-outline-secondary" onClick={() => download(`landmark_${shortHash(report.report_id)}.md`, engine.landmarkMarkdown(report), 'text/markdown')}><i className="bi bi-markdown me-1" aria-hidden="true" />Report</button>
               <button type="button" className="btn btn-outline-secondary" onClick={() => download('landmark_spec.json', JSON.stringify(spec, null, 2))} title="Build the same dataset with: rustclinica landmark-data data.csv landmark_spec.json"><i className="bi bi-filetype-json me-1" aria-hidden="true" />Spec</button>
@@ -311,7 +312,17 @@ function LandmarkPanel() {
                         <div className="table-responsive" style={{ maxHeight: 340 }}>
                           <table className="table table-sm small mb-0 text-nowrap">
                             <thead className="sticky-top bg-body"><tr>{res.columns.map((c) => <th scope="col" key={c}>{c}</th>)}</tr></thead>
-                            <tbody>{res.preview.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v === '' ? '—' : v}</td>)}</tr>)}</tbody>
+                            <tbody>
+                              {res.preview.map((r, i) => (
+                                <tr key={i}>
+                                  {r.map((v, j) => (
+                                    <td key={j}>
+                                      {v === '' ? '—' : j === 0 ? <Link to={`/app/timeline?patient=${encodeURIComponent(v)}`}>{v}</Link> : v}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
                           </table>
                         </div>
                         <p className="small text-body-secondary mt-2 mb-0">{res.columns.length} columns: the patient, the landmark, {res.spec.baseline.length} baseline, {res.feature_columns.length} features, the outcome <code>{res.outcome_column}</code> and the split.</p>

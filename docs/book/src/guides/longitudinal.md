@@ -10,7 +10,7 @@ analysis. It is being delivered in four parts (ADR 0017):
 | 1 | Early-warning scores (NEWS2, qSOFA) at every set of observations, vital-sign trajectories and a monitoring-frequency audit | Available |
 | 2 | Signal quality indices and windowed waveform features for models | Available |
 | 3 | Leakage-safe landmark datasets and mixed-effects models for repeated measures | Available |
-| 4 | A patient timeline workspace | Planned |
+| 4 | A patient timeline workspace | Available |
 
 Statistical signal processing of a single recording (filters, spectra, R peaks, heart rate
 variability, change points) is already part of the [Statistical Studio](statistics.md).
@@ -117,6 +117,45 @@ fitted courses for plotting. Estimates, variance components and log-likelihoods 
 statsmodels `MixedLM` (`generate_mixed.py`). Kenward–Roger or Satterthwaite small-sample
 corrections are not implemented; with few groups the intervals are too narrow, and the result
 says so.
+
+## Patient timeline
+
+Start with [tutorial 19](../tutorials/19-timeline.md). The input is long format: one row per
+observation with a patient identifier and a time. Columns are classified by name into vital signs,
+laboratory measurements, events/interventions, categorical states and early-warning parameters;
+when no `patient_id` is given, the engine deterministically selects the highest-acuity patient
+(event presence, peak NEWS2, out-of-range count, lexical ID) while returning the full cohort
+roster.
+
+| Spec field | Meaning | Default |
+|---|---|---|
+| `patient`, `time` | identifier and observation time (date-time, or a number in `time_unit`) | detected |
+| `patient_id` | target patient to display; `null` selects the highest-acuity patient | `null` |
+| `vitals`, `labs` | numeric vital-sign and laboratory track columns | detected |
+| `events`, `states` | binary event/intervention indicators and categorical state columns | detected |
+| `ews` | optional NEWS2/qSOFA column mapping (`EwsSpec`) | detected if present |
+| `landmark_times_hours`, `landmark_horizon_hours` | landmark times and prediction horizon (hours) | detected; 24 |
+| `min_segment` | minimum segment length (observations) for PELT mean-shift segmentation | 4 |
+
+What the engine does, each as a GlassBox step:
+
+1. **Roster** (`timeline_roster`): group observations by patient, order by time, exclude rows
+   missing a patient or usable timestamp, summarise cohort acuity and select the target patient.
+2. **Tracks** (`timeline_tracks`): assemble vital-sign and laboratory time series, flag values
+   against built-in general adult reference ranges (`Normal`, `Low`, `High`, `Unknown`), and run
+   PELT mean-shift segmentation when a track has at least `2 × min_segment` observations.
+3. **Context** (`timeline_context`): score NEWS2 and qSOFA along the patient's stay when an EWS
+   mapping is present, extract chronological event, intervention and state-change markers, and
+   classify each landmark window `(L, L + H]`.
+
+### Reading the timeline
+
+* Reference ranges are general adult ranges and do not account for pregnancy, paediatrics, or
+  individualised clinical targets.
+* PELT change points mark statistical shifts in the recorded series; they depend on sampling
+  density and `min_segment`, and are descriptive rather than diagnostic.
+* Automatic patient selection highlights acuity for initial review; use the cohort roster to
+  inspect other patients or audit ward-level patterns.
 
 ## Governance
 
