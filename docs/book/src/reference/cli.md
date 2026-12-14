@@ -1,16 +1,17 @@
 # CLI reference
 
 ```text
-rustclinica sample [external|survival|diagnostic|signal|ward|monitor|inpatient]
-                                                     Print the synthetic sample dataset (CSV); `external`
-                                                     prints a second hospital's cohort for validation,
+rustclinica sample [external|survival|diagnostic|signal|ward|monitor|inpatient|imaging]
+                                                     Print the synthetic sample dataset (CSV; `imaging` is JSON);
+                                                     `external` prints a second hospital's cohort for validation,
                                                      `survival` a two-year follow-up cohort, `diagnostic`
                                                      a diagnostic accuracy and agreement study, `signal`
                                                      a two-minute ECG and respiration recording (250 Hz),
                                                      `ward` a ward chart of repeated vital signs,
                                                      `monitor` four bedside-monitor recordings (ECG,
                                                      PPG, respiration at 125 Hz) with artefacts,
-                                                     `inpatient` five-day courses of 300 inpatients
+                                                     `inpatient` five-day courses of 300 inpatients,
+                                                     `imaging` 24 synthetic 32x32 chest-radiograph phantoms
 rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
 rustclinica config <data>                            Print a suggested pipeline config (JSON)
 rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -59,6 +60,9 @@ rustclinica automl <data> [spec.json] [--preset P]   Clinical AutoML: leakage-sa
                                                      advisory leaderboard (JSON); P = quick, standard, thorough
 rustclinica automl-report <data> [spec.json] [--preset P] [--format F]
                                                      The same as Markdown, or the leaderboard table in F
+rustclinica imaging <images.json> [spec.json]        Clinical imaging QC and radiomics extraction (JSON)
+rustclinica imaging-report <images.json> [spec.json] [--format F]
+                                                     The same as Markdown, or the radiomics feature table in F
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -197,6 +201,24 @@ rustclinica automl-spec data.csv > automl.json
 rustclinica automl data.csv automl.json --preset quick > automl_report.json
 rustclinica automl-report data.csv --preset quick > automl_report.md
 rustclinica automl-report data.csv --preset quick --format latex > leaderboard.tex
+```
+
+## Clinical imaging
+
+`imaging` and `imaging-report` run automated 2D clinical image quality control (SNR, CNR,
+clipping, Laplacian sharpness) and IBSI-inspired first-order and symmetric 4-orientation GLCM
+radiomics extraction on a JSON array of `ClinicalImage` records. Without a spec, default
+thresholds (`min_snr_db = 8.0`, `max_clip_fraction = 0.15`, `min_sharpness = 0.0005`,
+`histogram_bins = 16`, `glcm_levels = 16`) are used. Pass `--format markdown|html|latex|csv` on
+`imaging-report` to emit the radiomics feature table directly. `sample imaging` prints 24
+deterministic synthetic 32×32 chest-radiograph phantoms as JSON. See
+[tutorial 22](../tutorials/22-imaging.md).
+
+```sh
+rustclinica sample imaging > phantoms.json
+rustclinica imaging phantoms.json > imaging_report.json
+rustclinica imaging-report phantoms.json > imaging_report.md
+rustclinica imaging-report phantoms.json --format latex > radiomics.tex
 ```
 
 ## Sample size and power

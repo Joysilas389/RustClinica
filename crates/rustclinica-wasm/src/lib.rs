@@ -775,3 +775,51 @@ pub fn automl_table_export(report_json: &str, format: &str) -> String {
         (Err(e), _) | (_, Err(e)) => e,
     }
 }
+
+/// The bundled synthetic clinical imaging cohort (24 32×32 chest-radiograph-like phantoms) as JSON.
+#[wasm_bindgen]
+pub fn imaging_sample_dataset() -> String {
+    rustclinica_engine::imaging_sample_dataset()
+}
+
+/// Run clinical imaging QC and radiomics extraction on a JSON array of `ClinicalImage`s;
+/// an empty `spec_json` uses the default `ImagingSpec`.
+#[wasm_bindgen]
+pub fn analyze_imaging(images_json: &str, spec_json: &str) -> String {
+    let spec = match spec_from::<rustclinica_imaging::ImagingSpec>(spec_json) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    match rustclinica_engine::analyze_imaging_json(images_json, spec.as_ref()) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+fn imaging_report(report_json: &str) -> Result<rustclinica_engine::ImagingReport, String> {
+    serde_json::from_str(report_json).map_err(|e| err(format!("invalid imaging report: {e}")))
+}
+
+/// A clinical imaging report as Markdown.
+#[wasm_bindgen]
+pub fn imaging_markdown(report_json: &str) -> String {
+    match imaging_report(report_json) {
+        Ok(r) => rustclinica_engine::imaging_report_markdown(&r),
+        Err(e) => e,
+    }
+}
+
+/// Export the QC (`"qc"`) or radiomics features (`"features"`) table of an imaging report as
+/// `markdown`, `html`, `latex` or `csv`.
+#[wasm_bindgen]
+pub fn imaging_table_export(report_json: &str, table: &str, format: &str) -> String {
+    let (r, f) = match (imaging_report(report_json), table_format(format)) {
+        (Ok(r), Ok(f)) => (r, f),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    match table {
+        "qc" => rustclinica_imaging::render_qc(&r.result, f),
+        "features" => rustclinica_imaging::render_features(&r.result, f),
+        _ => err(format!("unknown table '{table}': use qc or features")),
+    }
+}

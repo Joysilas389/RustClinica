@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { fmt } from '../lib/format';
-import type { CandidateResult, EventKind, LandmarkStatus, Risk, TimelineResult, TimelineTrack } from '../lib/types';
+import type { CandidateResult, ClinicalImage, EventKind, HistogramBin, ImageAnalysis, LandmarkStatus, Risk, TimelineResult, TimelineTrack } from '../lib/types';
 
 // Hand-built responsive SVG charts (viewBox-based, so they never overflow their card).
 // One series per chart in the reference blue; reference lines in neutral gray.
@@ -2549,3 +2549,341 @@ export function AutoMlLeaderboardChart({
   );
 }
 
+/**
+ * Clinical Imaging viewer (ADR 0020): renders a 2D single-channel grayscale clinical image
+ * as crisp SVG pixel cells with an optional dashed ROI overlay and interactive pixel inspection.
+ */
+export function ClinicalImageView({ image, analysis }: { image: ClinicalImage; analysis: ImageAnalysis }) {
+  const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
+
+  const imgW = Math.max(1, image.width);
+  const imgH = Math.max(1, image.height);
+  const padL = 24;
+  const padR = 24;
+  const padT = 22;
+  const padB = 42;
+  const canvasMax = 288;
+  const scale = Math.min(canvasMax / imgW, canvasMax / imgH);
+  const drawW = imgW * scale;
+  const drawH = imgH * scale;
+  const width = Math.round(padL + drawW + padR);
+  const height = Math.round(padT + drawH + padB);
+
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 0; i < image.pixels.length; i++) {
+    const v = image.pixels[i];
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  if (!Number.isFinite(minV) || !Number.isFinite(maxV)) {
+    minV = 0;
+    maxV = 1;
+  }
+  const unitScale = minV >= -1e-6 && maxV <= 1 + 1e-6;
+  const lo = unitScale ? 0 : minV;
+  const hi = unitScale ? 1 : maxV;
+  const range = hi - lo;
+
+  const grayFill = (v: number) => {
+    const t = range > 1e-12 ? Math.max(0, Math.min(1, (v - lo) / range)) : 0.5;
+    const g = Math.round(t * 255);
+    return `rgb(${g},${g},${g})`;
+  };
+
+  const roi = image.roi ?? analysis.roi ?? null;
+  const roiColor = analysis.qc.status === 'fail' ? '#f59e0b' : '#06b6d4';
+
+  const isInsideRoi = (x: number, y: number) =>
+    roi !== null && x >= roi.x && x < roi.x + roi.width && y >= roi.y && y < roi.y + roi.height;
+
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = Math.floor(((e.clientX - rect.left) / rect.width) * imgW);
+    const py = Math.floor(((e.clientY - rect.top) / rect.height) * imgH);
+    setHover({
+      x: Math.max(0, Math.min(imgW - 1, px)),
+      y: Math.max(0, Math.min(imgH - 1, py)),
+    });
+  };
+
+  const hoverVal = hover ? image.pixels[hover.y * imgW + hover.x] : null;
+  const hoverInRoi = hover ? isInsideRoi(hover.x, hover.y) : false;
+
+  const barY = padT + drawH + 14;
+  const barH = 8;
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="viz"
+      role="img"
+      aria-label={`Clinical image ${image.id} (${image.modality}, ${imgW} by ${imgH} pixels)`}
+    >
+      {/* Top metadata header */}
+      <text x={padL} y={14} className="viz-label" fontWeight={600}>
+        {image.id} · {image.modality}
+        {image.label ? ` (${image.label})` : ''}
+      </text>
+      <text x={padL + drawW} y={14} textAnchor="end" className="viz-axis">
+        {imgW}×{imgH} · {fmt(image.pixel_spacing_mm[0], 2)}×{fmt(image.pixel_spacing_mm[1], 2)} mm
+      </text>
+
+      {/* Dark backing frame */}
+      <rect x={padL - 1} y={padT - 1} width={drawW + 2} height={drawH + 2} fill="#000000" stroke="var(--viz-axis)" strokeWidth={1} />
+
+      {/* Crisp grayscale pixel cells */}
+      <g shapeRendering="crispEdges">
+        {image.pixels.map((val, idx) => {
+          const x = idx % imgW;
+          const y = Math.floor(idx / imgW);
+          return (
+            <rect
+              key={idx}
+              x={padL + x * scale}
+              y={padT + y * scale}
+              width={scale + 0.15}
+              height={scale + 0.15}
+              fill={grayFill(val)}
+            />
+          );
+        })}
+      </g>
+
+      {/* Optional ROI box overlay */}
+      {roi && (
+        <g pointerEvents="none">
+          <rect
+            x={padL + roi.x * scale}
+            y={padT + roi.y * scale}
+            width={roi.width * scale}
+            height={roi.height * scale}
+            fill="none"
+            stroke="#000000"
+            strokeOpacity={0.55}
+            strokeWidth={3}
+          />
+          <rect
+            x={padL + roi.x * scale}
+            y={padT + roi.y * scale}
+            width={roi.width * scale}
+            height={roi.height * scale}
+            fill="none"
+            stroke={roiColor}
+            strokeWidth={1.8}
+            strokeDasharray="5 3"
+          />
+          <text
+            x={padL + roi.x * scale + 3}
+            y={Math.max(padT + 10, padT + roi.y * scale - 4)}
+            fill={roiColor}
+            fontSize={10}
+            fontWeight={700}
+          >
+            ROI
+          </text>
+        </g>
+      )}
+
+      {/* Hovered pixel highlight */}
+      {hover && (
+        <rect
+          x={padL + hover.x * scale}
+          y={padT + hover.y * scale}
+          width={scale}
+          height={scale}
+          fill="none"
+          stroke="#f59e0b"
+          strokeWidth={1.5}
+          pointerEvents="none"
+        />
+      )}
+
+      {/* Grayscale intensity legend */}
+      <defs>
+        <linearGradient id={`img-gray-${image.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`} x1="0" x2="1">
+          <stop offset="0%" stopColor="#000000" />
+          <stop offset="100%" stopColor="#ffffff" />
+        </linearGradient>
+      </defs>
+      <rect
+        x={padL}
+        y={barY}
+        width={drawW}
+        height={barH}
+        rx={2}
+        fill={`url(#img-gray-${image.id.replace(/[^a-zA-Z0-9_-]/g, '_')})`}
+        stroke="var(--viz-axis)"
+        strokeWidth={0.6}
+      />
+      <g className="viz-axis">
+        <text x={padL} y={barY + barH + 12} textAnchor="start">{fmt(lo, 2)}</text>
+        <text x={padL + drawW / 2} y={barY + barH + 12} textAnchor="middle">Intensity</text>
+        <text x={padL + drawW} y={barY + barH + 12} textAnchor="end">{fmt(hi, 2)}</text>
+      </g>
+
+      {/* Transparent interactive overlay */}
+      <rect
+        x={padL}
+        y={padT}
+        width={drawW}
+        height={drawH}
+        fill="transparent"
+        style={{ cursor: 'crosshair' }}
+        onMouseMove={onMove}
+        onMouseLeave={() => setHover(null)}
+      />
+
+      {/* Hover pixel tooltip */}
+      {hover && hoverVal !== null && (() => {
+        const px = padL + (hover.x + 0.5) * scale;
+        const py = padT + (hover.y + 0.5) * scale;
+        const tipW = 152;
+        const tipH = 66;
+        const placeLeft = px > padL + drawW * 0.52;
+        const tx = placeLeft ? Math.max(4, px - tipW - 10) : Math.min(width - tipW - 4, px + 10);
+        const ty = Math.max(padT, Math.min(py - tipH / 2, padT + drawH - tipH));
+        return (
+          <foreignObject x={tx} y={ty} width={tipW} height={tipH} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div>Pixel <b>({hover.x}, {hover.y})</b></div>
+              <div>Intensity: <b>{fmt(hoverVal, 4)}</b></div>
+              <div>{roi ? (hoverInRoi ? 'Inside ROI' : 'Outside ROI') : 'Full image'}</div>
+            </div>
+          </foreignObject>
+        );
+      })()}
+    </svg>
+  );
+}
+
+/**
+ * First-order intensity histogram chart (ADR 0020): renders equal-width intensity bins
+ * with vertical mean and median markers and an interactive bin hover tooltip.
+ */
+export function IntensityHistogramChart({
+  bins,
+  mean,
+  median,
+}: {
+  bins: HistogramBin[];
+  mean: number;
+  median: number;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  if (bins.length === 0) return null;
+
+  const width = 380;
+  const height = 276;
+  const left = 46;
+  const right = 16;
+  const top = 30;
+  const bottom = 42;
+  const pw = width - left - right;
+  const ph = height - top - bottom;
+
+  const minX = bins[0].low;
+  const maxX = bins[bins.length - 1].high;
+  const spanX = maxX - minX > 1e-12 ? maxX - minX : 1;
+  const maxCount = Math.max(1, ...bins.map((b) => b.count));
+
+  const X = (v: number) => left + (Math.max(0, Math.min(1, (v - minX) / spanX))) * pw;
+  const Y = (c: number) => top + (1 - c / maxCount) * ph;
+
+  const yTicks = linearAxis(0, maxCount).filter((t) => t >= 0 && t <= maxCount * 1.0001);
+  const xTicks = linearAxis(minX, maxX).filter((t) => t >= minX - 1e-9 && t <= maxX + 1e-9);
+  const meanX = X(mean);
+  const medianX = X(median);
+  const bw = pw / bins.length;
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="viz"
+      role="img"
+      aria-label="ROI intensity histogram with mean and median markers"
+    >
+      {/* Legend */}
+      <g className="viz-label">
+        <line x1={left} x2={left + 16} y1={13} y2={13} stroke="#f47230" strokeWidth={2} />
+        <text x={left + 20} y={17}>Mean ({fmt(mean, 3)})</text>
+        <line x1={left + 128} x2={left + 144} y1={13} y2={13} stroke="#00b894" strokeWidth={2} strokeDasharray="4 3" />
+        <text x={left + 148} y={17}>Median ({fmt(median, 3)})</text>
+      </g>
+
+      {/* Grid & axes */}
+      <g className="viz-axis">
+        {yTicks.map((t) => (
+          <g key={`y-${t}`}>
+            <line x1={left} x2={left + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={left - 6} y={Y(t) + 4} textAnchor="end">{Math.round(t)}</text>
+          </g>
+        ))}
+        {xTicks.map((t) => (
+          <text key={`x-${t}`} x={X(t)} y={top + ph + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <line x1={left} x2={left + pw} y1={top + ph} y2={top + ph} stroke="var(--viz-axis)" />
+        <line x1={left} x2={left} y1={top} y2={top + ph} stroke="var(--viz-axis)" />
+        <text x={left + pw / 2} y={height - 6} textAnchor="middle" className="viz-axis-title">
+          Intensity
+        </text>
+        <text transform={`translate(13 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">
+          Pixels
+        </text>
+      </g>
+
+      {/* Histogram bars */}
+      {bins.map((b, i) => {
+        const bx = left + i * bw;
+        const barH = (b.count / maxCount) * ph;
+        const active = hover === i;
+        return (
+          <g
+            key={i}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+          >
+            <rect
+              x={bx + 1}
+              y={top + ph - barH}
+              width={Math.max(1, bw - 2)}
+              height={barH}
+              rx={2}
+              fill={SERIES}
+              fillOpacity={active ? 0.95 : 0.72}
+              stroke={active ? 'var(--viz-text)' : 'none'}
+              strokeWidth={active ? 1 : 0}
+            />
+            <rect x={bx} y={top} width={bw} height={ph} fill="transparent" />
+          </g>
+        );
+      })}
+
+      {/* Mean & median vertical reference lines */}
+      <line x1={meanX} x2={meanX} y1={top} y2={top + ph} stroke="#f47230" strokeWidth={2} pointerEvents="none" />
+      <line x1={medianX} x2={medianX} y1={top} y2={top + ph} stroke="#00b894" strokeWidth={2} strokeDasharray="4 3" pointerEvents="none" />
+
+      {/* Hover bin tooltip */}
+      {hover !== null && (() => {
+        const b = bins[hover];
+        const bx = left + (hover + 0.5) * bw;
+        const by = Y(b.count);
+        const tipW = 164;
+        const tipH = 66;
+        const placeLeft = bx > left + pw * 0.55;
+        const tx = placeLeft ? Math.max(left + 4, bx - tipW - 10) : Math.min(width - tipW - 4, bx + 10);
+        const ty = Math.max(top, Math.min(by - 20, top + ph - tipH));
+        return (
+          <foreignObject x={tx} y={ty} width={tipW} height={tipH} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div><b>Bin {hover + 1}</b> [{fmt(b.low, 3)}, {fmt(b.high, 3)}]</div>
+              <div>Pixels: <b>{b.count}</b></div>
+              <div>Share: <b>{(b.proportion * 100).toFixed(1)}%</b></div>
+            </div>
+          </foreignObject>
+        );
+      })()}
+    </svg>
+  );
+}

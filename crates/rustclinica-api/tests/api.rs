@@ -801,3 +801,36 @@ async fn automl_endpoints() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn imaging_endpoints() {
+    let images = rustclinica_imaging::sample::imaging_sample_cohort(8, 42);
+    let body = serde_json::json!({ "images": images }).to_string();
+
+    let (s, v, text) = call("POST", "/api/v1/imaging", "application/json", body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["result"]["n_images"], 8);
+    assert_eq!(v["result"]["n_pass"], 6);
+    assert_eq!(v["trace"]["steps"].as_array().unwrap().len(), 3);
+    assert!(v["result"]["radiomics_csv"]
+        .as_str()
+        .unwrap()
+        .starts_with("image_id,modality,label,qc_status,"));
+
+    // Markdown report.
+    let (s, _, md) = call("POST", "/api/v1/imaging/report", "application/json", body).await;
+    assert_eq!(s, StatusCode::OK, "{md}");
+    assert!(md.starts_with("# Clinical imaging report"), "{md}");
+    assert!(md.contains("Quality control"), "{md}");
+    assert!(md.contains("Radiomics features"), "{md}");
+
+    // Empty image cohort -> 422 Unprocessable Entity.
+    let (s, _, _) = call(
+        "POST",
+        "/api/v1/imaging",
+        "application/json",
+        serde_json::json!({ "images": [] }).to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

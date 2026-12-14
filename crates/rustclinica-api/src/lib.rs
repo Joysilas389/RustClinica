@@ -34,6 +34,8 @@
 //! | POST | `/api/v1/timeline/report` | same | the report as Markdown (`text/markdown`) |
 //! | POST | `/api/v1/automl` | `{csv \| parquet_base64, spec?, preset?}` | `AutoMlReport`: leakage-safe multi-family Clinical AutoML search and advisory leaderboard (auto-detected when `spec` is omitted) |
 //! | POST | `/api/v1/automl/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/imaging` | `{images, spec?}` | `ImagingReport`: clinical imaging QC and IBSI-inspired radiomics feature extraction |
+//! | POST | `/api/v1/imaging/report` | same | the report as Markdown (`text/markdown`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -653,6 +655,39 @@ async fn automl_report_handler(Json(req): Json<AutoMlRequest>) -> Result<Respons
 }
 
 #[derive(Deserialize)]
+struct ImagingRequest {
+    images: Vec<rustclinica_imaging::ClinicalImage>,
+    #[serde(default)]
+    spec: Option<rustclinica_imaging::ImagingSpec>,
+}
+
+fn run_imaging(req: ImagingRequest) -> Result<rustclinica_engine::ImagingReport, ApiError> {
+    let images_json = serde_json::to_string(&req.images)
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
+    rustclinica_engine::analyze_imaging_json(&images_json, req.spec.as_ref()).map_err(unprocessable)
+}
+
+/// Clinical imaging quality control and radiomics extraction.
+async fn imaging_handler(
+    Json(req): Json<ImagingRequest>,
+) -> Result<Json<rustclinica_engine::ImagingReport>, ApiError> {
+    blocking(move || run_imaging(req).map(Json)).await
+}
+
+/// The same clinical imaging report as Markdown (text/markdown).
+async fn imaging_report_handler(Json(req): Json<ImagingRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_imaging(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::imaging_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct EwsRequest {
     csv: Option<String>,
     parquet_base64: Option<String>,
@@ -911,6 +946,8 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/timeline/report", post(timeline_report_handler))
         .route("/api/v1/automl", post(automl_handler))
         .route("/api/v1/automl/report", post(automl_report_handler))
+        .route("/api/v1/imaging", post(imaging_handler))
+        .route("/api/v1/imaging/report", post(imaging_report_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)

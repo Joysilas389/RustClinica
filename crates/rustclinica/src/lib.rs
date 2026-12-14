@@ -72,6 +72,8 @@
 mod automl;
 mod early_warning;
 mod experiment;
+#[path = "imaging.rs"]
+mod imaging_study;
 mod landmarks;
 mod model;
 mod statistics;
@@ -84,6 +86,7 @@ pub mod power;
 pub use automl::AutoMl;
 pub use early_warning::EarlyWarning;
 pub use experiment::{Comparison, Experiment};
+pub use imaging_study::ImagingStudy;
 pub use landmarks::{Landmarks, MixedModel};
 pub use model::Model;
 pub use rustclinica_engine::{AutoMlObjective, AutoMlSpec, SearchPreset};
@@ -100,6 +103,7 @@ pub use rustclinica_engine as engine;
 pub use rustclinica_explainability as explainability;
 pub use rustclinica_features as features;
 pub use rustclinica_glassbox as glassbox;
+pub use rustclinica_imaging as imaging;
 pub use rustclinica_longitudinal as longitudinal;
 pub use rustclinica_ml as ml;
 pub use rustclinica_quality as quality;
@@ -156,14 +160,22 @@ pub fn inpatient_sample_dataset() -> String {
     rustclinica_engine::sample::generate_inpatient()
 }
 
+/// Synthetic clinical imaging cohort: 24 deterministic 32×32 chest-radiograph-like phantoms
+/// across four phenotypes (`normal`, `focal_opacity`, `cardiomegaly`, `low_quality_noisy`),
+/// serialized as JSON (no real patients).
+pub fn imaging_sample_dataset() -> String {
+    rustclinica_engine::imaging_sample_dataset()
+}
+
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
     pub use crate::power::PowerSpecExt;
     pub use crate::{
         Analysis, AutoMl, AutoMlObjective, AutoMlSpec, Comparison, EarlyWarning, Experiment,
-        Landmarks, MixedModel, Model, SearchPreset, Statistics, Study, Subgroup, Timeline,
-        Validation, Waveforms,
+        ImagingStudy, Landmarks, MixedModel, Model, SearchPreset, Statistics, Study, Subgroup,
+        Timeline, Validation, Waveforms,
     };
+    pub use rustclinica_imaging::{ClinicalImage, ImagingSpec, QcStatus, RoiBox};
     pub use rustclinica_longitudinal::landmark::{Censoring, EventSource, Summary, TimeOrigin};
     pub use rustclinica_longitudinal::timeline::{EventKind, LandmarkStatus, RangeFlag, TrackRole};
     pub use rustclinica_longitudinal::waveform::{Channel, QualityThresholds};

@@ -5,6 +5,29 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Clinical Imaging — pure-Rust 2D clinical image quality control and IBSI-inspired radiomics
+  feature extraction (new crate `rustclinica-imaging`, ADR 0020):
+  * **Image quality control (`imaging_qc`):** high-frequency noise SD via Immerkaer's 3×3
+    Laplacian operator, SNR (dB), ROI-vs-background CNR, dynamic range, low/high intensity
+    clipping fractions, 4-neighbor Laplacian variance sharpness, and structured `QcStatus`
+    (`pass`, `warn`, `fail`) with human-readable flags.
+  * **Radiomics extraction (`imaging_radiomics`):** IBSI-inspired first-order intensity
+    statistics (`mean`, `sd`, `min`, `max`, `median`, `iqr`, `p10`, `p90`, `skewness`, excess
+    `kurtosis`, `energy`, equal-width `histogram`, Shannon `entropy` in bits) and symmetric
+    4-orientation (`0°`, `45°`, `90°`, `135°`) GLCM texture features (`contrast`, `dissimilarity`,
+    `homogeneity`, `asm`, `energy`, `correlation`) inside each image's optional `RoiBox`.
+  * **Synthetic phantoms & tabular bridge (`imaging_cohort_summary`):** deterministic 32×32
+    chest-radiograph-like phantoms across four phenotypes (`normal`, `focal_opacity`,
+    `cardiomegaly`, `low_quality_noisy`), cohort pass/warn/fail summary, and a 21-column
+    `radiomics_csv` that loads directly into `Study` / ML / Clinical AutoML (`ImagingStudy::study`).
+  * **GlassBox & interfaces:** `@glassbox` steps `imaging_qc`, `imaging_radiomics`, and
+    `imaging_cohort_summary` with deterministic `report_id` and `results_sha256`; engine
+    `analyze_imaging_json` and `ImagingReport`; facade `ImagingStudy` and `imaging_sample_dataset`;
+    CLI `sample imaging`, `imaging`, `imaging-report` (with `--format`); REST `POST /api/v1/imaging`
+    and `/api/v1/imaging/report`; WASM `imaging_sample_dataset`, `analyze_imaging`,
+    `imaging_markdown`, `imaging_table_export`; Clinical Imaging web workspace.
+  * **Docs:** ADR 0020, tutorial 22, example `22_imaging`, CLI reference, interface registry,
+    architecture, and CI updates.
 * Clinical AutoML — leakage-safe multi-family model search, calibration- and fairness-aware
   ranking, and advisory-only governance (`rustclinica_engine::automl`, ADR 0019):
   * **Leakage-safe search:** shared cleaning (`default_rules_for`, duplicate removal,

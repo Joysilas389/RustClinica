@@ -1326,3 +1326,111 @@ export interface AutoMlReport {
   results_sha256: string;
 }
 
+// ---- Clinical Imaging (crates/rustclinica-imaging, crates/rustclinica-engine/src/imaging.rs, ADR 0020) ----
+export interface RoiBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ClinicalImage {
+  id: string;
+  modality: string;
+  label?: string | null;
+  width: number;
+  height: number;
+  pixel_spacing_mm: [number, number];
+  pixels: number[];
+  roi?: RoiBox | null;
+}
+
+export interface ImagingSpec {
+  histogram_bins: number;
+  glcm_levels: number;
+  min_snr_db: number;
+  max_clip_fraction: number;
+  min_sharpness: number;
+}
+
+export type QcStatus = 'pass' | 'warn' | 'fail';
+
+export interface ImageQc {
+  snr_db: number;
+  cnr: number;
+  dynamic_range: number;
+  clipped_low_fraction: number;
+  clipped_high_fraction: number;
+  sharpness: number;
+  status: QcStatus;
+  flags: string[];
+}
+
+export interface HistogramBin {
+  low: number;
+  high: number;
+  count: number;
+  proportion: number;
+}
+
+export interface FirstOrderFeatures {
+  n_pixels: number;
+  mean: number;
+  sd: number;
+  min: number;
+  max: number;
+  median: number;
+  iqr: number;
+  p10: number;
+  p90: number;
+  skewness: number;
+  kurtosis: number;
+  energy: number;
+  entropy: number;
+  histogram: HistogramBin[];
+}
+
+export interface GlcmFeatures {
+  levels: number;
+  contrast: number;
+  dissimilarity: number;
+  homogeneity: number;
+  asm: number;
+  energy: number;
+  correlation: number;
+}
+
+export interface ImageAnalysis {
+  id: string;
+  modality: string;
+  label?: string | null;
+  width: number;
+  height: number;
+  pixel_spacing_mm: [number, number];
+  roi?: RoiBox | null;
+  qc: ImageQc;
+  first_order: FirstOrderFeatures;
+  glcm: GlcmFeatures;
+}
+
+export interface ImagingResult {
+  n_images: number;
+  n_pass: number;
+  n_warn: number;
+  n_fail: number;
+  pass_rate: number;
+  images: ImageAnalysis[];
+  radiomics_csv: string;
+  warnings: string[];
+}
+
+export interface ImagingReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  input_sha256: string;
+  spec: ImagingSpec;
+  result: ImagingResult;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}
