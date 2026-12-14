@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { fmt } from '../lib/format';
+import type { EventKind, LandmarkStatus, Risk, TimelineResult, TimelineTrack } from '../lib/types';
 
 // Hand-built responsive SVG charts (viewBox-based, so they never overflow their card).
 // One series per chart in the reference blue; reference lines in neutral gray.
@@ -1801,6 +1802,497 @@ export function GroupTrajectoryChart({ groups, xLabel, yLabel, label }: { groups
           </g>
         );
       })}
+    </svg>
+  );
+}
+
+const TIMELINE_RISK_FILL: Record<Risk, string> = {
+  low: '#e6f5ec',
+  low_medium: '#fef4d6',
+  medium: '#fde3c2',
+  high: '#fbd5d4',
+};
+const TIMELINE_RISK_STROKE: Record<Risk, string> = {
+  low: '#2f9e5f',
+  low_medium: '#d98a00',
+  medium: '#e67300',
+  high: '#d64541',
+};
+const TIMELINE_RISK_LABEL: Record<Risk, string> = {
+  low: 'Low',
+  low_medium: 'Low-Med',
+  medium: 'Medium',
+  high: 'High',
+};
+const EVENT_KIND_COLOR: Record<EventKind, string> = {
+  event: '#d64541',
+  intervention: '#257de0',
+  state_change: '#6a4ce2',
+};
+const LANDMARK_STATUS_COLOR: Record<LandmarkStatus, string> = {
+  at_risk_event: '#d64541',
+  at_risk_event_free: '#2f9e5f',
+  at_risk_censored: '#8796a8',
+  event_before_landmark: '#d98a00',
+  not_yet_observed: '#b0bac5',
+  no_event_column: '#8796a8',
+};
+
+function nearestByTime<T extends { time_hours: number }>(items: T[], t: number): T | null {
+  if (!items.length) return null;
+  let best = items[0];
+  let bestDist = Math.abs(best.time_hours - t);
+  for (let i = 1; i < items.length; i++) {
+    const d = Math.abs(items[i].time_hours - t);
+    if (d < bestDist) {
+      best = items[i];
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * Stacked multi-lane clinical timeline for one patient sharing a single time x-axis:
+ * NEWS2 risk strip, vital-sign small multiples, laboratory small multiples (each with its
+ * own y-scale, shaded adult reference range, PELT change points and mean segments), and an
+ * events/landmarks lane. Mouse hover drives a synchronized vertical crosshair across all lanes.
+ */
+export function PatientTimelineChart({
+  result,
+  window: timeWindow,
+  visibleColumns,
+  label,
+}: {
+  result: TimelineResult;
+  window?: [number, number] | null;
+  visibleColumns?: string[];
+  label?: string;
+}) {
+  const [hoverHour, setHoverHour] = useState<number | null>(null);
+  const [hoverY, setHoverY] = useState<number>(60);
+
+  const rawMin = timeWindow ? timeWindow[0] : result.first_hours;
+  const rawMax = timeWindow ? timeWindow[1] : result.last_hours;
+  const tMin = Math.min(rawMin, rawMax);
+  const tMax = Math.max(rawMin, rawMax) <= tMin ? tMin + 1 : Math.max(rawMin, rawMax);
+  const span = tMax - tMin;
+
+  const visibleSet = visibleColumns ? new Set(visibleColumns) : null;
+  const allTracks = result.tracks.filter((tr) => (!visibleSet || visibleSet.has(tr.column)) && tr.points.length > 0);
+  const vitalTracks = allTracks.filter((tr) => tr.role === 'vital');
+  const labTracks = allTracks.filter((tr) => tr.role === 'lab');
+  const orderedTracks: TimelineTrack[] = [...vitalTracks, ...labTracks];
+
+  const ewsPoints = result.ews.filter((p) => p.time_hours >= tMin - 1e-9 && p.time_hours <= tMax + 1e-9);
+  const hasEws = result.ews.length > 0;
+  const visibleEvents = result.events.filter((e) => e.time_hours >= tMin - 1e-9 && e.time_hours <= tMax + 1e-9);
+  const visibleLandmarks = result.landmarks.filter((lm) => lm.landmark_hours <= tMax && lm.landmark_hours + lm.horizon_hours >= tMin);
+  const hasEventsLane = result.events.length > 0 || result.landmarks.length > 0;
+
+  if (!hasEws && orderedTracks.length === 0 && !hasEventsLane) {
+    return <p className="small text-body-secondary mb-0">No tracks, early-warning scores, or events to plot for this patient.</p>;
+  }
+
+  const width = 720;
+  const left = 112;
+  const right = 18;
+  const top = 34;
+  const bottom = 38;
+  const pw = width - left - right;
+  const laneGap = 12;
+  const ewsH = 62;
+  const trackH = 74;
+  const eventsH = 56;
+
+  // Compute vertical layout of every lane.
+  let cursor = top;
+  const ewsLane = hasEws ? { y: cursor, h: ewsH } : null;
+  if (ewsLane) cursor += ewsH + laneGap;
+
+  const trackLanes = orderedTracks.map((tr) => {
+    const lane = { track: tr, y: cursor, h: trackH };
+    cursor += trackH + laneGap;
+    return lane;
+  });
+
+  const eventsLane = hasEventsLane ? { y: cursor, h: eventsH } : null;
+  if (eventsLane) cursor += eventsH + laneGap;
+
+  const plotBottom = cursor - laneGap;
+  const height = plotBottom + bottom;
+
+  const X = (h: number) => left + ((h - tMin) / span) * pw;
+  const xTicks = linearAxis(tMin, tMax).filter((t) => t >= tMin - 1e-9 && t <= tMax + 1e-9);
+
+  // Categorical palette assignments in fixed order, never cycled.
+  const vitalColor = CATEGORICAL[0];
+  const labColor = CATEGORICAL[2];
+  const shiftColor = CATEGORICAL[6];
+
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (r.width <= 0) return;
+    const fx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    const fy = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    setHoverHour(tMin + fx * span);
+    setHoverY(top + fy * (plotBottom - top));
+  };
+
+  const ewsMax = Math.max(10, (result.peak_news2 ?? 0) + 1);
+  const nearestEws = hoverHour !== null && ewsPoints.length > 0 ? nearestByTime(ewsPoints, hoverHour) : null;
+  const nearbyEvents = hoverHour !== null
+    ? visibleEvents.filter((ev) => Math.abs(ev.time_hours - hoverHour) <= Math.max(span * 0.04, 0.5))
+    : [];
+
+  // Precompute lane scales so both rendering and hover overlay share exact coordinates.
+  const laneModels = trackLanes.map(({ track, y, h }) => {
+    const pts = track.points.filter((p) => p.time_hours >= tMin - 1e-9 && p.time_hours <= tMax + 1e-9);
+    const ref = track.reference_range;
+    const vals = pts.map((p) => p.value);
+    if (ref) {
+      vals.push(ref.low, ref.high);
+    }
+    let y0 = vals.length ? Math.min(...vals) : 0;
+    let y1 = vals.length ? Math.max(...vals) : 1;
+    if (y1 - y0 < 1e-9) {
+      y0 -= 1;
+      y1 += 1;
+    }
+    const pad = (y1 - y0) * 0.1;
+    y0 -= pad;
+    y1 += pad;
+    const Y = (v: number) => y + 8 + (1 - (v - y0) / (y1 - y0)) * (h - 16);
+    const nearest = hoverHour !== null && pts.length > 0 ? nearestByTime(pts, hoverHour) : null;
+    const color = track.role === 'vital' ? vitalColor : labColor;
+    return { track, y, h, pts, y0, y1, Y, nearest, color };
+  });
+
+  // Compute tooltip box height dynamically based on number of displayed rows.
+  const tooltipLines = 1 + (nearestEws ? 1 : 0) + laneModels.filter((m) => m.nearest).length + Math.min(nearbyEvents.length, 3);
+  const tooltipW = 204;
+  const tooltipH = Math.min(plotBottom - top, 18 + tooltipLines * 14.5 + 10);
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="viz"
+      role="img"
+      aria-label={label ?? `Clinical timeline for patient ${result.patient_id}`}
+    >
+      {/* Top legend */}
+      <g className="viz-label">
+        <line x1={left} x2={left + 14} y1={13} y2={13} stroke={vitalColor} strokeWidth={2} />
+        <text x={left + 18} y={17}>Vitals</text>
+
+        <line x1={left + 64} x2={left + 78} y1={13} y2={13} stroke={labColor} strokeWidth={2} />
+        <text x={left + 82} y={17}>Labs</text>
+
+        <rect x={left + 122} y={8} width={12} height={10} rx={2} fill="#2f9e5f" fillOpacity={0.18} stroke="#2f9e5f" strokeOpacity={0.45} strokeWidth={0.8} />
+        <text x={left + 138} y={17}>Ref. range</text>
+
+        <circle cx={left + 206} cy={13} r={3.5} fill="var(--viz-surface)" stroke="#d64541" strokeWidth={1.8} />
+        <text x={left + 214} y={17}>Out of range</text>
+
+        <line x1={left + 292} x2={left + 306} y1={13} y2={13} stroke={shiftColor} strokeWidth={1.4} strokeDasharray="3 2" />
+        <text x={left + 310} y={17}>PELT shift</text>
+
+        <polygon points={`${left + 378},9 ${left + 382},13 ${left + 378},17 ${left + 374},13`} fill="#d64541" />
+        <text x={left + 386} y={17}>Event</text>
+
+        <rect x={left + 428} y={10} width={7} height={7} rx={1} fill="#257de0" />
+        <text x={left + 439} y={17}>Intervention</text>
+      </g>
+
+      {/* Shared vertical time grid */}
+      <g className="viz-axis">
+        {xTicks.map((t) => (
+          <line key={`xg-${t}`} x1={X(t)} x2={X(t)} y1={top} y2={plotBottom} className="viz-grid" />
+        ))}
+      </g>
+
+      {/* Full-height event vertical guide lines spanning all lanes */}
+      {visibleEvents.map((ev, i) => {
+        const ex = X(ev.time_hours);
+        const col = EVENT_KIND_COLOR[ev.kind];
+        return (
+          <line
+            key={`evg-${i}`}
+            x1={ex}
+            x2={ex}
+            y1={top}
+            y2={plotBottom}
+            stroke={col}
+            strokeOpacity={ev.kind === 'event' ? 0.45 : 0.25}
+            strokeWidth={ev.kind === 'event' ? 1.2 : 0.9}
+            strokeDasharray={ev.kind === 'event' ? '4 2' : '2 3'}
+          />
+        );
+      })}
+
+      {/* Lane 1: NEWS2 Risk Band Strip */}
+      {ewsLane && (() => {
+        const { y, h } = ewsLane;
+        const Y = (v: number) => y + 8 + (1 - v / ewsMax) * (h - 16);
+        const scored = ewsPoints.filter((p) => p.news2 !== null && p.news2 !== undefined);
+        const pathD = scored.map((p, i) => `${i ? 'L' : 'M'}${X(p.time_hours).toFixed(1)},${Y(p.news2!).toFixed(1)}`).join('');
+        let lastLabelX = -1e9;
+        return (
+          <g>
+            <rect x={left} y={y} width={pw} height={h} rx={4} fill="#fafbfd" stroke="var(--bs-border-color, #e2e7ef)" strokeWidth={0.8} />
+            {/* Risk band cells */}
+            {ewsPoints.map((p, i) => {
+              const xStart = i === 0 ? left : X((ewsPoints[i - 1].time_hours + p.time_hours) / 2);
+              const xEnd = i === ewsPoints.length - 1 ? left + pw : X((p.time_hours + ewsPoints[i + 1].time_hours) / 2);
+              const cx0 = Math.max(left, Math.min(left + pw, xStart));
+              const cx1 = Math.max(cx0, Math.min(left + pw, xEnd));
+              const fill = p.risk ? TIMELINE_RISK_FILL[p.risk] : '#f1f3f6';
+              return <rect key={`eb-${i}`} x={cx0} y={y + 1} width={Math.max(1, cx1 - cx0)} height={h - 2} fill={fill} fillOpacity={0.72} />;
+            })}
+            {/* Lane label & y-axis ticks */}
+            <text x={left - 8} y={y + 24} textAnchor="end" className="viz-label" style={{ fontWeight: 600 }}>NEWS2</text>
+            <text x={left - 8} y={y + 37} textAnchor="end" className="viz-axis">
+              {result.peak_news2 !== null && result.peak_news2 !== undefined ? `peak ${result.peak_news2}` : 'risk strip'}
+            </text>
+            <text x={left - 8} y={y + 13} textAnchor="end" className="viz-axis">{ewsMax}</text>
+            <text x={left - 8} y={y + h - 4} textAnchor="end" className="viz-axis">0</text>
+            {/* NEWS2 score polyline + dots */}
+            {scored.length > 1 && <path d={pathD} fill="none" stroke="#1f2d3d" strokeWidth={1.6} strokeLinejoin="round" />}
+            {scored.map((p, i) => {
+              const cx = X(p.time_hours);
+              const cy = Y(p.news2!);
+              const col = p.risk ? TIMELINE_RISK_STROKE[p.risk] : '#5b6b7c';
+              const showScore = cx - lastLabelX >= 20;
+              if (showScore) lastLabelX = cx;
+              return (
+                <g key={`ep-${i}`}>
+                  {p.any_red_score && <circle cx={cx} cy={cy} r={5.5} fill="none" stroke="#d64541" strokeWidth={1.4} />}
+                  <circle cx={cx} cy={cy} r={3} fill={col} stroke="var(--viz-surface)" strokeWidth={1} />
+                  {showScore && (
+                    <text x={cx} y={Math.max(y + 11, cy - 6)} textAnchor="middle" className="viz-axis" style={{ fill: '#191919', fontWeight: 600 }}>
+                      {p.news2}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+            {/* Active hovered NEWS2 dot */}
+            {nearestEws && nearestEws.news2 !== null && nearestEws.news2 !== undefined && (
+              <circle cx={X(nearestEws.time_hours)} cy={Y(nearestEws.news2)} r={5.5} fill={nearestEws.risk ? TIMELINE_RISK_STROKE[nearestEws.risk] : '#1f2d3d'} stroke="var(--viz-surface)" strokeWidth={2} />
+            )}
+          </g>
+        );
+      })()}
+
+      {/* Lanes 2 & 3: Vitals and Labs small multiples */}
+      {laneModels.map(({ track, y, h, pts, y0, y1, Y, nearest, color }) => {
+        const ref = track.reference_range;
+        const pathD = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.time_hours).toFixed(1)},${Y(p.value).toFixed(1)}`).join('');
+        const shortName = track.column.length > 14 ? `${track.column.slice(0, 13)}…` : track.column;
+        const refTop = ref ? Math.max(y + 2, Math.min(y + h - 2, Y(ref.high))) : null;
+        const refBot = ref ? Math.max(y + 2, Math.min(y + h - 2, Y(ref.low))) : null;
+        return (
+          <g key={track.column}>
+            <rect x={left} y={y} width={pw} height={h} rx={4} fill="#ffffff" stroke="var(--bs-border-color, #e2e7ef)" strokeWidth={0.8} />
+            {/* Shaded reference range band */}
+            {ref && refTop !== null && refBot !== null && refBot > refTop && (
+              <g>
+                <rect x={left + 1} y={refTop} width={pw - 2} height={refBot - refTop} fill="#2f9e5f" fillOpacity={0.09} />
+                <line x1={left} x2={left + pw} y1={refTop} y2={refTop} stroke="#2f9e5f" strokeOpacity={0.35} strokeDasharray="3 3" strokeWidth={0.8} />
+                <line x1={left} x2={left + pw} y1={refBot} y2={refBot} stroke="#2f9e5f" strokeOpacity={0.35} strokeDasharray="3 3" strokeWidth={0.8} />
+              </g>
+            )}
+            {/* Subtle horizontal mean segments */}
+            {track.segments.map((seg, i) => {
+              const sx0 = Math.max(left, X(Math.max(tMin, seg.start_hours)));
+              const sx1 = Math.min(left + pw, X(Math.min(tMax, seg.end_hours)));
+              if (sx1 <= sx0) return null;
+              const sy = Y(seg.mean);
+              return (
+                <line key={`seg-${i}`} x1={sx0} x2={sx1} y1={sy} y2={sy} stroke={color} strokeOpacity={0.35} strokeWidth={1.4} strokeDasharray="4 2" />
+              );
+            })}
+            {/* PELT change points */}
+            {track.change_points_hours
+              .filter((cp) => cp >= tMin && cp <= tMax)
+              .map((cp, i) => {
+                const cx = X(cp);
+                return (
+                  <g key={`cp-${i}`}>
+                    <line x1={cx} x2={cx} y1={y + 1} y2={y + h - 1} stroke={shiftColor} strokeDasharray="3 2" strokeWidth={1.1} strokeOpacity={0.75} />
+                    <polygon points={`${cx},${y + 2} ${cx + 3},${y + 6} ${cx},${y + 10} ${cx - 3},${y + 6}`} fill={shiftColor} />
+                  </g>
+                );
+              })}
+            {/* Lane title, unit & min/max ticks */}
+            <text x={left - 8} y={y + 29} textAnchor="end" className="viz-label" style={{ fontWeight: 600 }}>{shortName}</text>
+            <text x={left - 8} y={y + 42} textAnchor="end" className="viz-axis">
+              {ref?.unit ? ref.unit : track.role === 'vital' ? 'vital' : 'lab'}
+            </text>
+            <text x={left - 8} y={y + 12} textAnchor="end" className="viz-axis">{tick(y1)}</text>
+            <text x={left - 8} y={y + h - 4} textAnchor="end" className="viz-axis">{tick(y0)}</text>
+            {/* Solid data line */}
+            {pts.length > 1 && <path d={pathD} fill="none" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />}
+            {/* Data points with out-of-range highlight rings */}
+            {pts.map((p, i) => {
+              const cx = X(p.time_hours);
+              const cy = Y(p.value);
+              const isHigh = p.flag === 'high';
+              const isLow = p.flag === 'low';
+              return (
+                <g key={`pt-${i}`}>
+                  {(isHigh || isLow) && (
+                    <circle cx={cx} cy={cy} r={5} fill="none" stroke={isHigh ? '#d64541' : '#d98a00'} strokeWidth={1.6} />
+                  )}
+                  <circle cx={cx} cy={cy} r={pts.length > 40 ? 2 : 2.8} fill={isHigh ? '#d64541' : isLow ? '#d98a00' : color} stroke="var(--viz-surface)" strokeWidth={0.8} />
+                </g>
+              );
+            })}
+            {/* Highlighted dot for synchronized crosshair */}
+            {nearest && (
+              <circle
+                cx={X(nearest.time_hours)}
+                cy={Y(nearest.value)}
+                r={5.2}
+                fill={nearest.flag === 'high' ? '#d64541' : nearest.flag === 'low' ? '#d98a00' : color}
+                stroke="var(--viz-surface)"
+                strokeWidth={2}
+              />
+            )}
+          </g>
+        );
+      })}
+
+      {/* Lane 4: Events & Landmarks */}
+      {eventsLane && (() => {
+        const { y, h } = eventsLane;
+        const evY = y + 18;
+        const lmY = y + 40;
+        let lastEvLabelX = -1e9;
+        return (
+          <g>
+            <rect x={left} y={y} width={pw} height={h} rx={4} fill="#fafbfd" stroke="var(--bs-border-color, #e2e7ef)" strokeWidth={0.8} />
+            <text x={left - 8} y={y + 22} textAnchor="end" className="viz-label" style={{ fontWeight: 600 }}>Events</text>
+            <text x={left - 8} y={y + 38} textAnchor="end" className="viz-axis">&amp; landmarks</text>
+
+            {/* Landmark horizon spans */}
+            {visibleLandmarks.map((lm, i) => {
+              const x0 = Math.max(left, X(Math.max(tMin, lm.landmark_hours)));
+              const x1 = Math.min(left + pw, X(Math.min(tMax, lm.landmark_hours + lm.horizon_hours)));
+              const col = LANDMARK_STATUS_COLOR[lm.status];
+              return (
+                <g key={`lm-${i}`}>
+                  <line x1={x0} x2={Math.max(x0 + 2, x1)} y1={lmY} y2={lmY} stroke={col} strokeWidth={4} strokeOpacity={0.3} strokeLinecap="round" />
+                  <line x1={x0} x2={x0} y1={lmY - 6} y2={lmY + 6} stroke={col} strokeWidth={2} />
+                  <text x={x0 + 3} y={lmY - 4} className="viz-axis" style={{ fill: col }}>L{tick(lm.landmark_hours)}h</text>
+                </g>
+              );
+            })}
+
+            {/* Event markers */}
+            {visibleEvents.map((ev, i) => {
+              const cx = X(ev.time_hours);
+              const col = EVENT_KIND_COLOR[ev.kind];
+              const showLabel = cx - lastEvLabelX >= 82;
+              if (showLabel) lastEvLabelX = cx;
+              const shortLbl = ev.label.length > 14 ? `${ev.label.slice(0, 13)}…` : ev.label;
+              return (
+                <g key={`ev-${i}`}>
+                  {ev.kind === 'event' ? (
+                    <polygon points={`${cx},${evY - 5} ${cx + 5},${evY} ${cx},${evY + 5} ${cx - 5},${evY}`} fill={col} stroke="var(--viz-surface)" strokeWidth={1} />
+                  ) : ev.kind === 'intervention' ? (
+                    <rect x={cx - 4} y={evY - 4} width={8} height={8} rx={1.5} fill={col} stroke="var(--viz-surface)" strokeWidth={1} />
+                  ) : (
+                    <circle cx={cx} cy={evY} r={4} fill={col} stroke="var(--viz-surface)" strokeWidth={1} />
+                  )}
+                  {showLabel && (
+                    <text
+                      x={cx > left + pw - 64 ? cx - 4 : cx}
+                      y={evY - 7}
+                      textAnchor={cx > left + pw - 64 ? 'end' : 'start'}
+                      className="viz-axis"
+                      style={{ fill: col }}
+                    >
+                      {shortLbl}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        );
+      })()}
+
+      {/* Shared bottom x-axis */}
+      <g className="viz-axis">
+        <line x1={left} x2={left + pw} y1={plotBottom} y2={plotBottom} stroke="var(--viz-axis)" />
+        {xTicks.map((t) => (
+          <g key={`xt-${t}`}>
+            <line x1={X(t)} x2={X(t)} y1={plotBottom} y2={plotBottom + 4} stroke="var(--viz-axis)" />
+            <text x={X(t)} y={plotBottom + 16} textAnchor="middle">{tick(t)} h</text>
+          </g>
+        ))}
+        <text x={left + pw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">
+          Time (hours)
+        </text>
+      </g>
+
+      {/* Synchronized full-height crosshair and unified foreignObject tooltip */}
+      {hoverHour !== null && (() => {
+        const cx = X(hoverHour);
+        const placeLeft = cx > left + pw * 0.58;
+        const tx = placeLeft ? Math.max(left + 4, cx - tooltipW - 10) : Math.min(left + pw - tooltipW - 4, cx + 10);
+        const ty = Math.max(top + 2, Math.min(hoverY - tooltipH / 2, plotBottom - tooltipH - 2));
+        return (
+          <g pointerEvents="none">
+            <line x1={cx} x2={cx} y1={top} y2={plotBottom} className="viz-crosshair" />
+            <foreignObject x={tx} y={ty} width={tooltipW} height={tooltipH} pointerEvents="none">
+              <div className="viz-tooltip">
+                <div className="fw-semibold">
+                  t = {hoverHour.toFixed(1)} h
+                  {nearestEws?.timestamp ? ` · ${nearestEws.timestamp}` : ''}
+                </div>
+                {nearestEws && (
+                  <div>
+                    NEWS2: <b>{nearestEws.news2 ?? '—'}</b>
+                    {nearestEws.risk ? ` (${TIMELINE_RISK_LABEL[nearestEws.risk]})` : ''}
+                    {nearestEws.qsofa !== null && nearestEws.qsofa !== undefined ? ` · qSOFA ${nearestEws.qsofa}` : ''}
+                  </div>
+                )}
+                {laneModels.map((m) => {
+                  if (!m.nearest) return null;
+                  const flagTag = m.nearest.flag === 'high' ? ' HIGH' : m.nearest.flag === 'low' ? ' LOW' : '';
+                  const flagColor = m.nearest.flag === 'high' ? '#d64541' : m.nearest.flag === 'low' ? '#d98a00' : undefined;
+                  return (
+                    <div key={m.track.column}>
+                      <span>{m.track.column}: </span>
+                      <b>{fmt(m.nearest.value, 3)}</b>
+                      {m.track.reference_range?.unit ? ` ${m.track.reference_range.unit}` : ''}
+                      {flagTag && <span style={{ color: flagColor, fontWeight: 700 }}>{flagTag}</span>}
+                    </div>
+                  );
+                })}
+                {nearbyEvents.slice(0, 3).map((ev, i) => (
+                  <div key={`tev-${i}`} style={{ color: EVENT_KIND_COLOR[ev.kind], fontWeight: 600 }}>
+                    ● {ev.label} ({ev.time_hours.toFixed(1)} h)
+                  </div>
+                ))}
+              </div>
+            </foreignObject>
+          </g>
+        );
+      })()}
+
+      {/* Transparent interaction overlay for smooth synchronized hover across all lanes */}
+      <rect
+        x={left}
+        y={top}
+        width={pw}
+        height={Math.max(1, plotBottom - top)}
+        fill="transparent"
+        onMouseMove={onMove}
+        onMouseLeave={() => setHoverHour(null)}
+      />
     </svg>
   );
 }

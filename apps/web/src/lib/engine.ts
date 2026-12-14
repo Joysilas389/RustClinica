@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { EwsReport, EwsSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { EwsReport, EwsSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -215,6 +215,26 @@ export const engine = {
   mixedMarkdown: (r: MixedReport) => textOrThrow(wasm.mixed_markdown(rawJson.get(r) ?? JSON.stringify(r))),
   mixedTableExport: (r: MixedReport, format: 'markdown' | 'html' | 'latex' | 'csv') =>
     textOrThrow(wasm.mixed_table_export(rawJson.get(r) ?? JSON.stringify(r), format)),
+  /** Patient timeline: detected specification for a longitudinal table (null when none fits). */
+  suggestTimeline: (d: DataInput): TimelineSpec | null => {
+    if (d.kind !== 'csv') return null;
+    try {
+      return parse<TimelineSpec>(wasm.suggest_timeline(d.text));
+    } catch {
+      return null;
+    }
+  },
+  /** Patient timeline: build a single-patient clinical timeline in Rust. */
+  analyzeTimeline: (d: DataInput, spec?: TimelineSpec) => {
+    const s = spec ? JSON.stringify(spec) : '';
+    const json = d.kind === 'csv' ? wasm.analyze_timeline(d.text, s) : wasm.analyze_timeline_parquet(d.bytes, s);
+    const r = parse<TimelineReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  timelineMarkdown: (r: TimelineReport) => textOrThrow(wasm.timeline_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  timelineTableExport: (r: TimelineReport, table: 'tracks' | 'events' | 'patients', format: TableFormat) =>
+    textOrThrow(wasm.timeline_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
   /** Sample size and power: solve a plan of calculations in Rust. */
   planPower: (calculations: PowerSpec[]) => {
     const json = wasm.plan_power(JSON.stringify({ calculations }));

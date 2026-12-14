@@ -30,6 +30,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/early-warning', icon: 'bi-activity', label: 'Early Warning', hint: 'NEWS2, qSOFA, patient trajectories and a monitoring audit' },
       { to: '/app/waveforms', icon: 'bi-soundwave', label: 'Signal Quality', hint: 'Window-by-window signal quality and waveform features for models' },
       { to: '/app/landmarks', icon: 'bi-signpost-2', label: 'Landmarks & Mixed Models', hint: 'Leakage-safe landmark datasets and mixed models of repeated measures' },
+      { to: '/app/timeline', icon: 'bi-person-lines-fill', label: 'Patient Timeline', hint: 'Single-patient course' },
     ],
   },
   {

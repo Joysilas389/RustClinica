@@ -327,13 +327,23 @@ export default function Waveforms() {
                                 <HBarChart items={reasonItems} label="Windows failing each quality rule" valueLabel="Windows" />
                               </Figure>
                             </div>
-                            <div className="col-lg-5">
+                            <div className="col-lg-5 min-w-0">
                               <h3 className="h6">Recordings</h3>
                               <TableButtons report={report} table="records" name="recordings" />
-                              <table className="table table-sm small mb-0 stat-figure">
-                                <thead><tr><th scope="col">Record</th><th scope="col">Seconds</th><th scope="col">Windows</th><th scope="col">All acceptable</th></tr></thead>
-                                <tbody>{recs.map((r) => <tr key={recName(r.record)}><td>{recName(r.record)}</td><td>{fmt(r.duration_s, 1)}</td><td>{r.windows}</td><td>{r.acceptable}</td></tr>)}</tbody>
-                              </table>
+                              <div className="table-responsive">
+                                <table className="table table-sm small mb-0 stat-figure">
+                                  <thead><tr><th scope="col">Record</th><th scope="col">Seconds</th><th scope="col">Windows</th><th scope="col">All acceptable</th><th scope="col">Timeline</th></tr></thead>
+                                  <tbody>{recs.map((r) => (
+                                    <tr key={recName(r.record)}>
+                                      <td>{recName(r.record)}</td>
+                                      <td>{fmt(r.duration_s, 1)}</td>
+                                      <td>{r.windows}</td>
+                                      <td>{r.acceptable}</td>
+                                      <td>{r.record ? <Link to={`/app/timeline?patient=${encodeURIComponent(r.record)}`} className="btn btn-link btn-sm p-0 text-nowrap">Timeline</Link> : '—'}</td>
+                                    </tr>
+                                  ))}</tbody>
+                                </table>
+                              </div>
                             </div>
                           </div>
                         )}
@@ -343,11 +353,16 @@ export default function Waveforms() {
                       <section className="card" aria-labelledby="wf-record">
                         <div className="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
                           <h2 className="h6 mb-0" id="wf-record"><i className="bi bi-activity me-2 text-primary" aria-hidden="true" />{recName(curRecord.record)}</h2>
-                          {recs.length > 1 && (
-                            <select className="form-select form-select-sm w-auto" aria-label="Recording" value={curRecord.record ?? ''} onChange={(e) => { setRecord(e.target.value || null); setSelected(null); }}>
-                              {recs.map((r) => <option key={recName(r.record)} value={r.record ?? ''}>{recName(r.record)}</option>)}
-                            </select>
-                          )}
+                          <div className="d-flex flex-wrap gap-2 align-items-center">
+                            {curRecord.record && (
+                              <Link to={`/app/timeline?patient=${encodeURIComponent(curRecord.record)}`} className="btn btn-sm btn-outline-primary"><i className="bi bi-person-lines-fill me-1" aria-hidden="true" />Timeline</Link>
+                            )}
+                            {recs.length > 1 && (
+                              <select className="form-select form-select-sm w-auto" aria-label="Recording" value={curRecord.record ?? ''} onChange={(e) => { setRecord(e.target.value || null); setSelected(null); }}>
+                                {recs.map((r) => <option key={recName(r.record)} value={r.record ?? ''}>{recName(r.record)}</option>)}
+                              </select>
+                            )}
+                          </div>
                         </div>
                         <div className="card-body">
                           <div className="row g-3">

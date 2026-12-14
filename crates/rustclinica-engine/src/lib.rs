@@ -19,6 +19,7 @@ pub mod power;
 pub mod sample;
 pub mod signing;
 pub mod statistics;
+pub mod timeline;
 pub mod validation;
 pub mod waveform;
 
@@ -44,6 +45,10 @@ pub use signing::{verify_record, RecordSignature, RecordSigner, SignatureCheck, 
 pub use statistics::{
     analyze, analyze_source, default_statistics_config, statistics_hash, statistics_markdown,
     StatisticsConfig, StatisticsReport,
+};
+pub use timeline::{
+    analyze_timeline_csv, analyze_timeline_source, suggest_timeline_source, timeline_hash,
+    timeline_report_markdown, TimelineReport, TIMELINE_SCHEMA_VERSION,
 };
 pub use validation::{validate_model, validate_model_source, ValidationReport};
 pub use waveform::{

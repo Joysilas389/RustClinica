@@ -183,6 +183,40 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     feature_columns, csv, study, markdown, table, audit_table}`, `MixedModel::{report, result,
     fixed, coefficient, variance_components, icc, group_effects, markdown, table}`,
     `inpatient_sample_dataset`.
+  Part 4, single-patient clinical timeline (`timeline`):
+  * `build_timeline(&Dataset, &TimelineSpec) -> (TimelineResult, steps)`; `TimelineSpec {patient,
+    time, time_unit, patient_id?, vitals, labs, events, states, ews?, landmark_times_hours,
+    landmark_horizon_hours (24), min_segment (4)}` with `TimelineSpec::detect`;
+    `reference_range_for(column, values) -> Option<ReferenceRange>`; `TrackRole: vital | lab`;
+    `RangeFlag: normal | low | high | unknown`; `ReferenceRange {low, high, unit, note}`;
+    `TrackPoint {time_hours, timestamp?, value, flag}`; `TrendSegment {start_hours, end_hours, n,
+    mean, sd, slope_per_hour?}`; `TimelineTrack {column, role, reference_range?, points, min?,
+    max?, last?, out_of_range, change_points_hours, segments}`; `EwsPoint {time_hours, timestamp?,
+    news2?, risk?, qsofa?, qsofa_high?, measured_components, any_red_score}`; `EventKind: event |
+    intervention | state_change`; `EventMarker {time_hours, timestamp?, column, label, kind}`;
+    `LandmarkStatus: at_risk_event | at_risk_event_free | at_risk_censored |
+    event_before_landmark | not_yet_observed | no_event_column`; `LandmarkContext {landmark_hours,
+    horizon_hours, at_risk, status, event_hours?, last_observation_hours?}`; `KeyValue {key,
+    value}`; `PatientSummary {patient_id, observations, first_hours, last_hours, span_hours,
+    peak_news2?, peak_risk?, event_count, out_of_range_count, baseline}`; `TimelineResult
+    {patient_id, n_patients, observations, first_hours, last_hours, span_hours, baseline, tracks,
+    ews, peak_news2?, peak_risk?, ews_slope_per_hour?, events, landmarks, patients, warnings}`;
+    `render_tracks`, `render_events`, `render_patients`, `timeline_markdown`. GlassBox step ids
+    `timeline_roster`, `timeline_tracks`, `timeline_context`, stage `longitudinal`.
+  * Engine (`rustclinica_engine::timeline`): `TIMELINE_SCHEMA_VERSION (1)`, `TimelineReport
+    {schema_version, engine_version, report_id, dataset_sha256, spec, result, trace,
+    results_sha256}`; `suggest_timeline_source`, `analyze_timeline_source`,
+    `analyze_timeline_csv`, `timeline_hash`, `timeline_report_markdown`.
+  * CLI: `timeline-spec <data>`, `timeline <data> [spec.json] [--patient ID]`,
+    `timeline-report <data> [spec.json] [--patient ID] [--format F]`.
+  * REST: `POST /api/v1/timeline` (`{csv | parquet_base64, spec?, patient_id?}` →
+    `TimelineReport`) and `POST /api/v1/timeline/report` (→ `text/markdown`).
+  * WASM: `suggest_timeline(csv)`, `analyze_timeline(csv, spec_json)`,
+    `analyze_timeline_parquet(bytes, spec_json)`, `timeline_markdown(report_json)`,
+    `timeline_table_export(report_json, "tracks" | "events" | "patients", format)`.
+  * Facade: `Study::{timeline_spec, timeline, timeline_with}`, `Timeline::{report, spec, result,
+    patient_id, patients, tracks, ews, events, landmarks, markdown, tracks_table, events_table,
+    patients_table}`.
 * **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
   * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
     null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with

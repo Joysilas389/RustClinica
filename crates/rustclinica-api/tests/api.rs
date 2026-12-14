@@ -711,3 +711,47 @@ async fn landmark_and_mixed_endpoints() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn timeline_endpoints() {
+    let csv = rustclinica_longitudinal::sample::inpatient_course_csv(40, 11);
+    let body = serde_json::json!({ "csv": csv }).to_string();
+    let (s, v, text) = call("POST", "/api/v1/timeline", "application/json", body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["result"]["n_patients"], 40);
+    assert!(!v["result"]["tracks"].as_array().unwrap().is_empty());
+    assert!(!v["result"]["landmarks"].as_array().unwrap().is_empty());
+    assert_eq!(v["trace"]["steps"].as_array().unwrap().len(), 4);
+
+    // Markdown report.
+    let (s, _, md) = call("POST", "/api/v1/timeline/report", "application/json", body).await;
+    assert_eq!(s, StatusCode::OK, "{md}");
+    assert!(md.starts_with("# Patient timeline report"), "{md}");
+    assert!(md.contains("Cohort patient roster"), "{md}");
+
+    // Explicit patient_id override.
+    let target_id = v["result"]["patients"][1]["patient_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (s, v2, text) = call(
+        "POST",
+        "/api/v1/timeline",
+        "application/json",
+        serde_json::json!({ "csv": csv, "patient_id": target_id }).to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v2["result"]["patient_id"], target_id);
+    assert_eq!(v2["spec"]["patient_id"], target_id);
+
+    // Invalid input -> 422 Unprocessable Entity.
+    let (s, _, _) = call(
+        "POST",
+        "/api/v1/timeline",
+        "application/json",
+        serde_json::json!({ "csv": "a,b\n1,2\n" }).to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

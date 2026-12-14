@@ -1122,3 +1122,133 @@ export interface MixedReport {
   trace: { steps: StepRecord[] };
   results_sha256: string;
 }
+
+export type TableFormat = 'markdown' | 'html' | 'latex' | 'csv';
+
+// Patient clinical timeline (crates/rustclinica-longitudinal/src/timeline.rs, crates/rustclinica-engine/src/timeline.rs).
+export type TrackRole = 'vital' | 'lab';
+export type RangeFlag = 'normal' | 'low' | 'high' | 'unknown';
+export type EventKind = 'event' | 'intervention' | 'state_change';
+export type LandmarkStatus =
+  | 'at_risk_event'
+  | 'at_risk_event_free'
+  | 'at_risk_censored'
+  | 'event_before_landmark'
+  | 'not_yet_observed'
+  | 'no_event_column';
+
+export interface TimelineSpec {
+  patient: string;
+  time: string;
+  time_unit: 'minutes' | 'hours' | 'days';
+  patient_id?: string | null;
+  vitals: string[];
+  labs: string[];
+  events: string[];
+  states: string[];
+  ews?: EwsSpec | null;
+  landmark_times_hours: number[];
+  landmark_horizon_hours: number;
+  min_segment: number;
+}
+export interface ReferenceRange {
+  low: number;
+  high: number;
+  unit: string;
+  note: string;
+}
+export interface TrackPoint {
+  time_hours: number;
+  timestamp?: string | null;
+  value: number;
+  flag: RangeFlag;
+}
+export interface TrendSegment {
+  start_hours: number;
+  end_hours: number;
+  n: number;
+  mean: number;
+  sd: number;
+  slope_per_hour?: number | null;
+}
+export interface TimelineTrack {
+  column: string;
+  role: TrackRole;
+  reference_range?: ReferenceRange | null;
+  points: TrackPoint[];
+  min?: number | null;
+  max?: number | null;
+  last?: number | null;
+  out_of_range: number;
+  change_points_hours: number[];
+  segments: TrendSegment[];
+}
+export interface EwsPoint {
+  time_hours: number;
+  timestamp?: string | null;
+  news2?: number | null;
+  risk?: Risk | null;
+  qsofa?: number | null;
+  qsofa_high?: boolean | null;
+  measured_components: number;
+  any_red_score: boolean;
+}
+export interface EventMarker {
+  time_hours: number;
+  timestamp?: string | null;
+  column: string;
+  label: string;
+  kind: EventKind;
+}
+export interface LandmarkContext {
+  landmark_hours: number;
+  horizon_hours: number;
+  at_risk: boolean;
+  status: LandmarkStatus;
+  event_hours?: number | null;
+  last_observation_hours?: number | null;
+}
+export interface KeyValue {
+  key: string;
+  value: string;
+}
+export interface PatientSummary {
+  patient_id: string;
+  observations: number;
+  first_hours: number;
+  last_hours: number;
+  span_hours: number;
+  peak_news2?: number | null;
+  peak_risk?: Risk | null;
+  event_count: number;
+  out_of_range_count: number;
+  baseline: KeyValue[];
+}
+export interface TimelineResult {
+  patient_id: string;
+  n_patients: number;
+  observations: number;
+  first_hours: number;
+  last_hours: number;
+  span_hours: number;
+  baseline: KeyValue[];
+  tracks: TimelineTrack[];
+  ews: EwsPoint[];
+  peak_news2?: number | null;
+  peak_risk?: Risk | null;
+  ews_slope_per_hour?: number | null;
+  events: EventMarker[];
+  landmarks: LandmarkContext[];
+  patients: PatientSummary[];
+  warnings: string[];
+}
+export interface TimelineReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  dataset_sha256: string;
+  spec: TimelineSpec;
+  result: TimelineResult;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}

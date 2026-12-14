@@ -30,6 +30,8 @@
 //! | POST | `/api/v1/landmark/dataset` | same | the landmark dataset (`text/csv`), ready for `/api/v1/run` |
 //! | POST | `/api/v1/mixed` | `{csv \| parquet_base64, spec?}` | `MixedReport`: linear mixed model for repeated measures (suggested from the columns when `spec` is omitted) |
 //! | POST | `/api/v1/mixed/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/timeline` | `{csv \| parquet_base64, spec?, patient_id?}` | `TimelineReport`: single-patient clinical timeline with tracks, EWS, events and landmark windows (auto-detected when `spec` is omitted) |
+//! | POST | `/api/v1/timeline/report` | same | the report as Markdown (`text/markdown`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -552,6 +554,55 @@ async fn mixed_report_handler(Json(req): Json<MixedRequest>) -> Result<Response,
 }
 
 #[derive(Deserialize)]
+struct TimelineRequest {
+    csv: Option<String>,
+    parquet_base64: Option<String>,
+    spec: Option<rustclinica_engine::timeline::TimelineSpec>,
+    patient_id: Option<String>,
+}
+
+fn run_timeline(req: TimelineRequest) -> Result<rustclinica_engine::TimelineReport, ApiError> {
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    let mut spec = req.spec;
+    if let Some(id) = req.patient_id {
+        let mut resolved = match spec {
+            Some(s) => s,
+            None => rustclinica_engine::suggest_timeline_source(input.source())
+                .map_err(unprocessable)?
+                .ok_or_else(|| {
+                    unprocessable(
+                        "no patient and time columns found; name them in the specification",
+                    )
+                })?,
+        };
+        resolved.patient_id = Some(id);
+        spec = Some(resolved);
+    }
+    rustclinica_engine::analyze_timeline_source(input.source(), spec.as_ref())
+        .map_err(unprocessable)
+}
+
+/// A single-patient clinical timeline with tracks, EWS, events, and landmark risk windows.
+async fn timeline_handler(
+    Json(req): Json<TimelineRequest>,
+) -> Result<Json<rustclinica_engine::TimelineReport>, ApiError> {
+    blocking(move || run_timeline(req).map(Json)).await
+}
+
+/// The same as a Markdown report (text/markdown).
+async fn timeline_report_handler(Json(req): Json<TimelineRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_timeline(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::timeline_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct EwsRequest {
     csv: Option<String>,
     parquet_base64: Option<String>,
@@ -806,6 +857,8 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/landmark/dataset", post(landmark_dataset_handler))
         .route("/api/v1/mixed", post(mixed_handler))
         .route("/api/v1/mixed/report", post(mixed_report_handler))
+        .route("/api/v1/timeline", post(timeline_handler))
+        .route("/api/v1/timeline/report", post(timeline_report_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
