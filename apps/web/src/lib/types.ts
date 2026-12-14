@@ -54,12 +54,15 @@ export interface PlausibilityRule {
   rationale: string;
 }
 
+export type Activation = 'relu' | 'gelu' | 'tanh';
+
 export type ModelConfig =
   | { type: 'logistic_regression'; l2: number; max_iter: number; tol: number }
   | { type: 'decision_tree'; max_depth: number; min_samples_leaf: number }
   | { type: 'elastic_net_logistic'; lambda: number; alpha: number; max_iter: number; tol: number }
   | { type: 'random_forest'; n_trees: number; max_depth: number; min_samples_leaf: number; max_features?: number; seed: number }
-  | { type: 'gradient_boosting'; n_estimators: number; learning_rate: number; max_depth: number; min_samples_leaf: number; subsample: number; seed: number };
+  | { type: 'gradient_boosting'; n_estimators: number; learning_rate: number; max_depth: number; min_samples_leaf: number; subsample: number; seed: number }
+  | { type: 'neural_net'; hidden_layers: number[]; activation: Activation; learning_rate: number; weight_decay: number; dropout: number; epochs: number; batch_size: number; patience: number; seed: number };
 
 export interface PipelineConfig {
   target: string;
@@ -251,7 +254,8 @@ export type TrainedModel =
   | { type: 'decision_tree'; root: unknown; max_depth: number; min_samples_leaf: number; n_features: number }
   | { type: 'elastic_net_logistic'; intercept: number; coefficients: number[]; lambda: number; alpha: number; iterations: number; converged: boolean; objective: number; selected: number }
   | { type: 'random_forest'; trees: unknown[]; max_features: number; n_features: number; oob_auroc: number | null; oob_rows: number }
-  | { type: 'gradient_boosting'; init: number; learning_rate: number; trees: unknown[]; n_features: number; training_log_loss: number[] };
+  | { type: 'gradient_boosting'; init: number; learning_rate: number; trees: unknown[]; n_features: number; training_log_loss: number[] }
+  | { type: 'neural_net'; layers: { weights: number[][]; bias: number[] }[]; activation: Activation; feature_names: string[]; epochs_run: number; best_epoch: number; train_loss: number; val_loss: number | null; n_params: number };
 
 export interface ExperimentRecord {
   schema_version: number;

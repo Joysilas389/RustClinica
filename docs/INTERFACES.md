@@ -18,12 +18,14 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 | `PreprocessConfig` | features | `{imputation: median|mean, add_missing_indicators, scaling: standardize|none}` | config → fit_transform |
 | `FittedPreprocessor` | features | config, transforms[], feature_names[] | fit_transform → record |
 | `DesignMatrix` | features | `{feature_names, rows, row_ids}` | fit_transform → ml |
-| `ModelConfig` | ml | `{type: logistic_regression, l2, max_iter, tol}`, `{type: elastic_net_logistic, lambda, alpha, max_iter, tol}`, `{type: decision_tree, max_depth, min_samples_leaf}`, `{type: random_forest, n_trees, max_depth, min_samples_leaf, max_features?, seed}` or `{type: gradient_boosting, n_estimators, learning_rate, max_depth, min_samples_leaf, subsample, seed}` | config → train |
-| `LocalExplanation` | explainability | `additive` (logistic models: βⱼxⱼ on log-odds), `path` (decision tree rules) or `path_attribution {scale, baseline, contributions, prediction, probability}` (tree ensembles; Saabas, exact sum, not Shapley) | engine → UI |
-| `TrainedModel` | ml | tagged LR coefficients or tree | train → explain, record |
+| `ModelConfig` | ml | `{type: logistic_regression, l2, max_iter, tol}`, `{type: elastic_net_logistic, lambda, alpha, max_iter, tol}`, `{type: decision_tree, max_depth, min_samples_leaf}`, `{type: random_forest, n_trees, max_depth, min_samples_leaf, max_features?, seed}`, `{type: gradient_boosting, n_estimators, learning_rate, max_depth, min_samples_leaf, subsample, seed}` or `{type: neural_net, hidden_layers, activation: relu|gelu|tanh, learning_rate, weight_decay, dropout, epochs, batch_size, patience, seed}` | config → train |
+| `Activation` | ml | `relu | gelu | tanh` (with `apply`, exact `derivative`) | `ModelConfig::NeuralNet`, `NeuralNet` |
+| `DenseLayer` | ml | `{weights: [[f64]], bias: [f64]}` (`in_dim`, `out_dim`, `n_params`) | `NeuralNet` |
+| `NeuralNet` | ml | `{layers: [DenseLayer], activation, feature_names, epochs_run, best_epoch, train_loss, val_loss?, n_params}` with `logit`, `input_gradient`, `integrated_gradients(xi, steps)` | `fit_neural_net` → `TrainedModel::NeuralNet`, explain |
+| `LocalExplanation` | explainability | `additive` (logistic models: βⱼxⱼ on log-odds), `path` (decision tree rules) or `path_attribution {scale, baseline, contributions, prediction, probability}` (tree ensembles: Saabas exact sum, not Shapley; neural nets: Integrated Gradients on `scale: "log_odds (integrated gradients)"`, 50 midpoint steps from zero baseline) | explain_instance → engine → UI |
+| `TrainedModel` | ml | tagged `logistic_regression`, `elastic_net_logistic`, `decision_tree`, `random_forest`, `gradient_boosting` or `neural_net` (`NeuralNet`) | train → explain, record |
 | `Evaluation` | ml | n, prevalence, threshold, auroc(+ci), confusion, sensitivity/specificity/ppv/npv/accuracy (Wilson), balanced_accuracy, f1, brier, calibration slope/intercept/in-the-large, calibration_bins, roc_curve | evaluate → UI |
 | `FeatureImportance` | explainability | `{feature, mean_decrease, sd_decrease, repeats}` | permutation → UI |
-| `LocalExplanation` | explainability | `{type: additive, intercept, contributions, log_odds, probability}` or `{type: path, rules, leaf_samples, probability}` | explain_instance → UI |
 | `CrossValidation` | engine | `{folds, results[{fold, train_rows, validation_rows, validation_positives, auroc, brier}], mean_auroc, sd_auroc, mean_brier, sd_brier}` | cv → record → UI |
 | `PipelineConfig` | engine | target, positive_label, features, id_columns, plausibility_rules, implausible_action, drop_duplicates, preprocess, test_fraction, seed, model, threshold, permutation_repeats, cv_folds (default 0 when absent), subgroups?, tuning? `{penalties}`, group_column? (all three omitted when unset; with group_column the split and folds keep each group's rows together) | UI/CLI → engine |
 | `Inspection` | engine | dataset_sha256, profile, quality, suggested_config | engine → UI |
@@ -39,9 +41,11 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 * **Rust** (`rustclinica`): `Study::from_csv | from_parquet | from_path`, builder methods that edit
   the `PipelineConfig` (`outcome`, `id_columns`, `features`, `drop_features`, `plausibility_rule`,
   `on_implausible`, `test_fraction`, `seed`, `cv_folds`, `threshold`, `subgroups`), then `inspect`,
-  `run(ModelConfig)`, `compare(Vec<ModelConfig>)`, `reproduce(&ExperimentRecord)`. `Experiment` wraps
-  an `ExperimentRecord` without changing it, so records from Rust, the CLI, the API and the browser
-  are interchangeable.
+  `run(ModelConfig)`, `compare(Vec<ModelConfig>)`, `reproduce(&ExperimentRecord)`; `Model::{logistic,
+  lasso, elastic_net, decision_tree, random_forest, gradient_boosting, neural_net, all}` (`Model::neural_net()`
+  returns `[32, 16]`, ReLU, AdamW `lr=0.01`, `weight_decay=1e-3`, `dropout=0.1`, `epochs=120`,
+  `batch_size=32`, `patience=15`, `seed=42`). `Experiment` wraps an `ExperimentRecord` without
+  changing it, so records from Rust, the CLI, the API and the browser are interchangeable.
 
 * **WebAssembly** (`rustclinica-wasm`): `engine_version()`, `sample_dataset()`, `inspect_dataset(csv)`,
   `suggest_config(csv)`, `run_experiment(csv, config_json)`, `reproduce_experiment(csv, record_json)`,

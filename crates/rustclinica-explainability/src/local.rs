@@ -127,6 +127,23 @@ pub fn explain_instance(
                 }
             }
         }
+        TrainedModel::NeuralNet(nn) => {
+            let (baseline, attrs, logit, probability) = nn.integrated_gradients(xi, 50);
+            let mut contributions: Vec<(String, f64)> = feature_names
+                .iter()
+                .cloned()
+                .zip(attrs)
+                .filter(|(_, c)| *c != 0.0)
+                .collect();
+            contributions.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+            LocalExplanation::PathAttribution {
+                scale: "log_odds (integrated gradients)".into(),
+                baseline,
+                contributions,
+                prediction: logit,
+                probability,
+            }
+        }
     }
 }
 // @glassbox:end explain_instance

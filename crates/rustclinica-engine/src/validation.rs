@@ -115,6 +115,7 @@ fn model_name(r: &ExperimentRecord) -> String {
         M::DecisionTree { .. } => "Decision tree",
         M::RandomForest { .. } => "Random forest",
         M::GradientBoosting { .. } => "Gradient boosting",
+        M::NeuralNet { .. } => "Neural network (MLP)",
     }
     .to_string()
 }

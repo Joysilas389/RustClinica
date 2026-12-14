@@ -63,6 +63,27 @@ function ModelSummary({ m, names }: { m: TrainedModel; names: string[] }) {
         </>
       );
     }
+    case 'neural_net': {
+      const widths = [m.feature_names.length, ...m.layers.map((l) => l.bias.length)].join(' → ');
+      const actLabel = m.activation === 'relu' ? 'ReLU' : m.activation === 'gelu' ? 'GELU' : 'tanh';
+      return (
+        <>
+          <div className="card-body small">
+            <p className="mb-2">
+              MLP architecture <span className="font-monospace">{widths}</span> ({actLabel} hidden activation, <strong>{m.n_params.toLocaleString()}</strong> parameters).
+            </p>
+            <p className="mb-2">
+              Ran <strong>{m.epochs_run}</strong> epochs (best weights from epoch <strong>{m.best_epoch}</strong>).
+            </p>
+            <p className="mb-0">
+              Train BCE loss <strong>{fmt(m.train_loss, 4)}</strong>
+              {m.val_loss !== null ? <> · internal validation BCE loss <strong>{fmt(m.val_loss, 4)}</strong></> : ' · no internal validation split (n < 40)'}.
+            </p>
+          </div>
+          {foot('Trained with AdamW, inverted dropout and stratified 15% internal validation early stopping. Local attributions use Integrated Gradients.')}
+        </>
+      );
+    }
   }
 }
 
@@ -159,8 +180,9 @@ export default function Explain() {
                     {ex.scale === 'probability'
                       ? <>Probability {fmt(ex.prediction)} = average-patient baseline {fmt(ex.baseline)} + the contributions below.</>
                       : <>Log-odds {fmt(ex.prediction)} = baseline {fmt(ex.baseline)} + the contributions below.</>}{' '}
-                    Each split on a feature along the trees' decision paths is credited with the change in prediction it caused (Saabas
-                    attribution). The sum is exact, but it is not a Shapley value.
+                    {m.type === 'neural_net'
+                      ? 'Feature attributions are computed by Integrated Gradients from the zero (average-patient) baseline along a straight-line path to the patient’s inputs.'
+                      : "Each split on a feature along the trees' decision paths is credited with the change in prediction it caused (Saabas attribution). The sum is exact, but it is not a Shapley value."}
                   </p>
                   <HBarChart items={ex.contributions.slice(0, 12).map(([n, v]) => ({ name: n, value: v }))} label={`Contribution to ${ex.scale === 'probability' ? 'probability' : 'log-odds'}`} valueLabel={`Contribution to ${ex.scale === 'probability' ? 'probability' : 'log-odds'}`} />
                 </>

@@ -39,6 +39,7 @@
 - [17. Signal quality and waveform features](tutorials/17-waveforms.md)
 - [18. Landmark datasets and mixed models](tutorials/18-landmarks-mixed.md)
 - [19. Patient timeline](tutorials/19-timeline.md)
+- [20. Clinical deep learning (MLP)](tutorials/20-deep-learning.md)
 
 # Guides
 

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../../lib/store';
 import { EmptyState, PageHeader } from '../../components/ui';
-import type { ColumnProfile, ModelConfig, PipelineConfig, SubgroupSpec } from '../../lib/types';
+import type { Activation, ColumnProfile, ModelConfig, PipelineConfig, SubgroupSpec } from '../../lib/types';
 import { download } from '../../lib/format';
 import { MODEL_FAMILIES, PENALTY_GRID } from '../../lib/models';
 
@@ -127,6 +127,50 @@ function ModelParams({ model, onChange }: { model: ModelConfig; onChange: (m: Mo
           <div className={col}><Num id="sub" label="Row subsample" value={model.subsample} step={0.1} min={0.1} max={1} onChange={(v) => onChange({ ...model, subsample: Math.max(0.1, Math.min(1, v)) })} /></div>
         </>
       );
+    case 'neural_net': {
+      const presets: { label: string; value: string; layers: number[] }[] = [
+        { label: '16 (compact, 1 hidden layer)', value: '16', layers: [16] },
+        { label: '32, 16 (default, 2 hidden layers)', value: '32,16', layers: [32, 16] },
+        { label: '64, 32 (wider, 2 hidden layers)', value: '64,32', layers: [64, 32] },
+        { label: '64, 32, 16 (3 hidden layers)', value: '64,32,16', layers: [64, 32, 16] },
+      ];
+      const currentKey = model.hidden_layers.join(',');
+      const hasCurrent = presets.some((p) => p.value === currentKey);
+      return (
+        <>
+          <div className={col}>
+            <label className="form-label small fw-semibold" htmlFor="nn-arch">Hidden layers</label>
+            <select
+              id="nn-arch"
+              className="form-select form-select-sm"
+              value={currentKey}
+              onChange={(e) => {
+                const chosen = presets.find((p) => p.value === e.target.value);
+                if (chosen) onChange({ ...model, hidden_layers: chosen.layers });
+              }}
+            >
+              {!hasCurrent && <option value={currentKey}>{model.hidden_layers.join(', ')} (custom)</option>}
+              {presets.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+            </select>
+            <div className="form-text">Units per hidden layer</div>
+          </div>
+          <div className={col}>
+            <label className="form-label small fw-semibold" htmlFor="nn-act">Activation</label>
+            <select id="nn-act" className="form-select form-select-sm" value={model.activation} onChange={(e) => onChange({ ...model, activation: e.target.value as Activation })}>
+              <option value="relu">ReLU</option>
+              <option value="gelu">GELU</option>
+              <option value="tanh">tanh</option>
+            </select>
+          </div>
+          <div className={col}><Num id="nn-lr" label="Learning rate" value={model.learning_rate} step={0.001} min={0.0001} max={1} onChange={(v) => onChange({ ...model, learning_rate: v })} help="AdamW step size" /></div>
+          <div className={col}><Num id="nn-wd" label="Weight decay" value={model.weight_decay} step={0.001} min={0} max={1} onChange={(v) => onChange({ ...model, weight_decay: Math.max(0, v) })} help="Decoupled L2 penalty" /></div>
+          <div className={col}><Num id="nn-drop" label="Dropout" value={model.dropout} step={0.05} min={0} max={0.85} onChange={(v) => onChange({ ...model, dropout: Math.max(0, Math.min(0.89, v)) })} help="Fraction dropped (0 to < 0.9)" /></div>
+          <div className={col}><Num id="nn-ep" label="Max epochs" value={model.epochs} min={1} max={1000} onChange={(v) => onChange({ ...model, epochs: Math.max(1, Math.min(1000, Math.floor(v))) })} /></div>
+          <div className={col}><Num id="nn-bs" label="Batch size" value={model.batch_size} min={1} max={512} onChange={(v) => onChange({ ...model, batch_size: Math.max(1, Math.min(512, Math.floor(v))) })} /></div>
+          <div className={col}><Num id="nn-pat" label="Early-stopping patience" value={model.patience} min={0} max={200} onChange={(v) => onChange({ ...model, patience: Math.max(0, Math.min(200, Math.floor(v))) })} help="Epochs without val loss improvement" /></div>
+        </>
+      );
+    }
   }
 }
 

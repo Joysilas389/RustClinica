@@ -166,6 +166,7 @@ pub mod prelude {
     pub use rustclinica_longitudinal::{
         EwsSpec, LandmarkSpec, Risk, SignalKind, Spo2Scale, TimelineSpec, WaveformSpec,
     };
+    pub use rustclinica_ml::Activation;
     pub use rustclinica_quality::{ImplausibleAction, Severity};
     pub use rustclinica_stats::analysis::{
         AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,

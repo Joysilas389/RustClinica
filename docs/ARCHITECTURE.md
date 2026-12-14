@@ -92,9 +92,10 @@ and reviewed against the Chief Architect's contracts before integration.
 | 05 Data Quality | `rustclinica-quality` assess/clean, plausibility rules | Done |
 | 07 Preprocessing & Features | `rustclinica-features` split/impute/encode/scale | Done |
 | 08 Statistical Computing | descriptive stats, Wilson, Hanley–McNeil, calibration; Statistical Studio parts 1–6 (`rustclinica-stats`: tests, Table 1, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing, plans, exports) | Parts 1–6 done (Phase 3) |
-| 09 Classical ML | logistic regression (IRLS), CART | Done |
+| 09 Classical ML | logistic regression (IRLS), elastic net, CART, random forest, gradient boosting | Done |
+| 10 Clinical Deep Learning | `rustclinica-ml::neural_net`: deterministic tabular MLP (AdamW, inverted dropout, stratified early stopping) and Integrated Gradients local attribution (ADR 0018) | Tabular MLP done (Phase 3) |
 | 12–13 Longitudinal and Signal Intelligence | `rustclinica-longitudinal`: NEWS2, qSOFA, vital-sign trajectories, monitoring audit; signal quality indices and windowed waveform features; landmark datasets; single-patient clinical timeline (ADR 0017); mixed models in `rustclinica-stats` | Parts 1–4 done (Phase 3) |
-| 15 Explainable AI | permutation importance, local explanations | Done |
+| 15 Explainable AI | permutation importance, local explanations (additive, tree path, Saabas, Integrated Gradients) | Done |
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
 | 21 Workflow | `rustclinica-engine` pipeline (linear workflow) | Done (visual editor: Phase 2) |
 | 22 Frontend & UX | Bootstrap design system, landing page, app shell, 9 workspaces | Done |
@@ -102,7 +103,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 28 Testing & Verification | Rust unit/integration tests, reference values, layout tests | Done |
 | 29 Documentation | README, this report, ADRs, data docs | Done |
 | 30 Integration & Release | CI, Pages deployment, CHANGELOG | Done |
-| 06, 10, 11, 14, 17–20, 23, 24, 26, 27 | Standards, deep learning, AutoML, imaging, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
+| 06, 11, 14, 17–20, 23, 24, 26, 27 | Standards, AutoML, imaging, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
 
 Coordination rules: a new crate needs an entry in `INTERFACES.md` (purpose, public API, inputs/outputs,
 errors, dependencies, tests, integration points, versioning) before code lands; crates depend only
@@ -121,7 +122,7 @@ working feature lands (no empty crates).
 | `rustclinica-data` | Ingestion, statistics, profiling | `read_csv`, `profile_dataset`, `stats::*` |
 | `rustclinica-quality` | Assessment and recorded cleaning | `assess`, `clean`, `PlausibilityRule`, `default_rules_for` |
 | `rustclinica-features` | Leakage-safe preparation | `binary_target`, `stratified_split`, `fit_transform` |
-| `rustclinica-ml` | Models and evaluation | `train`, `Classifier`, `ModelConfig`, `evaluate`, `metrics::{auroc, wilson, calibration}` |
+| `rustclinica-ml` | Models and evaluation | `train`, `Classifier`, `ModelConfig`, `TrainedModel`, `Activation`, `DenseLayer`, `NeuralNet`, `evaluate`, `metrics::{auroc, wilson, calibration}` |
 | `rustclinica-explainability` | Explanations | `permutation_importance`, `explain_instance` |
 | `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `prelude` |
 | `rustclinica-engine` | Orchestration and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord` |
@@ -137,16 +138,19 @@ The Statistical Studio (ADR 0016) is complete in `rustclinica-stats`, including 
 processing (`signal`, `signal_analysis`). Longitudinal and Signal Intelligence (ADR 0017) is
 complete in `rustclinica-longitudinal` (with mixed models in `rustclinica-stats`): parts 1
 (early-warning scores and trajectories), 2 (signal quality and waveform features), 3 (landmark
-datasets and mixed models) and 4 (single-patient clinical timeline) are all delivered. Planned
-after that, in order: `rustclinica-workflows` (graph representation shared with the visual editor), a database backend
+datasets and mixed models) and 4 (single-patient clinical timeline) are all delivered. Clinical
+Deep Learning (ADR 0018) delivers deterministic tabular MLPs with AdamW, early stopping and
+Integrated Gradients natively in `rustclinica-ml::neural_net`. Planned after that, in order:
+`rustclinica-workflows` (graph representation shared with the visual editor), a database backend
 for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-sentinel`,
 `rustclinica-agents`.
 
 Dependency policy (ADR 0003): small, mature, permissively licensed crates only (`serde`, `serde_json`,
 `csv`, `thiserror`, `sha2`, `libm`, `web-time`, `wasm-bindgen`). All transitive licences are Apache-2.0,
 MIT, BSL-1.0, Unlicense or Unicode-3.0, compatible with Apache-2.0 (ADR 0005). Heavier numerical
-libraries (`faer`, `ndarray`, `polars`, `linfa`, `burn`/`candle`) will be evaluated when a feature
-needs them and their WebAssembly story is checked.
+libraries (`faer`, `ndarray`, `polars`, `linfa`, `burn`/`candle`) are evaluated against MSRV 1.80,
+WASM portability, determinism and GlassBox visibility before adoption (see ADR 0018 for the
+Burn/Candle evaluation for tabular MLPs).
 
 ## 6. Bootstrap frontend architecture
 
@@ -218,7 +222,7 @@ Not implemented in v0.1. Design intent, so Phase 1 contracts do not block it:
 | 5 | Impute (`impute`) | `preprocess::fit_imputation` (training median/mean, missingness indicators) |
 | 6 | Encode (`encode`) | `preprocess::fit_encoding` (one-hot, most frequent = reference, explicit missing level) |
 | 7 | Scale (`scale`) | `preprocess::fit_standardizer` (training mean/SD) |
-| 8 | Train (`train`) | `logistic::fit_logistic` (L2, Newton–Raphson/IRLS) or `tree::build` (CART) |
+| 8 | Train (`train`) | `logistic::fit_logistic`, `elastic_net::ElasticNetLogistic::fit`, `tree::build`, `ensemble::{RandomForest, GradientBoosting}`, or `neural_net::fit_neural_net` (tabular MLP, AdamW, early stopping) |
 | 8b | Cross-validate (`cross_validate`) | `split::stratified_kfold` + `cv::cross_validate_folds`: whole pipeline refitted per fold on the training partition |
 | 9–10 | Evaluate train/test | `metrics::{auroc, wilson, calibration}` |
 | 11 | Permutation importance | `permutation::importance_for_feature` |

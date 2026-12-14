@@ -66,6 +66,22 @@ impl Model {
         }
     }
 
+    /// Tabular clinical MLP (`[32, 16]`, ReLU, AdamW with weight decay `1e-3`,
+    /// dropout `0.1`, early stopping with patience 15).
+    pub fn neural_net() -> ModelConfig {
+        ModelConfig::NeuralNet {
+            hidden_layers: vec![32, 16],
+            activation: rustclinica_ml::Activation::Relu,
+            learning_rate: 0.01,
+            weight_decay: 1e-3,
+            dropout: 0.1,
+            epochs: 120,
+            batch_size: 32,
+            patience: 15,
+            seed: 42,
+        }
+    }
+
     /// One of each family with default settings, for [`crate::Study::compare`].
     pub fn all() -> Vec<ModelConfig> {
         vec![
@@ -74,6 +90,7 @@ impl Model {
             Self::decision_tree(),
             Self::random_forest(),
             Self::gradient_boosting(),
+            Self::neural_net(),
         ]
     }
 
@@ -92,6 +109,7 @@ impl Model {
             ModelConfig::DecisionTree { .. } => "Decision tree",
             ModelConfig::RandomForest { .. } => "Random forest",
             ModelConfig::GradientBoosting { .. } => "Gradient boosting",
+            ModelConfig::NeuralNet { .. } => "Neural network (MLP)",
         }
     }
 }

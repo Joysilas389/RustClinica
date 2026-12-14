@@ -15,13 +15,13 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
 const CAPABILITIES: { icon: string; title: string; text: string; status: Status; phase?: string }[] = [
   { icon: 'bi-database-check', title: 'Clinical Data Intelligence', text: 'CSV and Parquet import with explicit missing values, schema inference, profiling and source-row lineage.', status: 'available' },
   { icon: 'bi-shield-check', title: 'Data Quality', text: 'Missingness, duplicates, physiological plausibility rules and outlier flags, without silently changing data.', status: 'available' },
-  { icon: 'bi-diagram-3', title: 'Machine Learning', text: 'Ridge and LASSO logistic regression, decision trees, random forests and gradient boosting on leakage-safe pipelines, with penalties tuned by cross-validation and models compared side by side.', status: 'available' },
+  { icon: 'bi-diagram-3', title: 'Machine Learning', text: 'Ridge and LASSO logistic regression, decision trees, random forests, gradient boosting and tabular neural networks (MLP) on leakage-safe pipelines, with penalties tuned by cross-validation and models compared side by side.', status: 'available' },
   { icon: 'bi-hospital', title: 'External Validation', text: 'Apply a frozen model to a new cohort: discrimination, calibration, observed/expected ratio and case-mix shift, with recalibration flagged and never applied silently.', status: 'available' },
   { icon: 'bi-eye', title: 'GlassBox', text: 'Every step records inputs, method, parameters, the exact Rust source that ran, changes, exclusions and timings.', status: 'available' },
   { icon: 'bi-lightbulb', title: 'Explainability', text: 'Permutation importance on held-out data and exact per-prediction explanations.', status: 'available' },
   { icon: 'bi-calculator', title: 'Statistical Computing', text: 'Statistical Studio: Table 1, t, rank, ANOVA, chi-square, Fisher, McNemar and correlation tests with effect sizes, linear, logistic and Poisson regression, Kaplan–Meier curves and Cox models, diagnostic accuracy, ROC with DeLong comparisons, kappa, Bland–Altman and ICC, sample size and power planning, and statistical signal processing (filters, spectra, spectrograms, R peaks, heart rate variability, autocorrelation, change points), with publication tables and figures.', status: 'foundation', phase: 'Phase 3' },
   { icon: 'bi-bounding-box-circles', title: 'Visual Workflow Studio', text: 'Drag-and-drop pipelines that execute through the same Rust engine as code.', status: 'planned', phase: 'Phase 2' },
-  { icon: 'bi-cpu', title: 'Deep Learning', text: 'Rust-native neural networks (evaluating Burn and Candle).', status: 'planned', phase: 'Phase 3' },
+  { icon: 'bi-cpu', title: 'Deep Learning', text: 'Rust-native tabular clinical neural networks (MLP with AdamW, dropout, early stopping and Integrated Gradients, ADR 0018).', status: 'available' },
   { icon: 'bi-activity', title: 'Longitudinal and Signal Intelligence', text: 'NEWS2 and qSOFA at every set of observations, vital-sign trajectories, a monitoring audit, window-by-window signal quality and waveform features, leakage-safe landmark datasets, mixed-effects models and a single-patient clinical timeline workspace.', status: 'foundation', phase: 'Phase 3' },
   { icon: 'bi-image', title: 'Medical Imaging', text: 'DICOM ingestion, preprocessing and imaging model evaluation.', status: 'planned', phase: 'Phase 3' },
   { icon: 'bi-people', title: 'Bias Intelligence', text: 'Subgroup performance screen with intervals, gap flags and sample-size warnings today; intersections and interventions next.', status: 'foundation', phase: 'Phase 4' },
@@ -33,7 +33,7 @@ const CAPABILITIES: { icon: string; title: string; text: string; status: Status;
 // Facts about the codebase, not performance claims.
 const PROOF: [string, string][] = [
   ['14', 'Rust crates, one engine'],
-  ['5', 'clinical model families'],
+  ['6', 'clinical model families'],
   ['0', 'Python runtime dependencies'],
   ['Every', 'step traced to its Rust source'],
 ];
