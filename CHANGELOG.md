@@ -5,6 +5,24 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Clinical deep learning — deterministic tabular multi-layer perceptron (MLP) and Integrated
+  Gradients local attribution (`rustclinica_ml::neural_net`, ADR 0018):
+  * **Model engine:** pure-Rust `f64` tabular MLP (`Activation::{Relu, Gelu, Tanh}`, `DenseLayer`,
+    `NeuralNet`, `fit_neural_net`) with He/Xavier weight initialisation, mini-batch AdamW with
+    decoupled L2 weight decay, inverted dropout, and deterministic stratified 15% internal
+    validation early stopping (restoring best validation weights when `n >= 40`). Routes all
+    randomness through `rustclinica_core::rng::Rng` and transcendentals through
+    `rustclinica_core::math` (`libm`) for bit-identical native and WebAssembly hashes.
+  * **Explainability:** exact analytic reverse-mode backpropagation (`NeuralNet::input_gradient`)
+    and Integrated Gradients (`NeuralNet::integrated_gradients`, Sundararajan, Taly & Yan 2017)
+    on the log-odds scale from the zero baseline, surfaced through
+    `LocalExplanation::PathAttribution` (`scale = "log_odds (integrated gradients)"`).
+  * **GlassBox & interfaces:** `ModelConfig::NeuralNet`, `TrainedModel::NeuralNet`,
+    `Model::neural_net()` (also included in `Model::all()`), embedded `@glassbox` `fit_neural_net`
+    source and training artefacts (`epochs_run`, `best_epoch`, `n_params`, `train_loss`,
+    `val_loss`), working identically across Rust, CLI, REST API, WebAssembly and the web UI.
+  * **Docs:** ADR 0018, tutorial 20, example `20_deep_learning`, interface registry and
+    architecture updates.
 * Longitudinal intelligence part 4, single-patient clinical timeline
   (`rustclinica_longitudinal::timeline`, ADR 0017):
   * **Clinical tracks:** vital-sign and laboratory time series with built-in general adult

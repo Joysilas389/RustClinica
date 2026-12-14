@@ -21,12 +21,13 @@ A complete, tested clinical ML workflow, executed by Rust:
 4. **Clean** by explicit rules, recording every changed value and excluded row
 5. **Split** train/test, stratified and seeded
 6. **Impute, encode and scale**, fitted on training data only
-7. **Train** one of five widely used clinical prediction model families: ridge logistic regression,
-   LASSO / elastic-net logistic regression, a CART decision tree, a random forest or gradient-boosted
-   trees, and compare them side by side
+7. **Train** one of six clinical prediction model families: ridge logistic regression,
+   LASSO / elastic-net logistic regression, a CART decision tree, a random forest, gradient-boosted
+   trees, or a deterministic tabular neural network (MLP with AdamW, dropout and early stopping),
+   and compare them side by side
 8. **Cross-validate** with stratified k-fold on the training partition
 9. **Evaluate** AUROC with CI, sensitivity, specificity, PPV, NPV (Wilson CIs), Brier score, calibration
-10. **Explain** with permutation importance and exact per-prediction explanations
+10. **Explain** with permutation importance and per-prediction explanations (additive log-odds, tree paths, Saabas attributions and Integrated Gradients for MLPs)
 11. **Record** a reproducible experiment with a GlassBox trace and a results hash
 12. **Validate externally**: test the unchanged model on another hospital's patients, with case-mix
     shift, observed/expected ratio and a suggested recalibration that is never applied automatically
@@ -118,8 +119,8 @@ crates/
   rustclinica-data            CSV and Parquet ingestion, descriptive statistics, profiling
   rustclinica-quality         Quality assessment and recorded cleaning
   rustclinica-features        Stratified split, imputation, encoding, scaling
-  rustclinica-ml              Logistic (ridge, elastic net), CART, random forest, gradient boosting, metrics
-  rustclinica-explainability  Permutation importance, local explanations
+  rustclinica-ml              Logistic (ridge, elastic net), CART, random forest, gradient boosting, tabular MLP (AdamW, early stopping), metrics
+  rustclinica-explainability  Permutation importance, local explanations (additive, tree path, Saabas, Integrated Gradients)
   rustclinica-engine          Pipeline execution, experiment records, reproducibility
   rustclinica-wasm            WebAssembly bindings
   rustclinica-cli             Command-line interface
@@ -145,7 +146,7 @@ docs/                         Documentation book (docs/book), architecture repor
 ## Roadmap
 
 Phase 2 Workflow Studio · Phase 3 Statistical Studio (all six parts done: descriptives, tests, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing), Longitudinal and Signal Intelligence (all four parts done: early-warning
-scores and trajectories, signal quality and waveform features, landmark datasets and mixed models, single-patient clinical timelines), deep learning, AutoML and imaging intelligence · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
+scores and trajectories, signal quality and waveform features, landmark datasets and mixed models, single-patient clinical timelines), Clinical Deep Learning (tabular MLP with AdamW, early stopping and Integrated Gradients done; ADR 0018), AutoML and imaging intelligence · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
 a Rust-native agentic AI runtime · Phase 6 production maturity. See the architecture report.
 
 ## Licence

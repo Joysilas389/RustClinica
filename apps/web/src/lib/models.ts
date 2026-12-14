@@ -9,6 +9,7 @@ export const MODEL_FAMILIES: { type: ModelType; label: string; short: string; de
   { type: 'decision_tree', label: 'Decision tree (CART)', short: 'Decision tree', defaults: { type: 'decision_tree', max_depth: 4, min_samples_leaf: 20 } },
   { type: 'random_forest', label: 'Random forest', short: 'Random forest', defaults: { type: 'random_forest', n_trees: 100, max_depth: 6, min_samples_leaf: 5, seed: 20260101 } },
   { type: 'gradient_boosting', label: 'Gradient-boosted trees (XGBoost-style)', short: 'Gradient boosting', defaults: { type: 'gradient_boosting', n_estimators: 100, learning_rate: 0.05, max_depth: 2, min_samples_leaf: 20, subsample: 0.8, seed: 20260101 } },
+  { type: 'neural_net', label: 'Neural network (MLP)', short: 'MLP', defaults: { type: 'neural_net', hidden_layers: [32, 16], activation: 'relu', learning_rate: 0.01, weight_decay: 0.001, dropout: 0.1, epochs: 120, batch_size: 32, patience: 15, seed: 42 } },
 ];
 
 /** Mirrors TuningConfig::default_grid in the Rust engine. */

@@ -3,6 +3,7 @@
 use crate::elastic_net::ElasticNetLogistic;
 use crate::ensemble::{GradientBoosting, RandomForest};
 use crate::logistic::LogisticRegression;
+use crate::neural_net::{fit_neural_net, Activation, NeuralNet};
 use crate::tree::DecisionTree;
 use rustclinica_core::Result;
 use rustclinica_glassbox::{Implementation, StepBuilder, StepRecord};
@@ -53,6 +54,19 @@ pub enum ModelConfig {
         subsample: f64,
         seed: u64,
     },
+    /// Tabular multi-layer perceptron (MLP) trained with AdamW, inverted dropout
+    /// and stratified 15% internal validation early stopping.
+    NeuralNet {
+        hidden_layers: Vec<usize>,
+        activation: Activation,
+        learning_rate: f64,
+        weight_decay: f64,
+        dropout: f64,
+        epochs: usize,
+        batch_size: usize,
+        patience: usize,
+        seed: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +77,7 @@ pub enum TrainedModel {
     ElasticNetLogistic(ElasticNetLogistic),
     RandomForest(RandomForest),
     GradientBoosting(GradientBoosting),
+    NeuralNet(NeuralNet),
 }
 
 impl Classifier for TrainedModel {
@@ -73,6 +88,7 @@ impl Classifier for TrainedModel {
             TrainedModel::ElasticNetLogistic(m) => m.predict_proba(xi),
             TrainedModel::RandomForest(m) => m.predict_proba(xi),
             TrainedModel::GradientBoosting(m) => m.predict_proba(xi),
+            TrainedModel::NeuralNet(m) => m.predict_proba(xi),
         }
     }
 }
@@ -81,6 +97,7 @@ const LOGISTIC_SOURCE: &str = include_str!("logistic.rs");
 const TREE_SOURCE: &str = include_str!("tree.rs");
 const ELASTIC_NET_SOURCE: &str = include_str!("elastic_net.rs");
 const ENSEMBLE_SOURCE: &str = include_str!("ensemble.rs");
+const NEURAL_NET_SOURCE: &str = include_str!("neural_net.rs");
 
 fn importance_json(names: &[String], v: Vec<f64>) -> serde_json::Value {
     names
@@ -233,6 +250,46 @@ pub fn train(
                 "gain_importance": importance_json(feature_names, m.gain_importance()),
             }));
             (TrainedModel::GradientBoosting(m), step)
+        }
+        ModelConfig::NeuralNet {
+            hidden_layers,
+            activation,
+            learning_rate,
+            weight_decay,
+            dropout,
+            epochs,
+            batch_size,
+            patience,
+            seed,
+        } => {
+            let mut step = base
+                .purpose("Learn non-linear feature representations and higher-order clinical interactions with a tabular multi-layer perceptron (MLP).")
+                .method("Feed-forward neural network trained on binary cross-entropy loss with AdamW (β₁ = 0.9, β₂ = 0.999, ε = 1e-8, decoupled L2 weight decay), inverted dropout, He/Xavier weight initialisation, mini-batch shuffling and deterministic stratified 15% internal validation early stopping (when n ≥ 40, restoring best validation weights).")
+                .implementation(Implementation::new("rustclinica_ml::neural_net::fit_neural_net", "crates/rustclinica-ml/src/neural_net.rs", NEURAL_NET_SOURCE))
+                .limitation("Neural networks are sensitive to feature scaling, learning rate and regularisation; compare against penalised logistic regression and tree ensembles on the same test split.")
+                .limitation("Small clinical cohorts can overfit even with dropout and early stopping; inspect both training and test calibration.");
+            let m = fit_neural_net(
+                x,
+                y,
+                feature_names,
+                hidden_layers,
+                *activation,
+                *learning_rate,
+                *weight_decay,
+                *dropout,
+                *epochs,
+                *batch_size,
+                *patience,
+                *seed,
+            )?;
+            step.artifacts(serde_json::json!({
+                "epochs_run": m.epochs_run,
+                "best_epoch": m.best_epoch,
+                "n_params": m.n_params,
+                "train_loss": m.train_loss,
+                "val_loss": m.val_loss,
+            }));
+            (TrainedModel::NeuralNet(m), step)
         }
     };
     step.output(x.len(), feature_names.len(), "Fitted model parameters");

@@ -373,3 +373,65 @@ fn tuning_is_omitted_when_unset_and_rejected_for_trees() {
     cfg.cv_folds = 0;
     assert!(run_pipeline(&csv, &cfg).is_err());
 }
+
+#[test]
+fn neural_net_workflow_reproduces_and_explains() {
+    let csv = generate();
+    let (d, _) = rustclinica_data::read_csv(&csv, &Default::default()).unwrap();
+    let mut cfg = default_config(&d);
+    cfg.cv_folds = 0;
+    cfg.permutation_repeats = 2;
+    cfg.model = ModelConfig::NeuralNet {
+        hidden_layers: vec![32, 16],
+        activation: rustclinica_ml::Activation::Relu,
+        learning_rate: 0.01,
+        weight_decay: 1e-3,
+        dropout: 0.1,
+        epochs: 120,
+        batch_size: 32,
+        patience: 15,
+        seed: 42,
+    };
+    let r = run_pipeline(&csv, &cfg).unwrap();
+    let auc = r.test_evaluation.auroc.unwrap();
+    assert!(
+        auc > 0.70,
+        "expected NeuralNet test AUROC > 0.70, got {auc}"
+    );
+    assert!(!r.test_predictions.is_empty());
+    for s in &r.trace.steps {
+        for imp in &s.implementation {
+            assert!(
+                !imp.source.contains("not found"),
+                "{} -> {}",
+                s.id,
+                imp.function
+            );
+        }
+    }
+    for p in r.test_predictions.iter().take(20) {
+        match &p.explanation {
+            rustclinica_explainability::local::LocalExplanation::PathAttribution {
+                scale,
+                baseline,
+                contributions,
+                prediction,
+                ..
+            } => {
+                assert_eq!(scale, "log_odds (integrated gradients)");
+                assert!(!contributions.is_empty());
+                let s: f64 = baseline + contributions.iter().map(|c| c.1).sum::<f64>();
+                assert!(
+                    (s - prediction).abs() < 0.15,
+                    "IG completeness error: {}",
+                    (s - prediction).abs()
+                );
+            }
+            other => panic!("expected PathAttribution for NeuralNet, got {other:?}"),
+        }
+    }
+    let r2 = run_pipeline(&csv, &cfg).unwrap();
+    assert_eq!(r.experiment_id, r2.experiment_id);
+    assert_eq!(r.results_sha256, r2.results_sha256);
+    assert!(verify_reproduction(&csv, &r).unwrap().reproduced);
+}
