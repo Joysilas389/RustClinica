@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { EwsReport, EwsSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { EwsReport, EwsSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, WaveformReport, WaveformSpec, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -98,6 +98,7 @@ export const engine = {
   signalSampleDataset: () => wasm.signal_sample_dataset(),
   wardSampleDataset: () => wasm.ward_sample_dataset(),
   monitorSampleDataset: () => wasm.monitor_sample_dataset(),
+  inpatientSampleDataset: () => wasm.inpatient_sample_dataset(),
   inspect: (d: DataInput) =>
     parse<Inspection>(d.kind === 'csv' ? wasm.inspect_dataset(d.text) : wasm.inspect_parquet(d.bytes)),
   run: (d: DataInput, cfg: PipelineConfig) => {
@@ -174,6 +175,46 @@ export const engine = {
   waveformFeaturesCsv: (r: WaveformReport) => textOrThrow(wasm.waveform_features_csv(rawJson.get(r) ?? JSON.stringify(r))),
   waveformTableExport: (r: WaveformReport, table: 'records' | 'quality' | 'features', format: 'markdown' | 'html' | 'latex' | 'csv') =>
     textOrThrow(wasm.waveform_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
+  /** Landmarks: the detected design of a table of repeated observations (null when none fits). */
+  suggestLandmark: (d: DataInput): LandmarkSpec | null => {
+    if (d.kind !== 'csv') return null;
+    try {
+      return parse<LandmarkSpec>(wasm.suggest_landmark(d.text));
+    } catch {
+      return null;
+    }
+  },
+  /** Landmarks: build the leakage-safe dataset in Rust; returns the report and the dataset CSV. */
+  buildLandmarks: (d: DataInput, spec: LandmarkSpec) => {
+    const s = JSON.stringify(spec);
+    const json = d.kind === 'csv' ? wasm.build_landmarks(d.text, s) : wasm.build_landmarks_parquet(d.bytes, s);
+    const out = parse<{ report: LandmarkReport; dataset_csv: string }>(json);
+    rawJson.set(out.report, JSON.stringify(out.report));
+    return out;
+  },
+  landmarkMarkdown: (r: LandmarkReport) => textOrThrow(wasm.landmark_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  landmarkTableExport: (r: LandmarkReport, table: 'landmarks' | 'audit', format: 'markdown' | 'html' | 'latex' | 'csv') =>
+    textOrThrow(wasm.landmark_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
+  /** Mixed models: a suggested model for a long table (null when none fits). */
+  suggestMixed: (d: DataInput): MixedSpec | null => {
+    if (d.kind !== 'csv') return null;
+    try {
+      return parse<MixedSpec>(wasm.suggest_mixed(d.text));
+    } catch {
+      return null;
+    }
+  },
+  /** Mixed models: fit a linear mixed model in Rust. */
+  analyzeMixed: (d: DataInput, spec: MixedSpec) => {
+    const s = JSON.stringify(spec);
+    const json = d.kind === 'csv' ? wasm.analyze_mixed(d.text, s) : wasm.analyze_mixed_parquet(d.bytes, s);
+    const r = parse<MixedReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  mixedMarkdown: (r: MixedReport) => textOrThrow(wasm.mixed_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  mixedTableExport: (r: MixedReport, format: 'markdown' | 'html' | 'latex' | 'csv') =>
+    textOrThrow(wasm.mixed_table_export(rawJson.get(r) ?? JSON.stringify(r), format)),
   /** Sample size and power: solve a plan of calculations in Rust. */
   planPower: (calculations: PowerSpec[]) => {
     const json = wasm.plan_power(JSON.stringify({ calculations }));

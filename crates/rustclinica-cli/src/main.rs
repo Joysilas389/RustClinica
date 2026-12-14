@@ -16,7 +16,7 @@ use std::process::ExitCode;
 const USAGE: &str = "rustclinica — Rust-native clinical ML engine
 
 USAGE:
-  rustclinica sample [external|survival|diagnostic|signal|ward|monitor]
+  rustclinica sample [external|survival|diagnostic|signal|ward|monitor|inpatient]
                                                        Print the synthetic sample dataset (CSV); `external`
                                                        prints a second hospital's cohort for validation,
                                                        `survival` a two-year follow-up cohort, `diagnostic`
@@ -24,7 +24,8 @@ USAGE:
                                                        a two-minute ECG and respiration recording (250 Hz),
                                                        `ward` a ward chart of repeated vital signs,
                                                        `monitor` four bedside-monitor recordings
-                                                       (ECG, PPG, respiration at 125 Hz) with artefacts
+                                                       (ECG, PPG, respiration at 125 Hz) with artefacts,
+                                                       `inpatient` five-day courses of 300 inpatients
   rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
   rustclinica config <data>                            Print a suggested pipeline config (JSON)
   rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -50,6 +51,15 @@ USAGE:
                                                        The same as Markdown, or the quality table in F
   rustclinica waveform-features <data> [spec.json]     The window feature table (CSV) for modelling
   rustclinica waveform-spec <data>                     Print the detected recording layout (JSON) to edit
+  rustclinica landmark <data> [spec.json]              Leakage-safe landmark dataset: summary, audit and split (JSON)
+  rustclinica landmark-report <data> [spec.json] [--format F]
+                                                       The same as Markdown, or the landmark table in F
+  rustclinica landmark-data <data> [spec.json]         The landmark dataset (CSV), ready for `run`
+  rustclinica landmark-spec <data>                     Print the detected landmark design (JSON) to edit
+  rustclinica mixed <data> [spec.json]                 Linear mixed model for repeated measures (JSON)
+  rustclinica mixed-report <data> [spec.json] [--format F]
+                                                       The same as Markdown, or the model table in F
+  rustclinica mixed-spec <data>                        Print a suggested model (JSON) to edit
   rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                        F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
@@ -365,6 +375,99 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(rustclinica_engine::sample::generate_monitor()
                 .trim_end()
                 .to_string())
+        }
+        Some("sample") if args.len() == 2 && args[1] == "inpatient" => {
+            Ok(rustclinica_engine::sample::generate_inpatient()
+                .trim_end()
+                .to_string())
+        }
+        Some("landmark-spec") if args.len() == 2 => {
+            let input = read_data(&args[1])?;
+            match rustclinica_engine::suggest_landmark_source(input.source())
+                .map_err(|e| e.to_string())?
+            {
+                Some(spec) => s(&spec),
+                None => Err(
+                    "no patient, time or event column found; write the specification by hand"
+                        .into(),
+                ),
+            }
+        }
+        Some(cmd @ ("landmark" | "landmark-report" | "landmark-data")) if args.len() >= 2 => {
+            let mut rest: Vec<String> = args[2..].to_vec();
+            let format = take_format(&mut rest)?;
+            if rest.len() > 1 || (format.is_some() && cmd != "landmark-report") {
+                return Err(USAGE.to_string());
+            }
+            let input = read_data(&args[1])?;
+            let spec: Option<rustclinica_engine::landmark::LandmarkSpec> =
+                rest.first().map(|p| read_spec(p)).transpose()?;
+            let (r, csv) =
+                rustclinica_engine::build_landmarks_source(input.source(), spec.as_ref())
+                    .map_err(|e| e.to_string())?;
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            eprintln!(
+                "report {}  results {}  leakage audit {}",
+                &r.report_id[..12],
+                &r.results_sha256[..12],
+                if r.result.audit.passed {
+                    "passed"
+                } else {
+                    "FAILED"
+                }
+            );
+            match (cmd, format) {
+                ("landmark-report", Some(f)) => Ok(
+                    rustclinica_longitudinal::landmark::render_landmarks(&r.result, f),
+                ),
+                ("landmark-report", None) => Ok(rustclinica_engine::landmark_report_markdown(&r)),
+                ("landmark-data", _) => Ok(csv.trim_end().to_string()),
+                _ => s(&r),
+            }
+        }
+        Some("mixed-spec") if args.len() == 2 => {
+            let input = read_data(&args[1])?;
+            match rustclinica_engine::suggest_mixed_source(input.source())
+                .map_err(|e| e.to_string())?
+            {
+                Some(spec) => s(&spec),
+                None => Err(
+                    "no group and outcome columns found; write the specification by hand".into(),
+                ),
+            }
+        }
+        Some(cmd @ ("mixed" | "mixed-report")) if args.len() >= 2 => {
+            let mut rest: Vec<String> = args[2..].to_vec();
+            let format = take_format(&mut rest)?;
+            if rest.len() > 1 || (format.is_some() && cmd != "mixed-report") {
+                return Err(USAGE.to_string());
+            }
+            let input = read_data(&args[1])?;
+            let spec: Option<rustclinica_engine::mixed::MixedSpec> =
+                rest.first().map(|p| read_spec(p)).transpose()?;
+            let r = rustclinica_engine::analyze_mixed_source(input.source(), spec.as_ref())
+                .map_err(|e| e.to_string())?;
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            eprintln!(
+                "report {}  results {}",
+                &r.report_id[..12],
+                &r.results_sha256[..12]
+            );
+            match (cmd, format) {
+                ("mixed-report", Some(f)) => {
+                    Ok(rustclinica_stats::mixed::render_mixed(&r.result, f))
+                }
+                ("mixed-report", None) => Ok(rustclinica_engine::mixed_report_markdown(&r)),
+                _ => s(&r),
+            }
         }
         Some("waveform-spec") if args.len() == 2 => {
             let input = read_data(&args[1])?;
@@ -705,4 +808,26 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Remove `--format F` from the arguments and parse it.
+fn take_format(
+    rest: &mut Vec<String>,
+) -> Result<Option<rustclinica_stats::table_one::TableFormat>, String> {
+    let Some(i) = rest.iter().position(|a| a == "--format") else {
+        return Ok(None);
+    };
+    let f = rest
+        .get(i + 1)
+        .ok_or("--format needs a value: markdown, html, latex or csv")?
+        .clone();
+    rest.drain(i..=i + 1);
+    serde_json::from_value(serde_json::Value::String(f.clone()))
+        .map(Some)
+        .map_err(|_| format!("unknown format '{f}': use markdown, html, latex or csv"))
+}
+
+/// Read a JSON specification file.
+fn read_spec<T: serde::de::DeserializeOwned>(path: &str) -> Result<T, String> {
+    serde_json::from_str(&read(path)?).map_err(|e| format!("invalid specification: {e}"))
 }

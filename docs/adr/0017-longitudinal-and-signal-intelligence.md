@@ -2,8 +2,8 @@
 
 * Status: accepted
 * Date: 2026-12-13
-* Progress: part 1 (early-warning scores and trajectories) and part 2 (signal quality and
-  waveform features) delivered; parts 3–4 planned
+* Progress: parts 1 (early-warning scores and trajectories), 2 (signal quality and waveform
+  features) and 3 (landmark datasets and mixed models) delivered; part 4 planned
 
 ## Context
 
@@ -35,7 +35,11 @@ the future into the past.
      clipping and missing-sample checks, in-band power for PPG and respiration, and a feature
      table with one row per window. Quality thresholds are parameters with published defaults.
   3. leakage-safe landmark datasets and mixed-effects models for repeated measures, checked
-     against statsmodels
+     against statsmodels: one row per patient at risk at each landmark (van Houwelingen 2007),
+     features only from values at or before it, the outcome from the horizon after it, a leakage
+     audit of every row, and patient-grouped splits that the model pipeline also uses
+     (`PipelineConfig.group_column`); linear mixed models with random intercepts and slopes by
+     REML or ML (profiled likelihood as in lme4, Bates et al. 2015)
   4. a patient timeline workspace
 
 ## Consequences

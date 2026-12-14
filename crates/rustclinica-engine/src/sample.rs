@@ -280,6 +280,12 @@ pub fn generate_monitor() -> String {
     rustclinica_longitudinal::sample::monitor_recordings_csv(4, 60.0, 125.0, 2033)
 }
 
+/// A synthetic inpatient course: 300 adults observed every 4–8 hours for up to five days, about
+/// a fifth of whom deteriorate (for landmark datasets and mixed models).
+pub fn generate_inpatient() -> String {
+    rustclinica_longitudinal::sample::inpatient_course_csv(300, 2034)
+}
+
 pub const SIGNAL_FS: f64 = 250.0;
 
 /// A synthetic two-minute recording for signal processing: a single-lead ECG (mV) at 250 Hz

@@ -232,6 +232,14 @@ impl Study {
         self
     }
 
+    /// Keep every row of a patient (or other cluster) in the same partition and fold. Use it
+    /// when a patient contributes several rows. The column is marked as an identifier.
+    pub fn group_by(self, column: &str) -> Result<Study> {
+        let mut s = self.id_columns([column])?;
+        s.config.group_column = Some(column.into());
+        Ok(s)
+    }
+
     /// Stratified k-fold cross-validation on the training patients (0 = off).
     pub fn cv_folds(mut self, k: usize) -> Study {
         self.config.cv_folds = k;

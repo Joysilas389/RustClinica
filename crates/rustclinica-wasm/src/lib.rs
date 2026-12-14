@@ -511,3 +511,145 @@ pub fn power_table_export(report_json: &str, index: usize, format: &str) -> Stri
         None => err(format!("no calculation {index}")),
     }
 }
+
+/// Synthetic inpatient courses (CSV): 300 adults observed for up to five days, about a fifth
+/// of whom deteriorate.
+#[wasm_bindgen]
+pub fn inpatient_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_inpatient()
+}
+
+fn spec_from<T: serde::de::DeserializeOwned>(spec_json: &str) -> Result<Option<T>, String> {
+    if spec_json.trim().is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_str(spec_json)
+        .map(Some)
+        .map_err(|e| err(format!("invalid specification: {e}")))
+}
+
+fn table_format(format: &str) -> Result<rustclinica_stats::table_one::TableFormat, String> {
+    serde_json::from_value(serde_json::Value::String(format.into()))
+        .map_err(|_| err(format!("unknown table format '{format}'")))
+}
+
+/// The detected landmark design (`LandmarkSpec`) of a table of repeated observations, or
+/// `{"error"}`.
+#[wasm_bindgen]
+pub fn suggest_landmark(csv: &str) -> String {
+    match rustclinica_engine::suggest_landmark_source(DataSource::Csv(csv)) {
+        Ok(Some(s)) => ok(&s),
+        Ok(None) => err("no patient, time or event column found"),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+fn run_landmark(src: DataSource, spec_json: &str) -> String {
+    let spec = match spec_from::<rustclinica_engine::landmark::LandmarkSpec>(spec_json) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    match rustclinica_engine::build_landmarks_source(src, spec.as_ref()) {
+        Ok((report, csv)) => {
+            serde_json::json!({ "report": report, "dataset_csv": csv }).to_string()
+        }
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// A landmark dataset from CSV: `{"report": LandmarkReport, "dataset_csv": "..."}`. An empty
+/// `spec_json` detects the design.
+#[wasm_bindgen]
+pub fn build_landmarks(csv: &str, spec_json: &str) -> String {
+    run_landmark(DataSource::Csv(csv), spec_json)
+}
+
+/// The same from Parquet bytes.
+#[wasm_bindgen]
+pub fn build_landmarks_parquet(bytes: &[u8], spec_json: &str) -> String {
+    run_landmark(DataSource::Parquet(bytes), spec_json)
+}
+
+fn landmark_report(report_json: &str) -> Result<rustclinica_engine::LandmarkReport, String> {
+    serde_json::from_str(report_json).map_err(|e| err(format!("invalid landmark report: {e}")))
+}
+
+/// A landmark report as Markdown.
+#[wasm_bindgen]
+pub fn landmark_markdown(report_json: &str) -> String {
+    match landmark_report(report_json) {
+        Ok(r) => rustclinica_engine::landmark_report_markdown(&r),
+        Err(e) => e,
+    }
+}
+
+/// The landmark (`table` = "landmarks") or audit (`"audit"`) table as `markdown`, `html`,
+/// `latex` or `csv`.
+#[wasm_bindgen]
+pub fn landmark_table_export(report_json: &str, table: &str, format: &str) -> String {
+    use rustclinica_longitudinal::landmark::{render_audit, render_landmarks};
+    let (r, f) = match (landmark_report(report_json), table_format(format)) {
+        (Ok(r), Ok(f)) => (r, f),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    match table {
+        "landmarks" => render_landmarks(&r.result, f),
+        "audit" => render_audit(&r.result, f),
+        _ => err(format!("unknown table '{table}': use landmarks or audit")),
+    }
+}
+
+/// A suggested mixed model (`MixedSpec`) for a long table, or `{"error"}`.
+#[wasm_bindgen]
+pub fn suggest_mixed(csv: &str) -> String {
+    match rustclinica_engine::suggest_mixed_source(DataSource::Csv(csv)) {
+        Ok(Some(s)) => ok(&s),
+        Ok(None) => err("no group and outcome columns found"),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+fn run_mixed(src: DataSource, spec_json: &str) -> String {
+    let spec = match spec_from::<rustclinica_engine::mixed::MixedSpec>(spec_json) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    match rustclinica_engine::analyze_mixed_source(src, spec.as_ref()) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// A linear mixed model from CSV; an empty `spec_json` suggests one from the columns.
+#[wasm_bindgen]
+pub fn analyze_mixed(csv: &str, spec_json: &str) -> String {
+    run_mixed(DataSource::Csv(csv), spec_json)
+}
+
+/// The same from Parquet bytes.
+#[wasm_bindgen]
+pub fn analyze_mixed_parquet(bytes: &[u8], spec_json: &str) -> String {
+    run_mixed(DataSource::Parquet(bytes), spec_json)
+}
+
+fn mixed_report(report_json: &str) -> Result<rustclinica_engine::MixedReport, String> {
+    serde_json::from_str(report_json).map_err(|e| err(format!("invalid mixed model report: {e}")))
+}
+
+/// A mixed model report as Markdown.
+#[wasm_bindgen]
+pub fn mixed_markdown(report_json: &str) -> String {
+    match mixed_report(report_json) {
+        Ok(r) => rustclinica_engine::mixed_report_markdown(&r),
+        Err(e) => e,
+    }
+}
+
+/// The model table of a mixed model report as `markdown`, `html`, `latex` or `csv`.
+#[wasm_bindgen]
+pub fn mixed_table_export(report_json: &str, format: &str) -> String {
+    match (mixed_report(report_json), table_format(format)) {
+        (Ok(r), Ok(f)) => rustclinica_stats::mixed::render_mixed(&r.result, f),
+        (Err(e), _) | (_, Err(e)) => e,
+    }
+}

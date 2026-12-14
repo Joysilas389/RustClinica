@@ -85,6 +85,8 @@ export interface PipelineConfig {
   subgroups?: SubgroupSpec[];
   /** Choose the ridge / LASSO penalty by cross-validation (omitted when unset). */
   tuning?: { penalties: number[] } | null;
+  /** Keep each patient's rows in one partition and fold (omitted when unset). */
+  group_column?: string | null;
 }
 
 export interface Tuning {
@@ -1004,6 +1006,119 @@ export interface WaveformReport {
   dataset_sha256: string;
   spec: WaveformSpec;
   result: WaveformResult;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}
+
+// Landmark datasets (crates/rustclinica-longitudinal/src/landmark.rs).
+export type LandmarkSummaryKind = 'last' | 'hours_since_last' | 'mean' | 'min' | 'max' | 'slope' | 'count';
+export type EventSource = { kind: 'indicator'; column: string } | { kind: 'time'; column: string };
+export interface LandmarkSpec {
+  patient: string;
+  time: string;
+  time_unit: 'minutes' | 'hours' | 'days';
+  time_origin: 'first_observation' | 'as_recorded';
+  predictors: string[];
+  baseline: string[];
+  event: EventSource;
+  landmarks: number[];
+  horizon_hours: number;
+  lookback_hours?: number | null;
+  summaries: LandmarkSummaryKind[];
+  follow_up_end?: string | null;
+  censoring: 'exclude' | 'negative';
+  test_fraction: number;
+  seed: number;
+}
+export interface LandmarkRowSummary {
+  landmark_hours: number;
+  rows: number;
+  events: number;
+  negatives: number;
+  censored: number;
+  event_before: number;
+  left_before: number;
+  prevalence?: number | null;
+}
+export interface LeakageAudit {
+  observations_used: number;
+  observations_after_landmark: number;
+  observations_before_lookback: number;
+  rows_using_future_values: number;
+  rows_with_outcome_before_landmark: number;
+  patients_in_both_partitions: number;
+  latest_used_minus_landmark: number;
+  passed: boolean;
+}
+export interface LandmarkResult {
+  spec: LandmarkSpec;
+  patients: number;
+  patients_with_event: number;
+  rows: number;
+  columns: string[];
+  outcome_column: string;
+  feature_columns: string[];
+  landmarks: LandmarkRowSummary[];
+  audit: LeakageAudit;
+  split: { train_rows: number; test_rows: number; train_patients: number; test_patients: number; train_events: number; test_events: number };
+  missing: { column: string; missing: number; fraction: number }[];
+  preview: string[][];
+  notes: string[];
+}
+export interface LandmarkReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  dataset_sha256: string;
+  spec: LandmarkSpec;
+  result: LandmarkResult;
+  landmark_csv_sha256: string;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}
+
+// Linear mixed models (crates/rustclinica-stats/src/mixed.rs).
+export interface MixedSpec {
+  outcome: string;
+  fixed: string[];
+  group: string;
+  random_slope?: string | null;
+  method: 'reml' | 'ml';
+  categorical?: string[];
+  reference?: Record<string, string>;
+}
+export interface MixedFixedEffect { name: string; term: string; estimate: number; se: number; z: number; p: number; ci_low: number; ci_high: number }
+export interface MixedGroupEffect { group: string; n: number; intercept: number; intercept_se: number; slope?: number | null; slope_se?: number | null }
+export interface MixedFittedRow { group: string; x?: number | null; y: number; fitted: number; residual: number }
+export interface MixedResult {
+  spec: MixedSpec;
+  n_obs: number;
+  n_groups: number;
+  group_size: [number, number, number];
+  excluded_rows: number;
+  fixed: MixedFixedEffect[];
+  variance_components: { name: string; variance: number; sd: number }[];
+  re_correlation?: number | null;
+  re_covariance: number[];
+  residual_variance: number;
+  icc?: number | null;
+  loglik: number;
+  aic: number;
+  bic: number;
+  converged: boolean;
+  iterations: number;
+  groups: MixedGroupEffect[];
+  rows: MixedFittedRow[];
+  plot_x?: string | null;
+  notes: string[];
+}
+export interface MixedReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  dataset_sha256: string;
+  spec: MixedSpec;
+  result: MixedResult;
   trace: { steps: StepRecord[] };
   results_sha256: string;
 }

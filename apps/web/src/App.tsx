@@ -14,6 +14,7 @@ import Statistics from './app/workspaces/Statistics';
 import Power from './app/workspaces/Power';
 import EarlyWarning from './app/workspaces/EarlyWarning';
 import Waveforms from './app/workspaces/Waveforms';
+import Landmarks from './app/workspaces/Landmarks';
 import GlassBox from './app/workspaces/GlassBox';
 import Experiments from './app/workspaces/Experiments';
 import Roadmap from './app/workspaces/Roadmap';
@@ -38,6 +39,7 @@ export default function App() {
             <Route path="power" element={<Power />} />
             <Route path="early-warning" element={<EarlyWarning />} />
             <Route path="waveforms" element={<Waveforms />} />
+            <Route path="landmarks" element={<Landmarks />} />
             <Route path="glassbox" element={<GlassBox />} />
             <Route path="experiments" element={<Experiments />} />
             <Route path="roadmap" element={<Roadmap />} />

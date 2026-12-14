@@ -11,7 +11,9 @@
 
 pub mod config;
 pub mod cv;
+pub mod landmark;
 pub mod longitudinal;
+pub mod mixed;
 pub mod pipeline;
 pub mod power;
 pub mod sample;
@@ -21,8 +23,16 @@ pub mod validation;
 pub mod waveform;
 
 pub use config::{default_config, PipelineConfig, TuningConfig};
+pub use landmark::{
+    build_landmarks_csv, build_landmarks_source, landmark_hash, landmark_report_markdown,
+    suggest_landmark_source, LandmarkReport,
+};
 pub use longitudinal::{
     analyze_ews, analyze_ews_source, ews_hash, ews_report_markdown, suggest_ews_source, EwsReport,
+};
+pub use mixed::{
+    analyze_mixed, analyze_mixed_source, mixed_hash, mixed_report_markdown, suggest_mixed,
+    suggest_mixed_source, MixedReport,
 };
 pub use pipeline::{
     inspect, inspect_source, run_pipeline, run_pipeline_source, verify_reproduction,

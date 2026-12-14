@@ -9,7 +9,7 @@ analysis. It is being delivered in four parts (ADR 0017):
 |---|---|---|
 | 1 | Early-warning scores (NEWS2, qSOFA) at every set of observations, vital-sign trajectories and a monitoring-frequency audit | Available |
 | 2 | Signal quality indices and windowed waveform features for models | Available |
-| 3 | Leakage-safe landmark datasets and mixed-effects models for repeated measures | Planned |
+| 3 | Leakage-safe landmark datasets and mixed-effects models for repeated measures | Available |
 | 4 | A patient timeline workspace | Planned |
 
 Statistical signal processing of a single recording (filters, spectra, R peaks, heart rate
@@ -78,6 +78,45 @@ What the engine does, each as a GlassBox step:
 
 Quality rules flag windows to exclude or review; they do not interpret the signal. When the
 feature table trains or tests a model, split by record, never by window.
+
+## Landmark datasets
+
+Start with [tutorial 18](../tutorials/18-landmarks-mixed.md). The input is one row per
+observation with a patient, a time and an event flag (or an event time). At each landmark time
+L, a patient who has not had the event and is still observed contributes one row: features
+from the values recorded at or before L (optionally only the last `lookback_hours`), and the
+outcome "event in (L, L + H]".
+
+| Spec field | Meaning | Default |
+|---|---|---|
+| `patient`, `time`, `event` | columns; `event` is `{kind: indicator \| time, column}` | detected |
+| `time_unit`, `time_origin` | unit of numeric times; count from zero or the first observation | hours; detected |
+| `predictors` | time-varying numeric columns to summarise | detected |
+| `baseline` | patient-level columns (constant within a patient) | detected |
+| `landmarks`, `horizon_hours` | landmark times and the prediction horizon | 24, 48, 72; 24 |
+| `lookback_hours` | only use this much history | all |
+| `summaries` | last, hours since last, mean, min, max, slope, count | all |
+| `follow_up_end` | a column with the end of observation (discharge) | the last row |
+| `censoring` | patients who leave during the horizon: `exclude` or `negative` | exclude |
+| `test_fraction`, `seed` | the patient-grouped split | 0.25, 20260101 |
+
+GlassBox steps: `landmark_read` (patients, events, end of follow-up), `landmark_build` (rows,
+features, outcomes and the leakage audit) and `split` (whole patients). The audit fails if any
+row used a value after its landmark, had its event at or before it, or if a patient is in both
+partitions. Train on the dataset with the patient column as the pipeline's group column
+(`Study::group_by`, or **Keep each patient together** in Experiment Design): `default_config`
+suggests it when an identifier repeats.
+
+## Mixed models
+
+`mixed_model` fits `y = Xβ + Zb + ε` with a random intercept per group and optionally a random
+slope on one numeric variable, by REML (default) or ML. Fixed effects have model-based standard
+errors and Wald z intervals; the output adds variance components, the intraclass correlation
+(intercept-only models), each group's predicted effects (BLUPs) with conditional errors, and
+fitted courses for plotting. Estimates, variance components and log-likelihoods match
+statsmodels `MixedLM` (`generate_mixed.py`). Kenward–Roger or Satterthwaite small-sample
+corrections are not implemented; with few groups the intervals are too narrow, and the result
+says so.
 
 ## Governance
 

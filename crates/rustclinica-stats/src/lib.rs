@@ -9,6 +9,8 @@
 //! * [`table_one`]: the baseline characteristics table with tests and standardised mean
 //!   differences, rendered as Markdown, HTML, LaTeX or CSV.
 //! * [`regression`]: linear, logistic and Poisson regression with diagnostics.
+//! * [`mixed`]: linear mixed models for repeated measures (random intercepts and slopes, REML or
+//!   ML) with variance components, intraclass correlation and per-group BLUPs.
 //! * [`survival`]: Kaplan–Meier curves, weighted log-rank tests and Cox proportional hazards
 //!   with the Grambsch–Therneau check.
 //! * [`diagnostic`]: diagnostic accuracy at a threshold, ROC curves with DeLong intervals and
@@ -26,6 +28,7 @@
 pub mod analysis;
 pub mod diagnostic;
 pub mod dist;
+pub mod mixed;
 pub mod power;
 pub mod regression;
 pub mod signal;

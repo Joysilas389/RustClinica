@@ -37,6 +37,12 @@ pub struct PipelineConfig {
     /// training partition. Omitted when unset, so earlier experiments keep their ids.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tuning: Option<TuningConfig>,
+    /// A column naming the patient (or other cluster) of each row. When set, the train/test
+    /// split and cross-validation folds keep every row of a patient together, as a dataset
+    /// with several rows per patient needs (a landmark dataset, say). Omitted when unset, so
+    /// earlier experiments keep their ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_column: Option<String>,
 }
 
 /// Penalty selection by k-fold cross-validation (uses `cv_folds`).
@@ -66,6 +72,10 @@ fn looks_like_id(name: &str) -> bool {
     l == "id" || l.ends_with("_id") || l.ends_with("id") && l.len() <= 4 || l == "mrn"
 }
 
+fn is_partition(name: &str) -> bool {
+    ["split", "partition", "fold"].contains(&name.to_lowercase().as_str())
+}
+
 /// Propose a configuration for a dataset. The proposal is only a starting point:
 /// the user must confirm the outcome and features.
 pub fn default_config(d: &Dataset) -> PipelineConfig {
@@ -90,13 +100,16 @@ pub fn default_config(d: &Dataset) -> PipelineConfig {
     ];
     let target = names
         .iter()
-        .find(|n| preferred.contains(&n.to_lowercase().as_str()))
+        .find(|n| {
+            let l = n.to_lowercase();
+            preferred.contains(&l.as_str()) || l.starts_with("event_within")
+        })
         .or_else(|| {
             names
                 .iter()
                 .zip(d.columns())
                 .rev()
-                .find(|(_, c)| binary(c))
+                .find(|(n, c)| binary(c) && !is_partition(n) && !looks_like_id(n))
                 .map(|(n, _)| n)
         })
         .cloned()
@@ -121,13 +134,33 @@ pub fn default_config(d: &Dataset) -> PipelineConfig {
             }
         })
         .unwrap_or_else(|| "1".into());
-    let id_columns: Vec<String> = names.iter().filter(|n| looks_like_id(n)).cloned().collect();
+    // Identifiers, and partition labels written by another tool (a landmark dataset's split).
+    let id_columns: Vec<String> = names
+        .iter()
+        .filter(|n| {
+            looks_like_id(n) || ["split", "partition", "fold"].contains(&n.to_lowercase().as_str())
+        })
+        .cloned()
+        .collect();
     let features = names
         .iter()
         .filter(|n| **n != target && !id_columns.contains(n))
         .cloned()
         .collect();
     let subgroups = suggest_subgroups(d, &target);
+    // An identifier that repeats means several rows per patient: split by it.
+    let group_column = id_columns
+        .iter()
+        .filter(|n| looks_like_id(n))
+        .find(|n| {
+            d.column(n).is_ok_and(|c| {
+                let mut seen = std::collections::HashSet::new();
+                (0..c.len())
+                    .filter(|&i| !c.is_missing(i))
+                    .any(|i| !seen.insert(c.value(i).to_string()))
+            })
+        })
+        .cloned();
     PipelineConfig {
         target,
         positive_label,
@@ -153,7 +186,31 @@ pub fn default_config(d: &Dataset) -> PipelineConfig {
         cv_folds: 5,
         subgroups,
         tuning: None,
+        group_column,
     }
+}
+
+/// The group label of each row when the configuration names a group column. A row with no
+/// label is its own group.
+pub(crate) fn group_labels(
+    d: &Dataset,
+    cfg: &PipelineConfig,
+) -> rustclinica_core::Result<Option<Vec<String>>> {
+    let Some(g) = &cfg.group_column else {
+        return Ok(None);
+    };
+    let c = d.column(g)?;
+    Ok(Some(
+        (0..c.len())
+            .map(|i| {
+                if c.is_missing(i) {
+                    format!("\u{0}row {}", d.row_ids()[i])
+                } else {
+                    c.value(i).to_string()
+                }
+            })
+            .collect(),
+    ))
 }
 
 /// Suggest subgroup columns by name: sex/gender, ethnicity/race (categorical)

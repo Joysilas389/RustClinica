@@ -1,7 +1,7 @@
 # CLI reference
 
 ```text
-rustclinica sample [external|survival|diagnostic|signal|ward|monitor]
+rustclinica sample [external|survival|diagnostic|signal|ward|monitor|inpatient]
                                                      Print the synthetic sample dataset (CSV); `external`
                                                      prints a second hospital's cohort for validation,
                                                      `survival` a two-year follow-up cohort, `diagnostic`
@@ -9,7 +9,8 @@ rustclinica sample [external|survival|diagnostic|signal|ward|monitor]
                                                      a two-minute ECG and respiration recording (250 Hz),
                                                      `ward` a ward chart of repeated vital signs,
                                                      `monitor` four bedside-monitor recordings (ECG,
-                                                     PPG, respiration at 125 Hz) with artefacts
+                                                     PPG, respiration at 125 Hz) with artefacts,
+                                                     `inpatient` five-day courses of 300 inpatients
 rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
 rustclinica config <data>                            Print a suggested pipeline config (JSON)
 rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -35,6 +36,17 @@ rustclinica waveform-report <data> [spec.json] [--format F]
                                                      The same as Markdown; with --format, the quality
                                                      table in F
 rustclinica waveform-features <data> [spec.json]     The window feature table (CSV) for modelling
+rustclinica landmark-spec <data>                     Print the detected landmark design (JSON)
+rustclinica landmark <data> [spec.json]              Landmark summary, leakage audit and split (JSON)
+rustclinica landmark-report <data> [spec.json] [--format F]
+                                                     The same as Markdown; with --format, the landmark
+                                                     table in F
+rustclinica landmark-data <data> [spec.json]         The landmark dataset (CSV), ready for `run`
+rustclinica mixed-spec <data>                        Print a suggested mixed model (JSON)
+rustclinica mixed <data> [spec.json]                 Linear mixed model for repeated measures (JSON)
+rustclinica mixed-report <data> [spec.json] [--format F]
+                                                     The same as Markdown; with --format, the model
+                                                     table in F
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -122,6 +134,22 @@ with `waveform-spec`, check it and pass it back. See
 ```sh
 rustclinica waveform-spec monitor.csv > waveform.json
 rustclinica waveform-features monitor.csv waveform.json > features.csv
+```
+
+## Landmark datasets and mixed models
+
+`landmark`, `landmark-report` and `landmark-data` take one row per observation. Without a spec
+the design is found by name; print it with `landmark-spec`, check it and pass it back. The
+dataset from `landmark-data` goes straight to `run`: the suggested configuration keeps each
+patient's rows together (`group_column`). See [tutorial 18](../tutorials/18-landmarks-mixed.md).
+
+```sh
+rustclinica sample inpatient > inpatient.csv
+rustclinica landmark-spec inpatient.csv > landmark.json
+rustclinica landmark-data inpatient.csv landmark.json > landmarks.csv
+rustclinica run landmarks.csv
+rustclinica mixed-spec inpatient.csv > mixed.json
+rustclinica mixed-report inpatient.csv mixed.json --format latex > mixed.tex
 ```
 
 ## Sample size and power
