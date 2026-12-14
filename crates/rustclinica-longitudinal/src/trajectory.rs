@@ -250,7 +250,7 @@ pub struct EwsResult {
     pub notes: Vec<String>,
 }
 
-fn text(c: &Column, i: usize) -> Option<String> {
+pub(crate) fn text(c: &Column, i: usize) -> Option<String> {
     match c {
         Column::Numeric(v) => v[i].map(|x| {
             if x.fract() == 0.0 && x.abs() < 1e15 {
@@ -263,7 +263,7 @@ fn text(c: &Column, i: usize) -> Option<String> {
     }
 }
 
-fn number(c: &Column, i: usize) -> Option<f64> {
+pub(crate) fn number(c: &Column, i: usize) -> Option<f64> {
     match c {
         Column::Numeric(v) => v[i],
         Column::Categorical(v) => v[i].as_deref().and_then(|s| s.trim().parse().ok()),
@@ -283,7 +283,7 @@ fn oxygen(s: &str) -> Option<bool> {
 type VitalGetter = fn(&Vitals) -> Option<f64>;
 
 /// Least-squares slope of `y` on `t`.
-fn slope(points: &[(f64, f64)]) -> Option<f64> {
+pub(crate) fn slope(points: &[(f64, f64)]) -> Option<f64> {
     let n = points.len() as f64;
     if points.len() < 2 {
         return None;

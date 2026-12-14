@@ -25,7 +25,7 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
 | `FeatureImportance` | explainability | `{feature, mean_decrease, sd_decrease, repeats}` | permutation → UI |
 | `LocalExplanation` | explainability | `{type: additive, intercept, contributions, log_odds, probability}` or `{type: path, rules, leaf_samples, probability}` | explain_instance → UI |
 | `CrossValidation` | engine | `{folds, results[{fold, train_rows, validation_rows, validation_positives, auroc, brier}], mean_auroc, sd_auroc, mean_brier, sd_brier}` | cv → record → UI |
-| `PipelineConfig` | engine | target, positive_label, features, id_columns, plausibility_rules, implausible_action, drop_duplicates, preprocess, test_fraction, seed, model, threshold, permutation_repeats, cv_folds (default 0 when absent), subgroups?, tuning? `{penalties}` (both omitted when unset) | UI/CLI → engine |
+| `PipelineConfig` | engine | target, positive_label, features, id_columns, plausibility_rules, implausible_action, drop_duplicates, preprocess, test_fraction, seed, model, threshold, permutation_repeats, cv_folds (default 0 when absent), subgroups?, tuning? `{penalties}`, group_column? (all three omitted when unset; with group_column the split and folds keep each group's rows together) | UI/CLI → engine |
 | `Inspection` | engine | dataset_sha256, profile, quality, suggested_config | engine → UI |
 | `ExperimentRecord` | engine | schema_version, engine_version, experiment_id, dataset_sha256, config, profile, quality, preprocessor, model, train/test evaluation, importance, cross_validation (optional), test_predictions, trace, results_sha256 | engine → UI, files |
 | `Tuning` | engine | `{parameter: l2|lambda, criterion, folds, results[{penalty, mean_log_loss, sd_log_loss, mean_auroc, mean_nonzero}], selected_penalty}`; `ExperimentRecord.tuning` (omitted when unset) | engine → UI |
@@ -138,6 +138,51 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * Facade: `Study::{waveform_spec, waveforms, waveforms_with}`, `Waveforms::{report, spec, fs,
     channels, records, quality, windows, feature, feature_csv, markdown, quality_table,
     record_table, feature_summary_table}`, `monitor_sample_dataset`.
+  Part 3, landmark datasets (`landmark`) and mixed models (`rustclinica_stats::mixed`):
+  * `build_landmarks(&Dataset, &LandmarkSpec) -> (Dataset, LandmarkResult, steps)`;
+    `LandmarkSpec {patient, time, time_unit, time_origin: first_observation | as_recorded,
+    predictors, baseline, event: {kind: indicator | time, column}, landmarks, horizon_hours,
+    lookback_hours?, summaries: [last | hours_since_last | mean | min | max | slope | count],
+    follow_up_end?, censoring: exclude | negative, test_fraction (0.25), seed (20260101)}` with
+    `LandmarkSpec::detect` and `classify_columns`; `LandmarkResult {spec, patients,
+    patients_with_event, rows, columns, outcome_column, feature_columns, landmarks:
+    [LandmarkSummary {landmark_hours, rows, events, negatives, censored, event_before,
+    left_before, prevalence?}], audit: LeakageAudit {observations_used,
+    observations_after_landmark, observations_before_lookback, rows_using_future_values,
+    rows_with_outcome_before_landmark, patients_in_both_partitions, latest_used_minus_landmark,
+    passed}, split, missing, preview, notes}`; `dataset_csv`, `render_landmarks`, `render_audit`,
+    `landmark_markdown`. GlassBox step ids `landmark_read`, `landmark_build`, `split`.
+    Dataset columns: patient, `landmark_hours`, baseline, `<predictor>_<summary>`,
+    `event_within_<H>h`, `split`.
+  * `rustclinica_features::{grouped_split, grouped_kfold}`: patient-grouped split and folds,
+    stratified by whether a group has any positive row.
+  * `mixed::mixed_model(&Dataset, &MixedSpec) -> MixedResult`; `MixedSpec {outcome, fixed, group,
+    random_slope?, method: reml | ml, categorical, reference}`; `MixedResult {spec, n_obs,
+    n_groups, group_size, excluded_rows, fixed: [FixedEffect {name, term, estimate, se, z, p,
+    ci_low, ci_high}], variance_components, re_correlation?, re_covariance, residual_variance,
+    icc?, loglik, aic, bic, converged, iterations, groups: [GroupEffect {group, n, intercept,
+    intercept_se, slope?, slope_se?}], rows: [FittedRow], plot_x?, notes}`; `render_mixed`,
+    `mixed_markdown`, `nelder_mead`. Checked against statsmodels `MixedLM`.
+  * Engine: `LandmarkReport {schema_version (1), engine_version, report_id, dataset_sha256, spec,
+    result, landmark_csv_sha256, trace, results_sha256}`, `build_landmarks_csv`,
+    `build_landmarks_source` (→ report and dataset CSV), `suggest_landmark_source`,
+    `landmark_hash`, `landmark_report_markdown`; `MixedReport {…, spec, result, trace,
+    results_sha256}`, `analyze_mixed`, `analyze_mixed_source`, `suggest_mixed`,
+    `suggest_mixed_source`, `mixed_hash`, `mixed_report_markdown`; `sample::generate_inpatient`.
+  * CLI: `sample inpatient`, `landmark-spec`, `landmark`, `landmark-report [--format F]`,
+    `landmark-data`, `mixed-spec`, `mixed`, `mixed-report [--format F]`.
+  * REST: `POST /api/v1/landmark` (→ `LandmarkReport`), `/api/v1/landmark/report`
+    (→ `text/markdown`), `/api/v1/landmark/dataset` (→ `text/csv`), `POST /api/v1/mixed`
+    (→ `MixedReport`), `/api/v1/mixed/report` (→ `text/markdown`).
+  * WASM: `inpatient_sample_dataset`, `suggest_landmark`, `build_landmarks[_parquet]`
+    (→ `{report, dataset_csv}`), `landmark_markdown`, `landmark_table_export(report_json,
+    "landmarks" | "audit", format)`, `suggest_mixed`, `analyze_mixed[_parquet]`,
+    `mixed_markdown`, `mixed_table_export(report_json, format)`.
+  * Facade: `Study::{group_by, landmark_spec, landmarks, landmarks_with, mixed_spec,
+    mixed_model}`, `Landmarks::{report, spec, landmarks, audit, split, rows, outcome_column,
+    feature_columns, csv, study, markdown, table, audit_table}`, `MixedModel::{report, result,
+    fixed, coefficient, variance_components, icc, group_effects, markdown, table}`,
+    `inpatient_sample_dataset`.
 * **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
   * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
     null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with

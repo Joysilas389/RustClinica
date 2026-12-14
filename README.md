@@ -126,8 +126,8 @@ crates/
   rustclinica-api             Versioned REST API (Axum) over the same engine
   rustclinica-store           Persisted, integrity-checked experiment records
   rustclinica-bias            Subgroup performance and fairness screen
-  rustclinica-stats           Statistical Studio: tests, Table 1, regression, survival, diagnostic accuracy, agreement, sample size and power, signal processing, plans, exports
-  rustclinica-longitudinal    Longitudinal intelligence: NEWS2 and qSOFA, vital-sign trajectories, monitoring audit, signal quality and waveform features
+  rustclinica-stats           Statistical Studio: tests, Table 1, regression, mixed models, survival, diagnostic accuracy, agreement, sample size and power, signal processing, plans, exports
+  rustclinica-longitudinal    Longitudinal intelligence: NEWS2 and qSOFA, vital-sign trajectories, monitoring audit, signal quality and waveform features, landmark datasets
 apps/web                      React + TypeScript + Bootstrap 5 frontend
 examples/data                 Synthetic sample dataset (documented, no real patients)
 docs/                         Documentation book (docs/book), architecture report, ADRs, interface registry
@@ -144,8 +144,8 @@ docs/                         Documentation book (docs/book), architecture repor
 
 ## Roadmap
 
-Phase 2 Workflow Studio · Phase 3 Statistical Studio (all six parts done: descriptives, tests, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing), Longitudinal and Signal Intelligence (parts 1–2 of 4 done: early-warning
-scores and trajectories, signal quality and waveform features), deep learning, AutoML and imaging intelligence · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
+Phase 2 Workflow Studio · Phase 3 Statistical Studio (all six parts done: descriptives, tests, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing), Longitudinal and Signal Intelligence (parts 1–3 of 4 done: early-warning
+scores and trajectories, signal quality and waveform features, landmark datasets and mixed models), deep learning, AutoML and imaging intelligence · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
 a Rust-native agentic AI runtime · Phase 6 production maturity. See the architecture report.
 
 ## Licence

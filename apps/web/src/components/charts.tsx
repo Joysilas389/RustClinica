@@ -1645,3 +1645,162 @@ export function WindowFeatureChart({ series, xLabel, yLabel, label }: { series: 
     </svg>
   );
 }
+
+export interface CaterpillarItem {
+  name: string;
+  value: number;
+  se: number;
+}
+
+/**
+ * Per-group random effects (BLUPs) ranked from lowest to highest with 95% intervals: a
+ * caterpillar plot. One series in the reference blue; zero (the average group) in gray.
+ * Hover shows the group.
+ */
+export function CaterpillarChart({ items, yLabel, label }: { items: CaterpillarItem[]; yLabel: string; label: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 600;
+  const height = 280;
+  const left = 58;
+  const right = 14;
+  const top = 14;
+  const bottom = 40;
+  const pw = width - left - right;
+  const ph = height - top - bottom;
+  if (!items.length) return <p className="small text-body-secondary mb-0">No groups to plot.</p>;
+  const sorted = [...items].sort((a, b) => a.value - b.value);
+  let y0 = Math.min(0, ...sorted.map((d) => d.value - 1.96 * d.se));
+  let y1 = Math.max(0, ...sorted.map((d) => d.value + 1.96 * d.se));
+  if (y1 - y0 < 1e-12) {
+    y0 -= 1;
+    y1 += 1;
+  }
+  const pad = 0.05 * (y1 - y0);
+  y0 -= pad;
+  y1 += pad;
+  const n = sorted.length;
+  const X = (i: number) => left + ((i + 0.5) / n) * pw;
+  const Y = (v: number) => top + (1 - (v - y0) / (y1 - y0)) * ph;
+  const r = n > 120 ? 1.8 : n > 40 ? 2.6 : 3.5;
+  const hit = Math.max(pw / n, 4);
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-axis">
+        {linearAxis(y0, y1).map((t) => (
+          <g key={t}>
+            <line x1={left} x2={left + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={left - 6} y={Y(t) + 4} textAnchor="end">{tick(t)}</text>
+          </g>
+        ))}
+        <line x1={left} x2={left + pw} y1={Y(0)} y2={Y(0)} stroke={REF} strokeWidth={1.5} strokeDasharray="4 3" />
+        <text x={left + pw / 2} y={height - 14} textAnchor="middle" className="viz-axis-title">Groups, ranked ({n})</text>
+        <text transform={`translate(12 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
+      </g>
+      {sorted.map((d, i) => (
+        <g key={d.name} opacity={hover !== null && hover !== i ? 0.45 : 1}>
+          <line x1={X(i)} x2={X(i)} y1={Y(d.value - 1.96 * d.se)} y2={Y(d.value + 1.96 * d.se)} stroke={SERIES} strokeWidth={n > 120 ? 1 : 1.5} strokeLinecap="round" />
+          <circle cx={X(i)} cy={Y(d.value)} r={hover === i ? r + 2 : r} fill={SERIES} stroke="var(--viz-surface)" strokeWidth={n > 120 ? 0.5 : 1} />
+          <rect x={X(i) - hit / 2} y={top} width={hit} height={ph} fill="transparent" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} />
+        </g>
+      ))}
+      {hover !== null && (() => {
+        const d = sorted[hover];
+        const x = X(hover);
+        return (
+          <foreignObject x={x > left + pw * 0.6 ? x - 166 : x + 8} y={Math.max(0, Math.min(Y(d.value) - 30, height - 74))} width={160} height={68} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div className="fw-semibold">{d.name}</div>
+              <div>{fmt(d.value, 4)} (95% {fmt(d.value - 1.96 * d.se, 4)} to {fmt(d.value + 1.96 * d.se, 4)})</div>
+              <div>rank {hover + 1} of {n}</div>
+            </div>
+          </foreignObject>
+        );
+      })()}
+    </svg>
+  );
+}
+
+export interface GroupTrajectory {
+  name: string;
+  /** Observed values. */
+  observed: [number, number][];
+  /** Model fit (fixed plus the group's own effects), in x order. */
+  fitted: [number, number][];
+}
+
+/**
+ * Observed repeated measurements and each group's fitted line: a spaghetti plot. Every group is
+ * drawn in the neutral gray; the hovered (or chosen) group is drawn in the series blue, so no
+ * hue is spent on identity across many groups. Hover a line or point to pick a group.
+ */
+export function GroupTrajectoryChart({ groups, xLabel, yLabel, label }: { groups: GroupTrajectory[]; xLabel: string; yLabel: string; label: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 600;
+  const height = 300;
+  const left = 58;
+  const right = 14;
+  const top = 30;
+  const bottom = 40;
+  const pw = width - left - right;
+  const ph = height - top - bottom;
+  const pts = groups.flatMap((g) => [...g.observed, ...g.fitted]);
+  if (!pts.length) return <p className="small text-body-secondary mb-0">No values to plot.</p>;
+  let x0 = Math.min(...pts.map((p) => p[0]));
+  let x1 = Math.max(...pts.map((p) => p[0]));
+  let y0 = Math.min(...pts.map((p) => p[1]));
+  let y1 = Math.max(...pts.map((p) => p[1]));
+  if (x1 - x0 < 1e-12) {
+    x0 -= 1;
+    x1 += 1;
+  }
+  if (y1 - y0 < 1e-12) {
+    y0 -= 1;
+    y1 += 1;
+  }
+  const pad = 0.06 * (y1 - y0);
+  y0 -= pad;
+  y1 += pad;
+  const X = (v: number) => left + ((v - x0) / (x1 - x0)) * pw;
+  const Y = (v: number) => top + (1 - (v - y0) / (y1 - y0)) * ph;
+  const path = (p: [number, number][]) => p.map((q, i) => `${i ? 'L' : 'M'}${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join('');
+  const order = groups.map((_, i) => i).sort((a, b) => (a === hover ? 1 : b === hover ? -1 : 0));
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      <g className="viz-label">
+        <circle cx={left + 4} cy={12} r={3} fill="var(--viz-surface)" stroke="var(--viz-text)" strokeWidth={1.2} />
+        <text x={left + 12} y={16}>observed</text>
+        <line x1={left + 80} x2={left + 96} y1={12} y2={12} stroke="var(--viz-text)" strokeWidth={2} />
+        <text x={left + 100} y={16}>fitted for the patient</text>
+        <text x={left + pw} y={16} textAnchor="end">{hover !== null ? groups[hover].name : 'Hover a line to pick a patient'}</text>
+      </g>
+      <g className="viz-axis">
+        {linearAxis(y0, y1).map((t) => (
+          <g key={`y${t}`}>
+            <line x1={left} x2={left + pw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={left - 6} y={Y(t) + 4} textAnchor="end">{tick(t)}</text>
+          </g>
+        ))}
+        {linearAxis(x0, x1).filter((t) => t >= x0 && t <= x1).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={height - bottom + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <line x1={left} x2={left + pw} y1={top + ph} y2={top + ph} stroke="var(--viz-axis)" />
+        <text x={left + pw / 2} y={height - 4} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
+        <text transform={`translate(12 ${top + ph / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
+      </g>
+      {order.map((i) => {
+        const g = groups[i];
+        const on = hover === i;
+        const c = on ? SERIES : REF;
+        return (
+          <g key={g.name} opacity={hover !== null && !on ? 0.5 : 1} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+            {g.fitted.length > 1 && <path d={path(g.fitted)} fill="none" stroke="transparent" strokeWidth={10} />}
+            {g.fitted.length > 1 && <path d={path(g.fitted)} fill="none" stroke={c} strokeWidth={on ? 2.5 : 1.5} strokeLinejoin="round" />}
+            {g.observed.map((p, k) => (
+              <circle key={k} cx={X(p[0])} cy={Y(p[1])} r={on ? 3.5 : 2.5} fill="var(--viz-surface)" stroke={c} strokeWidth={1.2} />
+            ))}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

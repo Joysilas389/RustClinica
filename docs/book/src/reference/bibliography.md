@@ -54,6 +54,17 @@
   Neurophysiol*. 1970;29(3):306–310.
   [doi:10.1016/0013-4694(70)90143-4](https://doi.org/10.1016/0013-4694(70)90143-4)
 
+## Landmarking and mixed models
+
+* van Houwelingen HC. Dynamic prediction by landmarking in event history analysis. *Scand J
+  Stat*. 2007;34(1):70–85. [doi:10.1111/j.1467-9469.2006.00529.x](https://doi.org/10.1111/j.1467-9469.2006.00529.x)
+* Bates D, Mächler M, Bolker B, Walker S. Fitting linear mixed-effects models using lme4. *J Stat
+  Softw*. 2015;67(1):1–48. [doi:10.18637/jss.v067.i01](https://doi.org/10.18637/jss.v067.i01)
+* Laird NM, Ware JH. Random-effects models for longitudinal data. *Biometrics*.
+  1982;38(4):963–974. [doi:10.2307/2529876](https://doi.org/10.2307/2529876)
+* Nelder JA, Mead R. A simplex method for function minimization. *Comput J*. 1965;7(4):308–313.
+  [doi:10.1093/comjnl/7.4.308](https://doi.org/10.1093/comjnl/7.4.308)
+
 ## Models
 
 * Breiman L. Random forests. *Mach Learn*. 2001;45:5–32.

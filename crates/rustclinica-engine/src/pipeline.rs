@@ -32,7 +32,9 @@ impl DataSource<'_> {
 use rustclinica_explainability::{
     explain_instance, permutation_importance, FeatureImportance, LocalExplanation,
 };
-use rustclinica_features::{binary_target, fit_transform, stratified_split, FittedPreprocessor};
+use rustclinica_features::{
+    binary_target, fit_transform, grouped_split, stratified_split, FittedPreprocessor,
+};
 use rustclinica_glassbox::{Implementation, StepBuilder, Trace};
 use rustclinica_ml::{evaluate, train, Classifier, Evaluation, TrainedModel};
 use rustclinica_quality::{assess, clean, CleaningConfig, QualityReport};
@@ -144,6 +146,14 @@ pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<Expe
     for c in cfg.features.iter().chain([&cfg.target]) {
         raw.index_of(c)?;
     }
+    if let Some(g) = &cfg.group_column {
+        raw.index_of(g)?;
+        if cfg.features.contains(g) || *g == cfg.target {
+            return Err(Error::Config(
+                "the group column cannot be a feature or the outcome".into(),
+            ));
+        }
+    }
     for s in &cfg.subgroups {
         if s.column == cfg.target {
             return Err(Error::Config(
@@ -167,7 +177,12 @@ pub fn run_pipeline_source(src: DataSource, cfg: &PipelineConfig) -> Result<Expe
     trace.push(s);
 
     let y = binary_target(&clean_ds, &cfg.target, &cfg.positive_label)?;
-    let (split, s) = stratified_split(&y, clean_ds.row_ids(), cfg.test_fraction, cfg.seed)?;
+    let (split, s) = match crate::config::group_labels(&clean_ds, cfg)? {
+        Some(groups) => {
+            grouped_split(&y, &groups, clean_ds.row_ids(), cfg.test_fraction, cfg.seed)?
+        }
+        None => stratified_split(&y, clean_ds.row_ids(), cfg.test_fraction, cfg.seed)?,
+    };
     trace.push(s);
     let (train_ds, test_ds) = (
         clean_ds.take_rows(&split.train),

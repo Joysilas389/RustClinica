@@ -933,6 +933,7 @@ version = "0.1.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-data",
+ "rustclinica-features",
  "rustclinica-glassbox",
  "rustclinica-stats",
  "serde",

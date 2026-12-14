@@ -124,6 +124,85 @@ pub fn ward_observations_csv(patients: usize, seed: u64) -> String {
     out
 }
 
+/// A synthetic inpatient course for landmarking and mixed models: `patients` adults observed
+/// every 4–8 hours (every 2–3 hours once they start to worsen) from admission for up to five
+/// days. Columns: `patient_id, hours, age, sex, heart_rate, resp_rate, sbp, lactate,
+/// creatinine, deteriorated`; `hours` counts from admission. About a fifth of patients
+/// deteriorate: their vital signs and lactate drift over the 18 hours before the event, the
+/// event row carries `deteriorated = 1`, and observation stops there. Everyone else is
+/// observed until discharge. Lactate is measured on about a third of rounds (most rounds once
+/// a patient is unwell). Creatinine follows each patient's own level and slope, rising with age.
+/// Deterministic for a seed; entirely simulated.
+pub fn inpatient_course_csv(patients: usize, seed: u64) -> String {
+    let mut rng = Rng::new(seed);
+    let mut out = String::from(
+        "patient_id,hours,age,sex,heart_rate,resp_rate,sbp,lactate,creatinine,deteriorated\n",
+    );
+    for p in 0..patients {
+        let age = (64.0 + 16.0 * rng.normal()).clamp(18.0, 97.0).round();
+        let sex = if rng.next_f64() < 0.48 { "F" } else { "M" };
+        let frailty = rng.normal();
+        let logit = -0.8 + 0.035 * (age - 64.0) + 0.55 * frailty;
+        let deteriorates = rng.next_f64() < 1.0 / (1.0 + (-logit).exp());
+        let event_at = 10.0 + 80.0 * rng.next_f64();
+        let discharge = 36.0 + 84.0 * rng.next_f64();
+        let event = (deteriorates && event_at < discharge).then_some(event_at);
+        let end = event.unwrap_or(discharge);
+        let base_hr = 80.0 + 8.0 * rng.normal() + 3.0 * frailty;
+        let base_rr = 16.0 + 1.6 * rng.normal();
+        let base_sbp = 130.0 + 15.0 * rng.normal() - 0.15 * (age - 64.0);
+        let base_lac = 1.1 + 0.25 * frailty.abs();
+        let cr0 = 0.95 + 0.006 * (age - 64.0) + 0.22 * rng.normal();
+        let cr_slope = -0.001 + 0.002 * rng.normal();
+        let mut t = 0.3 * rng.next_f64();
+        loop {
+            let last = t >= end;
+            let t_now = if last { end } else { t };
+            let sev = event.map_or(0.0, |e| ((t_now - (e - 18.0)) / 18.0).clamp(0.0, 1.0));
+            let hr = base_hr + 32.0 * sev + 5.0 * rng.normal();
+            let rr = base_rr + 9.0 * sev + 1.5 * rng.normal();
+            let sbp = base_sbp - 32.0 * sev + 8.0 * rng.normal();
+            let lactate = (base_lac + 2.6 * sev + 0.3 * rng.normal()).max(0.4);
+            let cr = (cr0 + cr_slope * t_now + 0.45 * sev + 0.08 * rng.normal()).max(0.3);
+            let measure_lactate = rng.next_f64() < if sev > 0.3 { 0.9 } else { 0.33 };
+            let blank = |rng: &mut Rng, s: String| {
+                if rng.next_f64() < 0.02 {
+                    String::new()
+                } else {
+                    s
+                }
+            };
+            let row = [
+                format!("A{:04}", p + 1),
+                format!("{t_now:.1}"),
+                format!("{age:.0}"),
+                sex.to_string(),
+                blank(&mut rng, format!("{:.0}", hr.max(35.0))),
+                blank(&mut rng, format!("{:.0}", rr.max(6.0))),
+                blank(&mut rng, format!("{:.0}", sbp.max(60.0))),
+                if measure_lactate {
+                    format!("{lactate:.1}")
+                } else {
+                    String::new()
+                },
+                blank(&mut rng, format!("{cr:.2}")),
+                (if last && event.is_some() { "1" } else { "0" }).to_string(),
+            ];
+            out.push_str(&row.join(","));
+            out.push('\n');
+            if last {
+                break;
+            }
+            t += if sev > 0.15 {
+                2.0 + rng.next_f64()
+            } else {
+                4.0 + 4.0 * rng.next_f64()
+            };
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +214,27 @@ mod tests {
         assert!(a.lines().count() > 100);
         assert!(a.lines().nth(1).unwrap().starts_with("W001,2026-03-"));
         assert_eq!(clock(24.0 * 30.0 + 1.5), "2026-04-01 01:30");
+    }
+
+    #[test]
+    fn inpatient_course_stops_at_the_event() {
+        let a = inpatient_course_csv(300, 2034);
+        assert_eq!(a, inpatient_course_csv(300, 2034));
+        let mut events = 0;
+        let mut last: Option<(&str, &str)> = None;
+        for line in a.lines().skip(1) {
+            let f: Vec<&str> = line.split(',').collect();
+            assert_eq!(f.len(), 10);
+            if let Some((pid, ev)) = last {
+                // Nothing is recorded for a patient after the event row.
+                assert!(!(pid == f[0] && ev == "1"), "{line}");
+            }
+            if f[9] == "1" {
+                events += 1;
+            }
+            last = Some((f[0], f[9]));
+        }
+        assert!((45..=90).contains(&events), "{events}");
     }
 }
 

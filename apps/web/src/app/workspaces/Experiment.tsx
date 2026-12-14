@@ -268,7 +268,7 @@ export default function Experiment() {
             <div className="card-header fw-semibold">3 · Split and preprocessing</div>
             <div className="card-body">
               <div className="row g-3">
-                <div className="col-sm-6 col-lg-3"><Num id="tf" label="Test fraction" value={config.test_fraction} step={0.05} min={0.05} max={0.5} onChange={(v) => set({ test_fraction: v })} help="Stratified by outcome" /></div>
+                <div className="col-sm-6 col-lg-3"><Num id="tf" label="Test fraction" value={config.test_fraction} step={0.05} min={0.05} max={0.5} onChange={(v) => set({ test_fraction: v })} help={config.group_column ? 'Of patients, whole' : 'Stratified by outcome'} /></div>
                 <div className="col-sm-6 col-lg-3"><Num id="seed" label="Random seed" value={config.seed} onChange={(v) => set({ seed: Math.max(0, Math.floor(v)) })} help="Recorded for reproduction" /></div>
                 <div className="col-sm-6 col-lg-3">
                   <label className="form-label small fw-semibold" htmlFor="imp">Imputation</label>
@@ -283,6 +283,14 @@ export default function Experiment() {
                     <option value="standardize">Standardise (z-score)</option>
                     <option value="none">None</option>
                   </select>
+                </div>
+                <div className="col-sm-6 col-lg-6">
+                  <label className="form-label small fw-semibold" htmlFor="grp">Keep each patient together</label>
+                  <select id="grp" className="form-select form-select-sm" value={config.group_column ?? ''} onChange={(e) => set({ group_column: e.target.value || null, id_columns: e.target.value && !config.id_columns.includes(e.target.value) ? [...config.id_columns, e.target.value] : config.id_columns, features: config.features.filter((f) => f !== e.target.value) })}>
+                    <option value="">No: one row per patient</option>
+                    {config.id_columns.concat(config.features).map((c) => <option key={c} value={c}>By {c}</option>)}
+                  </select>
+                  <div className="form-text">With several rows per patient (a landmark dataset), the split and folds keep a patient's rows on one side.</div>
                 </div>
                 <div className="col-12">
                   <div className="form-check form-switch">

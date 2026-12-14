@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/landmarks', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -188,6 +188,41 @@ for (const width of widths) {
     if (!ok) failures++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px signal quality     scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-waveforms.png`, fullPage: true });
+  }
+  // Landmark dataset and mixed model on the synthetic inpatient courses, then the landmark
+  // dataset through the model pipeline with patient-grouped splitting.
+  await page.goto(`${base}#/app/landmarks`);
+  await page.getByRole('button', { name: 'synthetic inpatient courses', exact: true }).first().click();
+  await page.getByText('Outcome of the patients at risk').first().waitFor({ timeout: 60000 });
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const audit = await page.getByText('Passed', { exact: true }).count();
+    const ok = sw <= cw && engineError === 0 && audit > 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px landmark dataset   scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}${audit ? '' : ' AUDIT NOT PASSED'}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-landmarks.png`, fullPage: true });
+  }
+  await page.getByRole('tab', { name: /Mixed model/ }).click();
+  await page.getByText(/Fixed effects on/).first().waitFor({ timeout: 60000 });
+  await page.getByText('Observed and fitted courses').first().waitFor({ timeout: 10000 });
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px mixed model        scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-mixed.png`, fullPage: true });
+  }
+  await page.getByRole('tab', { name: /Landmark dataset/ }).click();
+  await page.getByRole('button', { name: /Model this dataset/ }).click();
+  await page.locator('#grp').waitFor({ timeout: 30000 });
+  {
+    const grouped = await page.locator('#grp').inputValue();
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = grouped === 'patient_id' && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px landmark → model  group column=${grouped || 'none'}${engineError ? ' ENGINE ERROR' : ''}`);
   }
   // Sample size and power: every design, each solve mode, and the example protocol plan.
   await page.goto(`${base}#/app/power`);

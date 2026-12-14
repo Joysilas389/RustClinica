@@ -680,3 +680,34 @@ async fn waveform_endpoints_score_quality_and_features() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn landmark_and_mixed_endpoints() {
+    let csv = rustclinica_longitudinal::sample::inpatient_course_csv(80, 11);
+    let body = serde_json::json!({ "csv": csv }).to_string();
+    let (s, v, text) = call("POST", "/api/v1/landmark", "application/json", body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["result"]["audit"]["passed"], true);
+    assert_eq!(v["result"]["landmarks"].as_array().unwrap().len(), 3);
+    let (s, _, text) = call(
+        "POST",
+        "/api/v1/landmark/dataset",
+        "application/json",
+        body.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(text.starts_with("patient_id,landmark_hours,age,sex,heart_rate_last,"));
+    let (s, v, text) = call("POST", "/api/v1/mixed", "application/json", body).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["spec"]["outcome"], "creatinine");
+    assert_eq!(v["result"]["n_groups"], 80);
+    let (s, _, _) = call(
+        "POST",
+        "/api/v1/landmark",
+        "application/json",
+        serde_json::json!({ "csv": "a,b\n1,2\n" }).to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

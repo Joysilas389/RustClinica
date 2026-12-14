@@ -25,6 +25,11 @@
 //! | POST | `/api/v1/waveform` | `{csv \| parquet_base64, spec?}` | `WaveformReport`: signal quality and window features of recordings (layout found by name when `spec` is omitted) |
 //! | POST | `/api/v1/waveform/report` | same | the report as Markdown (`text/markdown`) |
 //! | POST | `/api/v1/waveform/features` | same | the window feature table (`text/csv`) |
+//! | POST | `/api/v1/landmark` | `{csv \| parquet_base64, spec?}` | `LandmarkReport`: landmark summary, leakage audit and patient-grouped split (design found by name when `spec` is omitted) |
+//! | POST | `/api/v1/landmark/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/landmark/dataset` | same | the landmark dataset (`text/csv`), ready for `/api/v1/run` |
+//! | POST | `/api/v1/mixed` | `{csv \| parquet_base64, spec?}` | `MixedReport`: linear mixed model for repeated measures (suggested from the columns when `spec` is omitted) |
+//! | POST | `/api/v1/mixed/report` | same | the report as Markdown (`text/markdown`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -470,6 +475,83 @@ async fn waveform_features_handler(Json(req): Json<WaveformRequest>) -> Result<R
 }
 
 #[derive(Deserialize)]
+struct LandmarkRequest {
+    csv: Option<String>,
+    parquet_base64: Option<String>,
+    spec: Option<rustclinica_engine::landmark::LandmarkSpec>,
+}
+
+fn run_landmark(
+    req: LandmarkRequest,
+) -> Result<(rustclinica_engine::LandmarkReport, String), ApiError> {
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    rustclinica_engine::build_landmarks_source(input.source(), req.spec.as_ref())
+        .map_err(unprocessable)
+}
+
+/// A leakage-safe landmark dataset: its summary, leakage audit and patient-grouped split.
+async fn landmark_handler(
+    Json(req): Json<LandmarkRequest>,
+) -> Result<Json<rustclinica_engine::LandmarkReport>, ApiError> {
+    blocking(move || run_landmark(req).map(|(r, _)| Json(r))).await
+}
+
+/// The same as a Markdown report (text/markdown).
+async fn landmark_report_handler(Json(req): Json<LandmarkRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let (r, _) = run_landmark(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::landmark_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+/// The landmark dataset itself (text/csv).
+async fn landmark_dataset_handler(Json(req): Json<LandmarkRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let (_, csv) = run_landmark(req)?;
+        Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8")], csv).into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct MixedRequest {
+    csv: Option<String>,
+    parquet_base64: Option<String>,
+    spec: Option<rustclinica_engine::mixed::MixedSpec>,
+}
+
+fn run_mixed(req: MixedRequest) -> Result<rustclinica_engine::MixedReport, ApiError> {
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    rustclinica_engine::analyze_mixed_source(input.source(), req.spec.as_ref())
+        .map_err(unprocessable)
+}
+
+/// A linear mixed model for repeated measures.
+async fn mixed_handler(
+    Json(req): Json<MixedRequest>,
+) -> Result<Json<rustclinica_engine::MixedReport>, ApiError> {
+    blocking(move || run_mixed(req).map(Json)).await
+}
+
+/// The same as a Markdown report (text/markdown).
+async fn mixed_report_handler(Json(req): Json<MixedRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_mixed(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::mixed_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct EwsRequest {
     csv: Option<String>,
     parquet_base64: Option<String>,
@@ -719,6 +801,11 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/waveform", post(waveform_handler))
         .route("/api/v1/waveform/report", post(waveform_report_handler))
         .route("/api/v1/waveform/features", post(waveform_features_handler))
+        .route("/api/v1/landmark", post(landmark_handler))
+        .route("/api/v1/landmark/report", post(landmark_report_handler))
+        .route("/api/v1/landmark/dataset", post(landmark_dataset_handler))
+        .route("/api/v1/mixed", post(mixed_handler))
+        .route("/api/v1/mixed/report", post(mixed_report_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)

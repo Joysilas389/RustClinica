@@ -27,6 +27,11 @@
 //! * **Signal quality and waveform features** ([`Study::waveforms`]): kSQI, pSQI, basSQI,
 //!   flat-line, clipping and heart-rate checks on windows of ECG, PPG and respiration, and a
 //!   feature table with one row per window for modelling.
+//! * **Landmark datasets** ([`Study::landmarks`]): one row per patient at risk at each
+//!   landmark time, features from data recorded up to then, the outcome from the horizon after
+//!   it, a leakage audit and patient-grouped splits ([`Study::group_by`]).
+//! * **Linear mixed models** ([`Study::mixed_model`]): random intercepts and slopes per patient,
+//!   REML or ML, variance components, intraclass correlation and per-patient effects.
 //! * **Sample size and power** ([`power`]): means, proportions, ANOVA, correlation,
 //!   survival, AUC and diagnostic precision, solved for size, power or effect.
 //! * **GlassBox**: each step records its method, parameters, limitations and the
@@ -63,6 +68,7 @@
 
 mod early_warning;
 mod experiment;
+mod landmarks;
 mod model;
 mod statistics;
 mod study;
@@ -72,6 +78,7 @@ mod waveforms;
 pub mod power;
 pub use early_warning::EarlyWarning;
 pub use experiment::{Comparison, Experiment};
+pub use landmarks::{Landmarks, MixedModel};
 pub use model::Model;
 pub use statistics::{p_text, Analysis, Statistics};
 pub use study::{Study, Subgroup};
@@ -135,20 +142,30 @@ pub fn monitor_sample_dataset() -> String {
     rustclinica_engine::sample::generate_monitor()
 }
 
+/// Synthetic inpatient courses: 300 adults observed every 4–8 hours for up to five days from
+/// admission, about a fifth of whom deteriorate (no real patients).
+pub fn inpatient_sample_dataset() -> String {
+    rustclinica_engine::sample::generate_inpatient()
+}
+
 /// Everything needed for typical studies: `use rustclinica::prelude::*;`
 pub mod prelude {
     pub use crate::power::PowerSpecExt;
     pub use crate::{
-        Analysis, Comparison, EarlyWarning, Experiment, Model, Statistics, Study, Subgroup,
-        Validation, Waveforms,
+        Analysis, Comparison, EarlyWarning, Experiment, Landmarks, MixedModel, Model, Statistics,
+        Study, Subgroup, Validation, Waveforms,
     };
+    pub use rustclinica_longitudinal::landmark::{Censoring, EventSource, Summary, TimeOrigin};
     pub use rustclinica_longitudinal::waveform::{Channel, QualityThresholds};
-    pub use rustclinica_longitudinal::{EwsSpec, Risk, SignalKind, Spo2Scale, WaveformSpec};
+    pub use rustclinica_longitudinal::{
+        EwsSpec, LandmarkSpec, Risk, SignalKind, Spo2Scale, WaveformSpec,
+    };
     pub use rustclinica_quality::{ImplausibleAction, Severity};
     pub use rustclinica_stats::analysis::{
         AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,
     };
     pub use rustclinica_stats::diagnostic::{Direction, KappaWeights};
+    pub use rustclinica_stats::mixed::{MixedMethod, MixedSpec};
     pub use rustclinica_stats::regression::{Family, RegressionSpec};
     pub use rustclinica_stats::signal::{ChangeCost, Detrend, FilterKind};
     pub use rustclinica_stats::signal_analysis::{Band, SpectrumMethod};

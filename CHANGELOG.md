@@ -5,6 +5,27 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Longitudinal intelligence part 3, landmark datasets and mixed models (ADR 0017):
+  * **Landmark datasets** (`rustclinica_longitudinal::landmark`): one row per patient at risk at
+    each landmark time, with last value, hours since it, mean, minimum, maximum, slope and count
+    of each predictor from values at or before the landmark (optional look-back window),
+    patient-level baseline columns, and the event in the following horizon as the outcome.
+    Patients with the event before, or no longer observed, give no row; those who leave during
+    the horizon are excluded (or counted negative). Every row is audited for leakage.
+  * **Patient-grouped splitting:** `grouped_split` and `grouped_kfold`; `PipelineConfig.group_column`
+    keeps a patient's rows in one partition and fold, suggested when an identifier repeats;
+    `Study::group_by` and a control in Experiment Design.
+  * **Linear mixed models** (`rustclinica_stats::mixed`): random intercepts and slopes, REML or
+    ML by profiled likelihood with Nelder–Mead, fixed effects with model-based errors and Wald
+    intervals, variance components, ICC, BLUPs with conditional errors, AIC and BIC. Matches
+    statsmodels `MixedLM` (`generate_mixed.py`): estimates to 1e-5, log-likelihood to 1e-8.
+  * **Interfaces:** engine `build_landmarks_*` and `analyze_mixed*`; `Study::{landmarks,
+    mixed_model}` with `Landmarks` and `MixedModel`; `rustclinica sample inpatient`,
+    `landmark[-spec|-report|-data]`, `mixed[-spec|-report]`; `POST /api/v1/landmark`,
+    `/report`, `/dataset`, `/api/v1/mixed`, `/report`; WASM bindings; a Landmarks & Mixed Models
+    workspace (outcomes at each landmark, audit, missingness, preview, a one-click hand-off to
+    Experiment Design; fixed-effect forest, ranked patient effects, observed and fitted courses).
+  * **Docs:** tutorial 18, example 18, the longitudinal guide and ADR 0017.
 * Longitudinal intelligence part 2, signal quality and waveform features
   (`rustclinica_longitudinal::waveform`, ADR 0017):
   * **Quality:** per window and signal, missing, flat-line and clipped samples; for ECG kurtosis

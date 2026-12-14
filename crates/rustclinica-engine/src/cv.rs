@@ -3,7 +3,7 @@
 use crate::config::PipelineConfig;
 use rustclinica_core::{math, Dataset, Error, Result};
 use rustclinica_features::split::SPLIT_SOURCE;
-use rustclinica_features::{fit_transform, stratified_kfold};
+use rustclinica_features::{fit_transform, grouped_kfold, stratified_kfold};
 use rustclinica_glassbox::{Implementation, StepBuilder, StepRecord};
 use rustclinica_ml::metrics::auroc;
 use rustclinica_ml::{train, Classifier, ModelConfig, TrainedModel};
@@ -57,9 +57,15 @@ pub fn cross_validate(
     let mut step = StepBuilder::begin("cross_validate", "evaluation", &format!("{k}-fold cross-validation (training partition)"))
         .purpose("Estimate how much performance varies across resamples of the training data, without touching the held-out test partition.")
         .method("Training rows are dealt into k outcome-stratified folds (seeded shuffle within class, round-robin). For each fold, imputation, encoding, scaling and the model are refitted on the other k − 1 folds and evaluated on the held-out fold (AUROC, Brier score). Mean and sample SD across folds are reported.")
-        .implementation(Implementation::new("rustclinica_features::split::stratified_kfold", "crates/rustclinica-features/src/split.rs", SPLIT_SOURCE))
+        .implementation(match cfg.group_column {
+            Some(_) => Implementation::new("rustclinica_features::split::grouped_kfold", "crates/rustclinica-features/src/split.rs", SPLIT_SOURCE),
+            None => Implementation::new("rustclinica_features::split::stratified_kfold", "crates/rustclinica-features/src/split.rs", SPLIT_SOURCE),
+        })
         .implementation(Implementation::new("rustclinica_engine::cv::cross_validate_folds", "crates/rustclinica-engine/src/cv.rs", SOURCE))
-        .parameters(serde_json::json!({ "folds": k, "seed": cfg.seed ^ 0xCF, "stratified_by": "outcome" }))
+        .parameters(match &cfg.group_column {
+            Some(g) => serde_json::json!({ "folds": k, "seed": cfg.seed ^ 0xCF, "stratified_by": "any positive outcome in the group", "grouped_by": g }),
+            None => serde_json::json!({ "folds": k, "seed": cfg.seed ^ 0xCF, "stratified_by": "outcome" }),
+        })
         .input(train_ds.n_rows(), cfg.features.len(), "Training partition")
         .limitation("Fold estimates are correlated (they share training rows), so the SD understates the true uncertainty of the mean.")
         .limitation("Cross-validation estimates internal performance only; it is not external validation.");
@@ -84,6 +90,17 @@ pub fn cross_validate(
     Ok((cv, step.finish()))
 }
 
+// @glassbox:begin folds
+/// Fold of each training row: grouped by patient when the configuration names a group column,
+/// otherwise stratified by outcome.
+fn folds(train_ds: &Dataset, ytr: &[f64], cfg: &PipelineConfig, k: usize) -> Result<Vec<usize>> {
+    Ok(match crate::config::group_labels(train_ds, cfg)? {
+        Some(groups) => grouped_kfold(ytr, &groups, k, cfg.seed ^ 0xCF),
+        None => stratified_kfold(ytr, k, cfg.seed ^ 0xCF),
+    })
+}
+// @glassbox:end folds
+
 // @glassbox:begin cross_validate_folds
 fn cross_validate_folds(
     train_ds: &Dataset,
@@ -91,7 +108,7 @@ fn cross_validate_folds(
     cfg: &PipelineConfig,
     k: usize,
 ) -> Result<Vec<FoldResult>> {
-    let fold_of = stratified_kfold(ytr, k, cfg.seed ^ 0xCF);
+    let fold_of = folds(train_ds, ytr, cfg, k)?;
     let mut out = Vec::with_capacity(k);
     for fold in 0..k {
         let fit_idx: Vec<usize> = (0..ytr.len()).filter(|&i| fold_of[i] != fold).collect();
@@ -193,7 +210,10 @@ pub fn tune_penalty(
         .purpose("Pick the amount of shrinkage from the data rather than by hand, using only the training partition.")
         .method(&format!("Training rows are dealt into the same {k} outcome-stratified folds as cross-validation. In each fold, preprocessing is refitted on the other folds; then the model is fitted once per candidate {parameter} and scored on the held-out fold by log loss −mean[y·ln p + (1 − y)·ln(1 − p)] (p clipped to [10⁻¹⁵, 1 − 10⁻¹⁵]). The candidate with the lowest mean log loss is selected (ties go to the larger penalty) and the final model is refitted on the whole training partition with it."))
         .implementation(Implementation::new("rustclinica_engine::cv::tune_penalty_folds", "crates/rustclinica-engine/src/cv.rs", SOURCE))
-        .parameters(serde_json::json!({ "parameter": parameter, "candidates": grid, "folds": k, "criterion": "mean held-out log loss" }))
+        .parameters(match &cfg.group_column {
+            Some(g) => serde_json::json!({ "parameter": parameter, "candidates": grid, "folds": k, "criterion": "mean held-out log loss", "grouped_by": g }),
+            None => serde_json::json!({ "parameter": parameter, "candidates": grid, "folds": k, "criterion": "mean held-out log loss" }),
+        })
         .input(train_ds.n_rows(), cfg.features.len(), "Training partition")
         .limitation("The cross-validated AUROC reported for the selected penalty is slightly optimistic, because the same folds chose it; the held-out test set remains an unbiased estimate.");
     let results = tune_penalty_folds(train_ds, ytr, cfg, grid, k)?;
@@ -234,7 +254,7 @@ fn tune_penalty_folds(
     grid: &[f64],
     k: usize,
 ) -> Result<Vec<PenaltyResult>> {
-    let fold_of = stratified_kfold(ytr, k, cfg.seed ^ 0xCF);
+    let fold_of = folds(train_ds, ytr, cfg, k)?;
     // losses[c][f], aucs[c][f], nonzero[c][f] for candidate c and fold f
     let mut losses = vec![Vec::with_capacity(k); grid.len()];
     let mut aucs = vec![Vec::with_capacity(k); grid.len()];
