@@ -5,6 +5,31 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Clinical AutoML — leakage-safe multi-family model search, calibration- and fairness-aware
+  ranking, and advisory-only governance (`rustclinica_engine::automl`, ADR 0019):
+  * **Leakage-safe search:** shared cleaning (`default_rules_for`, duplicate removal,
+    missing-outcome exclusion), deterministic 75/25 train/test split (patient-grouped via
+    `grouped_split`/`grouped_kfold` when `group_column` is set, otherwise outcome-stratified),
+    and per-fold preprocessing refit (`Imputation::Median`, missingness indicators,
+    `Scaling::Standardize`). Three `SearchPreset` budgets (`Quick` 6, `Standard` 10, `Thorough`
+    14 candidates across all six model families), optional `include_neural_net: false`, and
+    `custom_candidates` override.
+  * **Clinical composite objective & fairness screening:** default `AutoMlObjective::ClinicalComposite`
+    (`0.60 * cv_auroc + 0.25 * (1 - cv_brier) + 0.15 * (1 - min(|cv_cal_slope - 1|, 1))`) alongside
+    `Auroc` and `Brier`; out-of-fold CV AUROC (with SD), AUPRC, Brier, 10-bin ECE, and calibration
+    slope/intercept; held-out test metrics; and subgroup fairness screening
+    (`fairness_max_auroc_gap` via `rustclinica-bias`) with automatic calibration, overfitting, and
+    fairness warnings.
+  * **Advisory-only governance & GlassBox:** strictly advisory ranking that never auto-deploys,
+    promotes, or overwrites a model, embedding a mandatory governance notice in every report,
+    leaderboard export, and GlassBox trace (`automl_search_space`, `automl_evaluate`,
+    `automl_rank` with deterministic `report_id` and `results_sha256`).
+  * **Interfaces:** `Study::{automl_spec, automl, automl_with}` and `AutoMl`; CLI `automl-spec`,
+    `automl`, `automl-report` (with `--preset` and `--format`); REST `POST /api/v1/automl` and
+    `/api/v1/automl/report`; WASM `suggest_automl`, `analyze_automl[_parquet]`, `automl_markdown`,
+    `automl_table_export`; Clinical AutoML web workspace.
+  * **Docs:** ADR 0019, tutorial 21, example `21_automl`, CLI reference, interface registry,
+    architecture, and CI updates.
 * Clinical deep learning — deterministic tabular multi-layer perceptron (MLP) and Integrated
   Gradients local attribution (`rustclinica_ml::neural_net`, ADR 0018):
   * **Model engine:** pure-Rust `f64` tabular MLP (`Activation::{Relu, Gelu, Tanh}`, `DenseLayer`,

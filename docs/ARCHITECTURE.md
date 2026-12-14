@@ -94,6 +94,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 08 Statistical Computing | descriptive stats, Wilson, Hanley–McNeil, calibration; Statistical Studio parts 1–6 (`rustclinica-stats`: tests, Table 1, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing, plans, exports) | Parts 1–6 done (Phase 3) |
 | 09 Classical ML | logistic regression (IRLS), elastic net, CART, random forest, gradient boosting | Done |
 | 10 Clinical Deep Learning | `rustclinica-ml::neural_net`: deterministic tabular MLP (AdamW, inverted dropout, stratified early stopping) and Integrated Gradients local attribution (ADR 0018) | Tabular MLP done (Phase 3) |
+| 11 Clinical AutoML | `rustclinica-engine::automl`: leakage-safe multi-family search, clinical composite objective, held-out subgroup fairness screening, advisory-only governance boundary (ADR 0019) | Done (Phase 3) |
 | 12–13 Longitudinal and Signal Intelligence | `rustclinica-longitudinal`: NEWS2, qSOFA, vital-sign trajectories, monitoring audit; signal quality indices and windowed waveform features; landmark datasets; single-patient clinical timeline (ADR 0017); mixed models in `rustclinica-stats` | Parts 1–4 done (Phase 3) |
 | 15 Explainable AI | permutation importance, local explanations (additive, tree path, Saabas, Integrated Gradients) | Done |
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
@@ -103,7 +104,7 @@ and reviewed against the Chief Architect's contracts before integration.
 | 28 Testing & Verification | Rust unit/integration tests, reference values, layout tests | Done |
 | 29 Documentation | README, this report, ADRs, data docs | Done |
 | 30 Integration & Release | CI, Pages deployment, CHANGELOG | Done |
-| 06, 11, 14, 17–20, 23, 24, 26, 27 | Standards, AutoML, imaging, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
+| 06, 14, 17–20, 23, 24, 26, 27 | Standards, imaging, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
 
 Coordination rules: a new crate needs an entry in `INTERFACES.md` (purpose, public API, inputs/outputs,
 errors, dependencies, tests, integration points, versioning) before code lands; crates depend only
@@ -125,7 +126,7 @@ working feature lands (no empty crates).
 | `rustclinica-ml` | Models and evaluation | `train`, `Classifier`, `ModelConfig`, `TrainedModel`, `Activation`, `DenseLayer`, `NeuralNet`, `evaluate`, `metrics::{auroc, wilson, calibration}` |
 | `rustclinica-explainability` | Explanations | `permutation_importance`, `explain_instance` |
 | `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `prelude` |
-| `rustclinica-engine` | Orchestration and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord` |
+| `rustclinica-engine` | Orchestration, AutoML, and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord`, `automl::{AutoMlSpec, AutoMlReport, analyze_automl_source}` |
 | `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset` |
 | `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce` |
 | `rustclinica-api` | Versioned REST API (Axum, Tokio) | `app() -> Router`, `app_with_store`; binary `rustclinica-server` |
@@ -140,7 +141,10 @@ complete in `rustclinica-longitudinal` (with mixed models in `rustclinica-stats`
 (early-warning scores and trajectories), 2 (signal quality and waveform features), 3 (landmark
 datasets and mixed models) and 4 (single-patient clinical timeline) are all delivered. Clinical
 Deep Learning (ADR 0018) delivers deterministic tabular MLPs with AdamW, early stopping and
-Integrated Gradients natively in `rustclinica-ml::neural_net`. Planned after that, in order:
+Integrated Gradients natively in `rustclinica-ml::neural_net`. Clinical AutoML (ADR 0019) delivers
+leakage-safe multi-family search, clinical composite (discrimination + calibration) ranking,
+held-out subgroup fairness screening and a strict advisory-only governance boundary in
+`rustclinica-engine::automl`. Planned after that, in order:
 `rustclinica-workflows` (graph representation shared with the visual editor), a database backend
 for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it, `rustclinica-sentinel`,
 `rustclinica-agents`.

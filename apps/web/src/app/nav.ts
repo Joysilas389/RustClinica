@@ -18,6 +18,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/statistics', icon: 'bi-calculator', label: 'Statistical Studio', hint: 'Table 1, hypothesis tests, correlations, publication export' },
       { to: '/app/power', icon: 'bi-bullseye', label: 'Sample Size & Power', hint: 'Sample size, power and detectable effect for a protocol' },
       { to: '/app/experiment', icon: 'bi-sliders', label: 'Experiment Design', hint: 'Outcome, features, cleaning, split, model' },
+      { to: '/app/automl', icon: 'bi-stars', label: 'Clinical AutoML', hint: 'Governed model search' },
       { to: '/app/results', icon: 'bi-graph-up', label: 'Model Evaluation', hint: 'Discrimination, calibration, comparison' },
       { to: '/app/explain', icon: 'bi-lightbulb', label: 'Explainability', hint: 'Importance and per-patient explanations' },
       { to: '/app/fairness', icon: 'bi-people', label: 'Subgroup Fairness', hint: 'Performance by patient group' },

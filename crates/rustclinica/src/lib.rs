@@ -69,6 +69,7 @@
 //! must not be used for clinical decisions without appropriate validation,
 //! governance and approval.
 
+mod automl;
 mod early_warning;
 mod experiment;
 mod landmarks;
@@ -80,10 +81,12 @@ mod validation;
 mod waveforms;
 
 pub mod power;
+pub use automl::AutoMl;
 pub use early_warning::EarlyWarning;
 pub use experiment::{Comparison, Experiment};
 pub use landmarks::{Landmarks, MixedModel};
 pub use model::Model;
+pub use rustclinica_engine::{AutoMlObjective, AutoMlSpec, SearchPreset};
 pub use statistics::{p_text, Analysis, Statistics};
 pub use study::{Study, Subgroup};
 pub use timeline::Timeline;
@@ -157,8 +160,9 @@ pub fn inpatient_sample_dataset() -> String {
 pub mod prelude {
     pub use crate::power::PowerSpecExt;
     pub use crate::{
-        Analysis, Comparison, EarlyWarning, Experiment, Landmarks, MixedModel, Model, Statistics,
-        Study, Subgroup, Timeline, Validation, Waveforms,
+        Analysis, AutoMl, AutoMlObjective, AutoMlSpec, Comparison, EarlyWarning, Experiment,
+        Landmarks, MixedModel, Model, SearchPreset, Statistics, Study, Subgroup, Timeline,
+        Validation, Waveforms,
     };
     pub use rustclinica_longitudinal::landmark::{Censoring, EventSource, Summary, TimeOrigin};
     pub use rustclinica_longitudinal::timeline::{EventKind, LandmarkStatus, RangeFlag, TrackRole};

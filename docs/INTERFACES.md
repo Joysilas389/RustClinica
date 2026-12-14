@@ -221,6 +221,33 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * Facade: `Study::{timeline_spec, timeline, timeline_with}`, `Timeline::{report, spec, result,
     patient_id, patients, tracks, ews, events, landmarks, markdown, tracks_table, events_table,
     patients_table}`.
+* **Clinical AutoML** (`rustclinica_engine::automl`, ADR 0019):
+  * `AutoMlObjective: clinical_composite | auroc | brier` (default `clinical_composite`:
+    `0.60 * cv_auroc + 0.25 * (1 - cv_brier) + 0.15 * (1 - min(|cv_cal_slope - 1|, 1))`);
+    `SearchPreset: quick | standard | thorough` (6, 10, or 14 candidates across all six model
+    families); `AutoMlCandidateSpec {name, config: ModelConfig}`; `AutoMlSpec {outcome,
+    positive_class, id_columns, group_column?, sensitive_columns, cv_folds (5), seed (42),
+    preset (standard), objective (clinical_composite), include_neural_net (true),
+    custom_candidates}` with `AutoMlSpec::detect`.
+  * `CandidateResult {rank, name, family, config, cv_auroc, cv_auroc_sd, cv_auprc, cv_brier,
+    cv_ece, cv_cal_slope, cv_cal_intercept, test_auroc, test_brier, test_ece, test_cal_slope,
+    fairness_max_auroc_gap?, objective_score, warnings}`; `AutoMlResult {n_rows, n_features,
+    n_candidates, cv_folds, grouped, objective, leaderboard, recommended_index,
+    recommendation_summary, governance_notice, warnings}`; `AUTOML_SCHEMA_VERSION (1)`;
+    `AutoMlReport {schema_version, engine_version, report_id, dataset_sha256, spec, result,
+    trace, results_sha256}`. Strictly advisory: never auto-deploys or overwrites a model.
+    GlassBox step ids `automl_search_space`, `automl_evaluate`, `automl_rank`, stage `automl`.
+  * Engine: `suggest_automl_source`, `analyze_automl_source`, `analyze_automl_csv`,
+    `automl_hash`, `render_leaderboard`, `automl_report_markdown`.
+  * CLI: `automl-spec <data>`, `automl <data> [spec.json] [--preset P]`, `automl-report <data>
+    [spec.json] [--preset P] [--format F]`.
+  * REST: `POST /api/v1/automl` (`{csv | parquet_base64, spec?, preset?}` → `AutoMlReport`) and
+    `POST /api/v1/automl/report` (→ `text/markdown`).
+  * WASM: `suggest_automl(csv)`, `analyze_automl(csv, spec_json)`,
+    `analyze_automl_parquet(bytes, spec_json)`, `automl_markdown(report_json)`,
+    `automl_table_export(report_json, format)`.
+  * Facade: `Study::{automl_spec, automl, automl_with}`, `AutoMl::{report, spec, result,
+    leaderboard, recommended, markdown, leaderboard_table}`.
 * **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
   * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
     null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with

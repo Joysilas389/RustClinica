@@ -720,3 +720,58 @@ pub fn timeline_table_export(report_json: &str, table: &str, format: &str) -> St
         )),
     }
 }
+
+/// The detected Clinical AutoML specification (`AutoMlSpec`) of a tabular dataset, or `{"error"}`.
+#[wasm_bindgen]
+pub fn suggest_automl(csv: &str) -> String {
+    match rustclinica_engine::suggest_automl_source(DataSource::Csv(csv)) {
+        Ok(Some(s)) => ok(&s),
+        Ok(None) => err("no binary outcome and predictor columns found"),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+fn run_automl(src: DataSource, spec_json: &str) -> String {
+    let spec = match spec_from::<rustclinica_engine::AutoMlSpec>(spec_json) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    match rustclinica_engine::analyze_automl_source(src, spec.as_ref()) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// Run Clinical AutoML on CSV text; an empty `spec_json` auto-detects the specification.
+#[wasm_bindgen]
+pub fn analyze_automl(csv: &str, spec_json: &str) -> String {
+    run_automl(DataSource::Csv(csv), spec_json)
+}
+
+/// Run Clinical AutoML on Parquet bytes; an empty `spec_json` auto-detects the specification.
+#[wasm_bindgen]
+pub fn analyze_automl_parquet(bytes: &[u8], spec_json: &str) -> String {
+    run_automl(DataSource::Parquet(bytes), spec_json)
+}
+
+fn automl_report(report_json: &str) -> Result<rustclinica_engine::AutoMlReport, String> {
+    serde_json::from_str(report_json).map_err(|e| err(format!("invalid AutoML report: {e}")))
+}
+
+/// A Clinical AutoML report as Markdown.
+#[wasm_bindgen]
+pub fn automl_markdown(report_json: &str) -> String {
+    match automl_report(report_json) {
+        Ok(r) => rustclinica_engine::automl_report_markdown(&r),
+        Err(e) => e,
+    }
+}
+
+/// The candidate leaderboard table of a Clinical AutoML report as `markdown`, `html`, `latex` or `csv`.
+#[wasm_bindgen]
+pub fn automl_table_export(report_json: &str, format: &str) -> String {
+    match (automl_report(report_json), table_format(format)) {
+        (Ok(r), Ok(f)) => rustclinica_engine::render_leaderboard(&r.result, f),
+        (Err(e), _) | (_, Err(e)) => e,
+    }
+}

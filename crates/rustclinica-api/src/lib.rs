@@ -32,6 +32,8 @@
 //! | POST | `/api/v1/mixed/report` | same | the report as Markdown (`text/markdown`) |
 //! | POST | `/api/v1/timeline` | `{csv \| parquet_base64, spec?, patient_id?}` | `TimelineReport`: single-patient clinical timeline with tracks, EWS, events and landmark windows (auto-detected when `spec` is omitted) |
 //! | POST | `/api/v1/timeline/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/automl` | `{csv \| parquet_base64, spec?, preset?}` | `AutoMlReport`: leakage-safe multi-family Clinical AutoML search and advisory leaderboard (auto-detected when `spec` is omitted) |
+//! | POST | `/api/v1/automl/report` | same | the report as Markdown (`text/markdown`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -603,6 +605,54 @@ async fn timeline_report_handler(Json(req): Json<TimelineRequest>) -> Result<Res
 }
 
 #[derive(Deserialize)]
+struct AutoMlRequest {
+    csv: Option<String>,
+    parquet_base64: Option<String>,
+    spec: Option<rustclinica_engine::AutoMlSpec>,
+    preset: Option<rustclinica_engine::SearchPreset>,
+}
+
+fn run_automl(req: AutoMlRequest) -> Result<rustclinica_engine::AutoMlReport, ApiError> {
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    let mut spec = req.spec;
+    if let Some(preset) = req.preset {
+        let mut resolved = match spec {
+            Some(s) => s,
+            None => rustclinica_engine::suggest_automl_source(input.source())
+                .map_err(unprocessable)?
+                .ok_or_else(|| {
+                    unprocessable(
+                        "no binary outcome and predictor columns found; provide an AutoMlSpec",
+                    )
+                })?,
+        };
+        resolved.preset = preset;
+        spec = Some(resolved);
+    }
+    rustclinica_engine::analyze_automl_source(input.source(), spec.as_ref()).map_err(unprocessable)
+}
+
+/// Leakage-safe multi-family Clinical AutoML search and advisory leaderboard.
+async fn automl_handler(
+    Json(req): Json<AutoMlRequest>,
+) -> Result<Json<rustclinica_engine::AutoMlReport>, ApiError> {
+    blocking(move || run_automl(req).map(Json)).await
+}
+
+/// The same Clinical AutoML report as Markdown (text/markdown).
+async fn automl_report_handler(Json(req): Json<AutoMlRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_automl(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::automl_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct EwsRequest {
     csv: Option<String>,
     parquet_base64: Option<String>,
@@ -859,6 +909,8 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/mixed/report", post(mixed_report_handler))
         .route("/api/v1/timeline", post(timeline_handler))
         .route("/api/v1/timeline/report", post(timeline_report_handler))
+        .route("/api/v1/automl", post(automl_handler))
+        .route("/api/v1/automl/report", post(automl_report_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
