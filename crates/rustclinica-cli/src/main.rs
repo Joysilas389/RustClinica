@@ -75,6 +75,15 @@ USAGE:
   rustclinica imaging <images.json> [spec.json]        Clinical imaging QC and radiomics extraction (JSON)
   rustclinica imaging-report <images.json> [spec.json] [--format F]
                                                        The same as Markdown, or the radiomics feature table in F
+  rustclinica workflow-preset [NAME]                   Print a built-in Visual Workflow Studio DAG preset (JSON):
+                                                       clinical_prediction (default), governed_automl,
+                                                       or longitudinal_landmark
+  rustclinica workflow-validate <spec.json>            Validate a workflow DAG (JSON): cycles and clinical ordering
+  rustclinica workflow-run <data> [spec.json] [--preset NAME]
+                                                       Execute a clinical workflow DAG on <data> (JSON);
+                                                       defaults to --preset clinical_prediction without spec.json
+  rustclinica workflow-report <data> [spec.json] [--preset NAME] [--format F]
+                                                       The same as Markdown, or the node summary table in F
   rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                        F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
@@ -646,6 +655,68 @@ fn run(args: &[String]) -> Result<String, String> {
                     Ok(rustclinica_engine::render_leaderboard(&r.result, f))
                 }
                 ("automl-report", None) => Ok(rustclinica_engine::automl_report_markdown(&r)),
+                _ => s(&r),
+            }
+        }
+        Some("workflow-preset") if (1..=2).contains(&args.len()) => {
+            let name = args
+                .get(1)
+                .map(String::as_str)
+                .unwrap_or("clinical_prediction");
+            let spec = rustclinica_engine::WorkflowSpec::preset(name)?;
+            s(&spec)
+        }
+        Some("workflow-validate") if args.len() == 2 => {
+            let spec: rustclinica_engine::WorkflowSpec = read_spec(&args[1])?;
+            let v = rustclinica_engine::validate_workflow(&spec);
+            eprintln!(
+                "workflow '{}': {} ({} error(s), {} warning(s))",
+                spec.name,
+                if v.valid { "valid" } else { "INVALID" },
+                v.errors.len(),
+                v.warnings.len(),
+            );
+            s(&v)
+        }
+        Some(cmd @ ("workflow-run" | "workflow-report")) if args.len() >= 2 => {
+            let mut rest: Vec<String> = args[2..].to_vec();
+            let format = take_format(&mut rest)?;
+            let preset_str = take_flag_value(&mut rest, "--preset")?;
+            if rest.len() > 1
+                || (format.is_some() && cmd != "workflow-report")
+                || rest.first().is_some_and(|a| a.starts_with("--"))
+            {
+                return Err(USAGE.to_string());
+            }
+            if rest.len() == 1 && preset_str.is_some() {
+                return Err("give either a workflow spec file or --preset, not both".into());
+            }
+            let input = read_data(&args[1])?;
+            let spec: rustclinica_engine::WorkflowSpec = match (rest.first(), preset_str.as_deref())
+            {
+                (Some(p), None) => read_spec(p)?,
+                (None, Some(name)) => rustclinica_engine::WorkflowSpec::preset(name)?,
+                (None, None) => rustclinica_engine::WorkflowSpec::preset("clinical_prediction")?,
+                (Some(_), Some(_)) => unreachable!("checked above"),
+            };
+            let r = rustclinica_engine::run_workflow_source(input.source(), &spec)
+                .map_err(|e| e.to_string())?;
+            for w in &r.result.warnings {
+                eprintln!("warning: {w}");
+            }
+            eprintln!(
+                "report {}  results {}  nodes {} ({} ok, {} warn)",
+                &r.report_id[..12],
+                &r.results_sha256[..12],
+                r.result.nodes.len(),
+                r.result.n_succeeded,
+                r.result.n_warnings,
+            );
+            match (cmd, format) {
+                ("workflow-report", Some(f)) => {
+                    Ok(rustclinica_engine::render_workflow_summary(&r.result, f))
+                }
+                ("workflow-report", None) => Ok(rustclinica_engine::workflow_report_markdown(&r)),
                 _ => s(&r),
             }
         }

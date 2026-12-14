@@ -36,6 +36,9 @@
 //! | POST | `/api/v1/automl/report` | same | the report as Markdown (`text/markdown`) |
 //! | POST | `/api/v1/imaging` | `{images, spec?}` | `ImagingReport`: clinical imaging QC and IBSI-inspired radiomics feature extraction |
 //! | POST | `/api/v1/imaging/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/workflow/validate` | `WorkflowSpec` | `WorkflowValidation`: DAG cycle detection and clinical ordering validation |
+//! | POST | `/api/v1/workflow/run` | `{csv \| parquet_base64, spec?, preset?}` | `WorkflowReport`: executed clinical workflow DAG with per-node metrics and GlassBox trace |
+//! | POST | `/api/v1/workflow/report` | same | the report as Markdown (`text/markdown`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -688,6 +691,66 @@ async fn imaging_report_handler(Json(req): Json<ImagingRequest>) -> Result<Respo
 }
 
 #[derive(Deserialize)]
+struct WorkflowRunRequest {
+    csv: Option<String>,
+    parquet_base64: Option<String>,
+    #[serde(default)]
+    spec: Option<rustclinica_engine::WorkflowSpec>,
+    #[serde(default)]
+    preset: Option<String>,
+}
+
+fn run_workflow_req(
+    req: WorkflowRunRequest,
+) -> Result<rustclinica_engine::WorkflowReport, ApiError> {
+    let input = Input::from_fields(req.csv, req.parquet_base64)?;
+    let spec = match (req.spec, req.preset.as_deref()) {
+        (Some(s), None) => s,
+        (None, Some(name)) => {
+            rustclinica_engine::WorkflowSpec::preset(name).map_err(unprocessable)?
+        }
+        (None, None) => rustclinica_engine::WorkflowSpec::preset("clinical_prediction")
+            .map_err(unprocessable)?,
+        (Some(_), Some(_)) => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "give either `spec` or `preset`, not both".into(),
+            ))
+        }
+    };
+    rustclinica_engine::run_workflow_source(input.source(), &spec).map_err(unprocessable)
+}
+
+/// Validate a Visual Workflow Studio DAG specification.
+async fn workflow_validate_handler(
+    Json(spec): Json<rustclinica_engine::WorkflowSpec>,
+) -> Result<Json<rustclinica_engine::WorkflowValidation>, ApiError> {
+    blocking(move || Ok(Json(rustclinica_engine::validate_workflow(&spec)))).await
+}
+
+/// Execute a Visual Workflow Studio DAG on CSV or Parquet data.
+async fn workflow_run_handler(
+    Json(req): Json<WorkflowRunRequest>,
+) -> Result<Json<rustclinica_engine::WorkflowReport>, ApiError> {
+    blocking(move || run_workflow_req(req).map(Json)).await
+}
+
+/// Execute a Visual Workflow Studio DAG and return the Markdown report (text/markdown).
+async fn workflow_report_handler(
+    Json(req): Json<WorkflowRunRequest>,
+) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_workflow_req(req)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::workflow_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct EwsRequest {
     csv: Option<String>,
     parquet_base64: Option<String>,
@@ -948,6 +1011,9 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/automl/report", post(automl_report_handler))
         .route("/api/v1/imaging", post(imaging_handler))
         .route("/api/v1/imaging/report", post(imaging_report_handler))
+        .route("/api/v1/workflow/validate", post(workflow_validate_handler))
+        .route("/api/v1/workflow/run", post(workflow_run_handler))
+        .route("/api/v1/workflow/report", post(workflow_report_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)

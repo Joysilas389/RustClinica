@@ -81,6 +81,7 @@ mod study;
 mod timeline;
 mod validation;
 mod waveforms;
+mod workflow;
 
 pub mod power;
 pub use automl::AutoMl;
@@ -89,12 +90,16 @@ pub use experiment::{Comparison, Experiment};
 pub use imaging_study::ImagingStudy;
 pub use landmarks::{Landmarks, MixedModel};
 pub use model::Model;
-pub use rustclinica_engine::{AutoMlObjective, AutoMlSpec, SearchPreset};
+pub use rustclinica_engine::{
+    validate_workflow, AutoMlObjective, AutoMlSpec, NodeKind, NodeStatus, SearchPreset,
+    WorkflowEdge, WorkflowNode, WorkflowSpec, WorkflowValidation,
+};
 pub use statistics::{p_text, Analysis, Statistics};
 pub use study::{Study, Subgroup};
 pub use timeline::Timeline;
 pub use validation::Validation;
 pub use waveforms::Waveforms;
+pub use workflow::WorkflowRun;
 
 pub use rustclinica_bias as bias;
 pub use rustclinica_core as core;
@@ -171,9 +176,10 @@ pub fn imaging_sample_dataset() -> String {
 pub mod prelude {
     pub use crate::power::PowerSpecExt;
     pub use crate::{
-        Analysis, AutoMl, AutoMlObjective, AutoMlSpec, Comparison, EarlyWarning, Experiment,
-        ImagingStudy, Landmarks, MixedModel, Model, SearchPreset, Statistics, Study, Subgroup,
-        Timeline, Validation, Waveforms,
+        validate_workflow, Analysis, AutoMl, AutoMlObjective, AutoMlSpec, Comparison, EarlyWarning,
+        Experiment, ImagingStudy, Landmarks, MixedModel, Model, NodeKind, NodeStatus, SearchPreset,
+        Statistics, Study, Subgroup, Timeline, Validation, Waveforms, WorkflowEdge, WorkflowNode,
+        WorkflowRun, WorkflowSpec, WorkflowValidation,
     };
     pub use rustclinica_imaging::{ClinicalImage, ImagingSpec, QcStatus, RoiBox};
     pub use rustclinica_longitudinal::landmark::{Censoring, EventSource, Summary, TimeOrigin};

@@ -10,7 +10,7 @@ const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3];
 const executablePath = process.env.CHROME_PATH || undefined;
 const widths = [360, 390, 768, 1024, 1280, 1920];
-const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/automl', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/landmarks', 'app/timeline', 'app/imaging', 'app/glassbox', 'app/experiments', 'app/roadmap'];
+const routes = ['', 'app', 'app/data', 'app/quality', 'app/experiment', 'app/automl', 'app/results', 'app/explain', 'app/fairness', 'app/validation', 'app/workflow', 'app/statistics', 'app/power', 'app/early-warning', 'app/waveforms', 'app/landmarks', 'app/timeline', 'app/imaging', 'app/glassbox', 'app/experiments', 'app/roadmap'];
 
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
 let failures = 0;
@@ -67,6 +67,26 @@ for (const width of widths) {
     if (!ok) failures++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px automl search      scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-automl.png`, fullPage: true });
+  }
+  // Visual Workflow Studio: run the default clinical prediction DAG and inspect stage execution summary.
+  await page.goto(`${base}#/app/workflow`);
+  await page.waitForTimeout(200);
+  if ((await page.getByRole('button', { name: /Run workflow/ }).count()) === 0) {
+    await page.getByRole('button', { name: /Load clinical sample/ }).first().click();
+  }
+  await page.getByRole('button', { name: /Run workflow/ }).first().click();
+  await page.getByText(/stages executed/).first().waitFor({ timeout: 60000 });
+  await page.locator('svg.viz').first().waitFor({ timeout: 10000 });
+  await page.getByRole('tab', { name: /Stage summary/ }).click();
+  await page.getByText(/Stage execution summary/).first().waitFor({ timeout: 10000 });
+  await page.getByRole('tab', { name: /DAG & execution/ }).click();
+  {
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px workflow studio    scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-workflow.png`, fullPage: true });
   }
   if (width === 1280) {
     // Publication export: a vector SVG and a 300 dpi PNG that records its resolution.

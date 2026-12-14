@@ -42,6 +42,7 @@
 - [20. Clinical deep learning (MLP)](tutorials/20-deep-learning.md)
 - [21. Clinical AutoML](tutorials/21-automl.md)
 - [22. Clinical imaging and radiomics](tutorials/22-imaging.md)
+- [23. Visual workflow studio](tutorials/23-workflow.md)
 
 # Guides
 

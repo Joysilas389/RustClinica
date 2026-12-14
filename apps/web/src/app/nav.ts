@@ -23,6 +23,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/app/explain', icon: 'bi-lightbulb', label: 'Explainability', hint: 'Importance and per-patient explanations' },
       { to: '/app/fairness', icon: 'bi-people', label: 'Subgroup Fairness', hint: 'Performance by patient group' },
       { to: '/app/validation', icon: 'bi-hospital', label: 'External Validation', hint: 'The frozen model on a new cohort' },
+      { to: '/app/workflow', icon: 'bi-diagram-3', label: 'Workflow Studio', hint: 'Visual clinical DAG' },
     ],
   },
   {

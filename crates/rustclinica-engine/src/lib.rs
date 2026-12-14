@@ -24,6 +24,7 @@ pub mod statistics;
 pub mod timeline;
 pub mod validation;
 pub mod waveform;
+pub mod workflow;
 
 pub use automl::{
     analyze_automl_csv, analyze_automl_source, automl_hash, automl_report_markdown,
@@ -65,4 +66,10 @@ pub use validation::{validate_model, validate_model_source, ValidationReport};
 pub use waveform::{
     analyze_waveform, analyze_waveform_source, suggest_waveform_source, waveform_hash,
     waveform_report_markdown, WaveformReport,
+};
+pub use workflow::{
+    render_workflow_summary, run_workflow_csv, run_workflow_source, validate_workflow,
+    workflow_hash, workflow_report_markdown, MetricPair, NodeKind, NodeStatus, WorkflowEdge,
+    WorkflowNode, WorkflowNodeResult, WorkflowReport, WorkflowResult, WorkflowSpec,
+    WorkflowValidation, WORKFLOW_SCHEMA_VERSION,
 };

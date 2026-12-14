@@ -18,6 +18,7 @@ import Waveforms from './app/workspaces/Waveforms';
 import Landmarks from './app/workspaces/Landmarks';
 import Timeline from './app/workspaces/Timeline';
 import Imaging from './app/workspaces/Imaging';
+import Workflow from './app/workspaces/Workflow';
 import GlassBox from './app/workspaces/GlassBox';
 import Experiments from './app/workspaces/Experiments';
 import Roadmap from './app/workspaces/Roadmap';
@@ -39,6 +40,7 @@ export default function App() {
             <Route path="explain" element={<Explain />} />
             <Route path="fairness" element={<Fairness />} />
             <Route path="validation" element={<Validation />} />
+            <Route path="workflow" element={<Workflow />} />
             <Route path="statistics" element={<Statistics />} />
             <Route path="power" element={<Power />} />
             <Route path="early-warning" element={<EarlyWarning />} />

@@ -274,6 +274,35 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     `imaging_markdown(report_json)`, `imaging_table_export(report_json, "qc" | "features", format)`.
   * Facade: `ImagingStudy::{from_json, from_json_with, report, result, radiomics_csv, study,
     markdown, qc_table, features_table}`, `imaging_sample_dataset`, `rustclinica::imaging`.
+* **Visual Workflow Studio** (`rustclinica_engine::workflow`, ADR 0021):
+  * `NodeKind: data_source | data_quality | table_one | landmarks | train_evaluate | auto_ml |
+    fairness_audit`; `NodeStatus: succeeded | warning | skipped | failed`; `WorkflowNode {id,
+    label, kind, x, y, params}`; `WorkflowEdge {from, to, label?}`; `WorkflowSpec {name,
+    description, nodes, edges}` with `WorkflowSpec::{presets, preset}` (`clinical_prediction`,
+    `governed_automl`, `longitudinal_landmark`).
+  * `WorkflowValidation {valid, execution_order, errors, warnings}` via `validate_workflow`
+    (deterministic Kahn's topological sort keyed by declaration order, `DataSource` root check,
+    `FairnessAudit` ancestor `TrainEvaluate` check).
+  * `MetricPair {key, value}`; `WorkflowNodeResult {id, label, kind, status, summary, metrics,
+    warnings}`; `WorkflowResult {name, execution_order, nodes, n_succeeded, n_warnings, warnings,
+    governance_notice}`; `WORKFLOW_SCHEMA_VERSION (1)`; `WorkflowReport {schema_version,
+    engine_version, report_id, dataset_sha256, spec, result, trace, results_sha256}`. Derived CSVs
+    (`Landmarks`) and `ExperimentRecord`s (`TrainEvaluate`) propagate downstream via upstream BFS.
+    GlassBox step ids `workflow_validate`, `workflow_execute`, `workflow_summarize`, stage
+    `workflow`.
+  * Engine: `validate_workflow`, `run_workflow_source`, `run_workflow_csv`, `workflow_hash`,
+    `render_workflow_summary`, `workflow_report_markdown`.
+  * CLI: `workflow-preset [NAME]`, `workflow-validate <spec.json>`, `workflow-run <data>
+    [spec.json] [--preset NAME]`, `workflow-report <data> [spec.json] [--preset NAME] [--format F]`.
+  * REST: `POST /api/v1/workflow/validate` (`WorkflowSpec` → `WorkflowValidation`),
+    `POST /api/v1/workflow/run` (`{csv | parquet_base64, spec?, preset?}` → `WorkflowReport`),
+    `POST /api/v1/workflow/report` (→ `text/markdown`).
+  * WASM: `workflow_preset(name)`, `validate_workflow_json(spec_json)`,
+    `run_workflow(csv, spec_json)`, `run_workflow_parquet(bytes, spec_json)`,
+    `workflow_markdown(report_json)`, `workflow_table_export(report_json, format)`.
+  * Facade: `Study::{workflow_preset, run_workflow}`, `WorkflowRun::{report, spec, result, nodes,
+    markdown, table}`, re-exported `validate_workflow`, `WorkflowSpec`, `WorkflowNode`,
+    `WorkflowEdge`, `NodeKind`, `NodeStatus`.
 * **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
   * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
     null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with
