@@ -1010,6 +1010,7 @@ dependencies = [
  "rustclinica-imaging",
  "rustclinica-longitudinal",
  "rustclinica-stats",
+ "rustclinica-store",
  "serde",
  "serde_json",
  "wasm-bindgen",

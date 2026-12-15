@@ -41,6 +41,11 @@ A complete, tested clinical ML workflow, executed by Rust:
     with deterministic Kahn topological validation, clinical ordering invariants, automatic
     leakage-safe downstream dataset and experiment propagation, GlassBox provenance, and portable
     JSON import/export across Rust, CLI, REST API, and WebAssembly
+16. **Monitor deployed models, audit intersectional bias, and govern promotions**: advisory
+    Sentinel post-deployment monitoring (per-feature PSI/KS/SMD covariate shift, prediction drift,
+    calibration `O:E` and slope, never auto-retraining/recalibrating/redeploying), single-axis and
+    pairwise intersectional subgroup bias audits, and a versioned Model Registry enforcing
+    mandatory human governance approval for `Approved` and `Deployed` stages
 
 **GlassBox** shows, for every step, why it ran, the mathematics, parameters, fitted values, warnings,
 limitations, timings, each changed value and excluded row traced back to its original row, and the
@@ -123,7 +128,7 @@ the landing page.
 
 ```
 crates/
-  rustclinica                 The entry point: Study, Model, Experiment, ImagingStudy, WorkflowRun (re-exports every crate)
+  rustclinica                 The entry point: Study, Model, Experiment, ImagingStudy, WorkflowRun, SentinelMonitor, ModelRegistry (re-exports every crate)
   rustclinica-core            Dataset contract, errors, deterministic RNG, maths, linear algebra, hashing
   rustclinica-glassbox        Execution records (StepRecord, lineage, source embedding)
   rustclinica-data            CSV and Parquet ingestion, descriptive statistics, profiling
@@ -131,12 +136,12 @@ crates/
   rustclinica-features        Stratified split, imputation, encoding, scaling
   rustclinica-ml              Logistic (ridge, elastic net), CART, random forest, gradient boosting, tabular MLP (AdamW, early stopping), metrics
   rustclinica-explainability  Permutation importance, local explanations (additive, tree path, Saabas, Integrated Gradients)
-  rustclinica-engine          Pipeline execution, Clinical AutoML, imaging reports, Visual Workflow Studio DAGs, experiment records, reproducibility
+  rustclinica-engine          Pipeline execution, Clinical AutoML, imaging reports, Visual Workflow Studio DAGs, Sentinel monitoring, experiment records, reproducibility
   rustclinica-wasm            WebAssembly bindings
   rustclinica-cli             Command-line interface
   rustclinica-api             Versioned REST API (Axum) over the same engine
-  rustclinica-store           Persisted, integrity-checked experiment records
-  rustclinica-bias            Subgroup performance and fairness screen
+  rustclinica-store           Persisted, integrity-checked experiment records and governed Model Registry
+  rustclinica-bias            Subgroup performance, marginal fairness screen, and intersectional bias intelligence
   rustclinica-stats           Statistical Studio: tests, Table 1, regression, mixed models, survival, diagnostic accuracy, agreement, sample size and power, signal processing, plans, exports
   rustclinica-longitudinal    Longitudinal intelligence: NEWS2 and qSOFA, vital-sign trajectories, monitoring audit, signal quality and waveform features, landmark datasets, single-patient clinical timelines
   rustclinica-imaging         Clinical imaging: 2D image QC (SNR, CNR, clipping, Laplacian sharpness), IBSI-inspired first-order and 4-orientation GLCM radiomics, synthetic phantoms, radiomics CSV bridge
@@ -157,7 +162,7 @@ docs/                         Documentation book (docs/book), architecture repor
 ## Roadmap
 
 Phase 2 Visual Workflow Studio (declarative clinical analysis DAGs, deterministic Kahn topological validation, leakage-safe downstream propagation, GlassBox provenance, visual canvas, and CLI/REST/WASM parity done; ADR 0021) · Phase 3 Statistical Studio (all six parts done: descriptives, tests, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing), Longitudinal and Signal Intelligence (all four parts done: early-warning
-scores and trajectories, signal quality and waveform features, landmark datasets and mixed models, single-patient clinical timelines), Clinical Deep Learning (tabular MLP with AdamW, early stopping and Integrated Gradients done; ADR 0018), Clinical AutoML (leakage-safe multi-family search, clinical composite objective, subgroup fairness screening and advisory-only governance done; ADR 0019), and Clinical Imaging (2D image QC, IBSI-inspired first-order and 4-orientation GLCM radiomics, synthetic phantoms, and radiomics CSV bridge done; ADR 0020) · Phase 4 Bias Intelligence, Sentinel monitoring, model registry · Phase 5 Trials Studio and
+scores and trajectories, signal quality and waveform features, landmark datasets and mixed models, single-patient clinical timelines), Clinical Deep Learning (tabular MLP with AdamW, early stopping and Integrated Gradients done; ADR 0018), Clinical AutoML (leakage-safe multi-family search, clinical composite objective, subgroup fairness screening and advisory-only governance done; ADR 0019), and Clinical Imaging (2D image QC, IBSI-inspired first-order and 4-orientation GLCM radiomics, synthetic phantoms, and radiomics CSV bridge done; ADR 0020) · Phase 4 Governance, Bias Intelligence, Sentinel Monitoring, and Model Registry (pairwise intersectional subgroup bias audit, strictly advisory Sentinel covariate/prediction/calibration drift monitoring, versioned Model Registry with mandatory human governance approval for `Approved` and `Deployed`, and CLI/REST/WASM/web parity done; ADR 0022) · Phase 5 Trials Studio and
 a Rust-native agentic AI runtime · Phase 6 production maturity. See the architecture report.
 
 ## Licence

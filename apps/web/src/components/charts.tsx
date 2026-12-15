@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { fmt } from '../lib/format';
-import type { CandidateResult, ClinicalImage, EventKind, HistogramBin, ImageAnalysis, LandmarkStatus, NodeKind, NodeStatus, Risk, TimelineResult, TimelineTrack, WorkflowResult, WorkflowSpec } from '../lib/types';
+import type { CandidateResult, ClinicalImage, DriftLevel, EventKind, FeatureDrift, HistogramBin, ImageAnalysis, LandmarkStatus, NodeKind, NodeStatus, Risk, TimelineResult, TimelineTrack, WorkflowResult, WorkflowSpec } from '../lib/types';
 
 // Hand-built responsive SVG charts (viewBox-based, so they never overflow their card).
 // One series per chart in the reference blue; reference lines in neutral gray.
@@ -3235,4 +3235,176 @@ export function WorkflowDagChart({
     </svg>
   );
 }
+
+const DRIFT_LEVEL_STYLE: Record<DriftLevel, { fill: string; label: string }> = {
+  stable: { fill: '#2f9e5f', label: 'Stable' },
+  moderate: { fill: '#d98a00', label: 'Moderate' },
+  significant: { fill: '#d64541', label: 'Significant' },
+};
+
+/**
+ * Sentinel Monitoring covariate shift chart (ADR 0022): horizontal Population Stability Index
+ * (PSI) bars sorted by PSI descending, colored by DriftLevel (stable green, moderate amber,
+ * significant red), with dashed vertical threshold reference lines at psiWarn and psiAlert,
+ * and interactive foreignObject tooltips showing PSI, KS, SMD, and reference vs deployment
+ * mean ± SD.
+ */
+export function SentinelDriftChart({
+  features,
+  psiWarn,
+  psiAlert,
+  label = 'Sentinel feature covariate shift (PSI)',
+}: {
+  features: FeatureDrift[];
+  psiWarn: number;
+  psiAlert: number;
+  label?: string;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+
+  if (!features.length) {
+    return <p className="small text-body-secondary mb-0">No numeric features available for covariate drift plotting.</p>;
+  }
+
+  const sorted = [...features].sort((a, b) => b.psi - a.psi);
+  const width = 680;
+  const left = 156;
+  const right = 82;
+  const top = 46;
+  const bottom = 42;
+  const rowH = 28;
+  const barH = 16;
+  const pw = width - left - right;
+  const ph = sorted.length * rowH;
+  const height = top + ph + bottom;
+
+  const maxPsi = Math.max(0.3, psiAlert * 1.18, ...sorted.map((f) => (Number.isFinite(f.psi) ? f.psi * 1.12 : 0)));
+  const xTicks = linearAxis(0, maxPsi).filter((t) => t >= 0 && t <= maxPsi + 1e-9);
+  const X = (v: number) => left + (Math.max(0, Math.min(maxPsi, v)) / maxPsi) * pw;
+  const Y = (i: number) => top + (i + 0.5) * rowH;
+
+  const warnX = X(psiWarn);
+  const alertX = X(psiAlert);
+
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="viz" role="img" aria-label={label}>
+      {/* Top legend */}
+      <g className="viz-label">
+        <rect x={left} y={7} width={10} height={10} rx={2} fill={DRIFT_LEVEL_STYLE.stable.fill} />
+        <text x={left + 14} y={16}>Stable (&lt;{psiWarn.toFixed(2)})</text>
+
+        <rect x={left + 112} y={7} width={10} height={10} rx={2} fill={DRIFT_LEVEL_STYLE.moderate.fill} />
+        <text x={left + 126} y={16}>Moderate ({psiWarn.toFixed(2)}–{psiAlert.toFixed(2)})</text>
+
+        <rect x={left + 266} y={7} width={10} height={10} rx={2} fill={DRIFT_LEVEL_STYLE.significant.fill} />
+        <text x={left + 280} y={16}>Significant (≥{psiAlert.toFixed(2)})</text>
+      </g>
+
+      {/* Grid & x-axis */}
+      <g className="viz-axis">
+        {xTicks.map((t) => (
+          <g key={`psi-tick-${t}`}>
+            <line x1={X(t)} x2={X(t)} y1={top - 4} y2={top + ph} className="viz-grid" />
+            <text x={X(t)} y={top + ph + 16} textAnchor="middle">{t.toFixed(2)}</text>
+          </g>
+        ))}
+        <line x1={left} x2={left + pw} y1={top + ph} y2={top + ph} stroke="var(--viz-axis)" />
+        <line x1={left} x2={left} y1={top - 4} y2={top + ph} stroke="var(--viz-axis)" />
+        <text x={left + pw / 2} y={height - 6} textAnchor="middle" className="viz-axis-title">
+          Population Stability Index (PSI, 10 reference quantile bins)
+        </text>
+      </g>
+
+      {/* Dashed vertical threshold reference lines */}
+      <g pointerEvents="none">
+        <line x1={warnX} x2={warnX} y1={top - 6} y2={top + ph} stroke="#d98a00" strokeWidth={1.35} strokeDasharray="4 3" />
+        <text x={warnX} y={top - 10} textAnchor="middle" fontSize={9.5} fontWeight={600} fill="#d98a00">
+          Warn {psiWarn.toFixed(2)}
+        </text>
+
+        <line x1={alertX} x2={alertX} y1={top - 6} y2={top + ph} stroke="#d64541" strokeWidth={1.35} strokeDasharray="4 3" />
+        <text x={alertX} y={top - 10} textAnchor="middle" fontSize={9.5} fontWeight={600} fill="#d64541">
+          Alert {psiAlert.toFixed(2)}
+        </text>
+      </g>
+
+      {/* Horizontal PSI bars */}
+      {sorted.map((f, i) => {
+        const cy = Y(i);
+        const barW = Math.max(2, X(f.psi) - left);
+        const st = DRIFT_LEVEL_STYLE[f.level];
+        const shortCol = f.column.length > 20 ? `${f.column.slice(0, 19)}…` : f.column;
+        const dimmed = hover !== null && hover !== i;
+        return (
+          <g
+            key={f.column}
+            opacity={dimmed ? 0.45 : 1}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+          >
+            {hover === i && (
+              <rect
+                x={4}
+                y={cy - rowH / 2 + 1}
+                width={width - 8}
+                height={rowH - 2}
+                rx={4}
+                fill={st.fill}
+                fillOpacity={0.08}
+              />
+            )}
+            <text x={left - 8} y={cy + 4} textAnchor="end" className="viz-label" fontWeight={f.level === 'significant' ? 700 : 500}>
+              {shortCol}
+            </text>
+            <rect
+              x={left}
+              y={cy - barH / 2}
+              width={barW}
+              height={barH}
+              rx={3}
+              fill={st.fill}
+              fillOpacity={0.88}
+            />
+            <text x={left + barW + 6} y={cy + 4} className="viz-axis" fontWeight={f.level !== 'stable' ? 600 : 400}>
+              {fmt(f.psi, 3)}
+            </text>
+            <rect x={4} y={cy - rowH / 2} width={width - 8} height={rowH} fill="transparent" />
+          </g>
+        );
+      })}
+
+      {/* Hover tooltip via foreignObject */}
+      {hover !== null && (() => {
+        const f = sorted[hover];
+        const st = DRIFT_LEVEL_STYLE[f.level];
+        const cy = Y(hover);
+        const tipW = 224;
+        const tipH = 104;
+        const anchorX = X(f.psi);
+        const placeLeft = anchorX > left + pw * 0.5;
+        const tx = placeLeft ? Math.max(left + 4, anchorX - tipW - 10) : Math.min(width - tipW - 6, anchorX + 10);
+        const ty = Math.max(top, Math.min(cy - tipH / 2, top + ph - tipH));
+        return (
+          <foreignObject x={tx} y={ty} width={tipW} height={tipH} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div className="fw-semibold">
+                {f.column} · <span style={{ color: st.fill }}>{st.label}</span>
+              </div>
+              <div>
+                PSI: <b>{fmt(f.psi, 3)}</b> · KS: <b>{fmt(f.ks_stat, 3)}</b> · SMD: <b>{f.smd >= 0 ? '+' : ''}{fmt(f.smd, 3)}</b>
+              </div>
+              <div>
+                Ref: <b>{fmt(f.ref_mean, 2)} ± {fmt(f.ref_sd, 2)}</b>
+              </div>
+              <div>
+                Dep: <b>{fmt(f.dep_mean, 2)} ± {fmt(f.dep_sd, 2)}</b>
+              </div>
+            </div>
+          </foreignObject>
+        );
+      })()}
+    </svg>
+  );
+}
+
 

@@ -76,6 +76,7 @@ mod experiment;
 mod imaging_study;
 mod landmarks;
 mod model;
+mod sentinel;
 mod statistics;
 mod study;
 mod timeline;
@@ -90,10 +91,15 @@ pub use experiment::{Comparison, Experiment};
 pub use imaging_study::ImagingStudy;
 pub use landmarks::{Landmarks, MixedModel};
 pub use model::Model;
+pub use rustclinica_bias::IntersectionalAudit;
 pub use rustclinica_engine::{
-    validate_workflow, AutoMlObjective, AutoMlSpec, NodeKind, NodeStatus, SearchPreset,
-    WorkflowEdge, WorkflowNode, WorkflowSpec, WorkflowValidation,
+    validate_workflow, AutoMlObjective, AutoMlSpec, DriftLevel, NodeKind, NodeStatus, SearchPreset,
+    SentinelSpec, SentinelStatus, WorkflowEdge, WorkflowNode, WorkflowSpec, WorkflowValidation,
 };
+pub use rustclinica_store::{
+    create_model_card, promote_model_card, GovernanceApproval, ModelCard, ModelStage,
+};
+pub use sentinel::SentinelMonitor;
 pub use statistics::{p_text, Analysis, Statistics};
 pub use study::{Study, Subgroup};
 pub use timeline::Timeline;
@@ -176,10 +182,12 @@ pub fn imaging_sample_dataset() -> String {
 pub mod prelude {
     pub use crate::power::PowerSpecExt;
     pub use crate::{
-        validate_workflow, Analysis, AutoMl, AutoMlObjective, AutoMlSpec, Comparison, EarlyWarning,
-        Experiment, ImagingStudy, Landmarks, MixedModel, Model, NodeKind, NodeStatus, SearchPreset,
-        Statistics, Study, Subgroup, Timeline, Validation, Waveforms, WorkflowEdge, WorkflowNode,
-        WorkflowRun, WorkflowSpec, WorkflowValidation,
+        create_model_card, promote_model_card, validate_workflow, Analysis, AutoMl,
+        AutoMlObjective, AutoMlSpec, Comparison, DriftLevel, EarlyWarning, Experiment,
+        GovernanceApproval, ImagingStudy, IntersectionalAudit, Landmarks, MixedModel, Model,
+        ModelCard, ModelStage, NodeKind, NodeStatus, SearchPreset, SentinelMonitor, SentinelSpec,
+        SentinelStatus, Statistics, Study, Subgroup, Timeline, Validation, Waveforms, WorkflowEdge,
+        WorkflowNode, WorkflowRun, WorkflowSpec, WorkflowValidation,
     };
     pub use rustclinica_imaging::{ClinicalImage, ImagingSpec, QcStatus, RoiBox};
     pub use rustclinica_longitudinal::landmark::{Censoring, EventSource, Summary, TimeOrigin};

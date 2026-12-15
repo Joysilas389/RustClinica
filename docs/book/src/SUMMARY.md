@@ -43,6 +43,7 @@
 - [21. Clinical AutoML](tutorials/21-automl.md)
 - [22. Clinical imaging and radiomics](tutorials/22-imaging.md)
 - [23. Visual workflow studio](tutorials/23-workflow.md)
+- [24. Sentinel monitoring, intersectional bias, and model registry](tutorials/24-sentinel-registry.md)
 
 # Guides
 

@@ -898,3 +898,133 @@ pub fn workflow_table_export(report_json: &str, format: &str) -> String {
         (Err(e), _) | (_, Err(e)) => e,
     }
 }
+
+/// Run advisory Sentinel post-deployment monitoring comparing `reference_csv` and
+/// `deployment_csv` under a frozen experiment record; empty `spec_json` uses defaults.
+#[wasm_bindgen]
+pub fn analyze_sentinel(
+    record_json: &str,
+    reference_csv: &str,
+    deployment_csv: &str,
+    spec_json: &str,
+) -> String {
+    let rec: ExperimentRecord = match serde_json::from_str(record_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid experiment record: {e}")),
+    };
+    let spec = match spec_from::<rustclinica_engine::SentinelSpec>(spec_json) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    match rustclinica_engine::analyze_sentinel_csv(
+        &rec,
+        reference_csv,
+        deployment_csv,
+        spec.as_ref(),
+    ) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e),
+    }
+}
+
+fn sentinel_report(report_json: &str) -> Result<rustclinica_engine::SentinelReport, String> {
+    serde_json::from_str(report_json).map_err(|e| err(format!("invalid sentinel report: {e}")))
+}
+
+/// A Sentinel monitoring report as Markdown.
+#[wasm_bindgen]
+pub fn sentinel_markdown(report_json: &str) -> String {
+    match sentinel_report(report_json) {
+        Ok(r) => rustclinica_engine::sentinel_report_markdown(&r),
+        Err(e) => e,
+    }
+}
+
+/// Export the covariate shift (`"drift"`) or intersectional bias (`"intersectional"`) table of a
+/// Sentinel report as `markdown`, `html`, `latex` or `csv`.
+#[wasm_bindgen]
+pub fn sentinel_table_export(report_json: &str, table: &str, format: &str) -> String {
+    let (r, f) = match (sentinel_report(report_json), table_format(format)) {
+        (Ok(r), Ok(f)) => (r, f),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    match table {
+        "drift" => rustclinica_engine::render_drift_table(&r.result, f),
+        "intersectional" => match &r.result.intersectional_bias {
+            Some(audit) => rustclinica_engine::render_intersectional_table(audit, f),
+            None => err("sentinel report has no intersectional bias audit"),
+        },
+        _ => err(format!(
+            "unknown table '{table}': use drift or intersectional"
+        )),
+    }
+}
+
+/// Create a governed `ModelCard` in `draft` stage from a trained `ExperimentRecord`.
+#[wasm_bindgen]
+pub fn registry_create_card(
+    record_json: &str,
+    name: &str,
+    version: u32,
+    intended_use: &str,
+    actor: &str,
+    timestamp: &str,
+) -> String {
+    let rec: ExperimentRecord = match serde_json::from_str(record_json) {
+        Ok(r) => r,
+        Err(e) => return err(format!("invalid experiment record: {e}")),
+    };
+    let model_family = serde_json::to_value(&rec.config.model)
+        .ok()
+        .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(String::from))
+        .unwrap_or_else(|| "unknown".into());
+    match rustclinica_store::create_model_card(
+        name,
+        version,
+        &rec.experiment_id,
+        &rec.results_sha256,
+        &model_family,
+        intended_use,
+        rec.test_evaluation.auroc.unwrap_or(0.0),
+        rec.test_evaluation.brier,
+        actor,
+        timestamp,
+    ) {
+        Ok(card) => ok(&card),
+        Err(e) => err(e),
+    }
+}
+
+/// Promote a governed `ModelCard` to `target_stage` (`validated`, `approved`, `deployed`,
+/// `retired`). `approval_json` may be empty for `validated`/`retired` but is mandatory for
+/// `approved` and `deployed`.
+#[wasm_bindgen]
+pub fn registry_promote_card(
+    card_json: &str,
+    target_stage: &str,
+    approval_json: &str,
+    actor: &str,
+    timestamp: &str,
+) -> String {
+    let card: rustclinica_store::ModelCard = match serde_json::from_str(card_json) {
+        Ok(c) => c,
+        Err(e) => return err(format!("invalid model card: {e}")),
+    };
+    let target: rustclinica_store::ModelStage = match target_stage.parse() {
+        Ok(t) => t,
+        Err(e) => return err(e),
+    };
+    let approval: Option<rustclinica_store::GovernanceApproval> = if approval_json.trim().is_empty()
+    {
+        None
+    } else {
+        match serde_json::from_str(approval_json) {
+            Ok(a) => Some(a),
+            Err(e) => return err(format!("invalid governance approval: {e}")),
+        }
+    };
+    match rustclinica_store::promote_model_card(&card, target, approval, actor, timestamp) {
+        Ok(updated) => ok(&updated),
+        Err(e) => err(e),
+    }
+}

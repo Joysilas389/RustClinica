@@ -303,6 +303,59 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * Facade: `Study::{workflow_preset, run_workflow}`, `WorkflowRun::{report, spec, result, nodes,
     markdown, table}`, re-exported `validate_workflow`, `WorkflowSpec`, `WorkflowNode`,
     `WorkflowEdge`, `NodeKind`, `NodeStatus`.
+* **Bias Intelligence, Sentinel Monitoring & Model Registry** (ADR 0022):
+  * **Intersectional bias** (`rustclinica_bias::intersectional`): `IntersectionalStratum {axes,
+    label, n, events, prevalence, mean_predicted, calibration_oe?, auroc?, brier, tpr?, fpr?,
+    selection_rate}`; `IntersectionalAudit {threshold, min_group_size, axes, strata,
+    worst_group_auroc?, auroc_gap?, equalized_odds_gap?, disparate_impact_ratio?,
+    max_calibration_oe_dev?, warnings}`; `intersectional_audit(dataset, row_indices, y_true, y_prob,
+    sensitive_columns, threshold, min_group_size) -> (IntersectionalAudit, StepRecord)`. Age
+    columns binned into `<50`, `50-69`, `>=70`; other numeric columns into tertiles; categorical
+    columns by level. GlassBox step id `intersectional_bias_audit`, stage `fairness`.
+  * **Sentinel monitoring** (`rustclinica_engine::sentinel`): `DriftLevel: stable | moderate |
+    significant`; `SentinelStatus: stable | watch | action_required`; `SentinelSpec {psi_warn
+    (0.10), psi_alert (0.25), max_auroc_drop (0.05), calibration_oe_tolerance (0.20),
+    min_group_size (15)}`; `FeatureDrift {column, ref_mean, ref_sd, dep_mean, dep_sd, smd, ks_stat,
+    psi, level}`; `SentinelResult {status, n_reference, n_deployment, feature_drift,
+    max_feature_psi, n_shifted_features, prediction_psi, prediction_ks, ref_mean_pred,
+    dep_mean_pred, dev_auroc, dep_auroc?, auroc_delta?, dev_brier, dep_brier?, calibration_oe?,
+    calibration_slope?, intersectional_bias?, proposed_actions, governance_notice, warnings}`;
+    `SENTINEL_SCHEMA_VERSION (1)`; `SentinelReport {schema_version, engine_version, report_id,
+    reference_sha256, deployment_sha256, spec, result, trace, results_sha256}`. Strictly advisory:
+    never automatically retrains, recalibrates, or redeploys models. GlassBox step ids
+    `sentinel_covariate_shift`, `sentinel_prediction_and_calibration`, `intersectional_bias_audit`,
+    `sentinel_governance_review`, stage `monitoring` (and `fairness` for the bias step). Engine:
+    `analyze_sentinel_source`, `analyze_sentinel_csv`, `sentinel_hash`, `render_drift_table`,
+    `render_intersectional_table`, `sentinel_report_markdown`.
+  * **Model Registry** (`rustclinica_store::registry`): `ModelStage: draft | validated | approved |
+    deployed | retired`; `GovernanceApproval {approver, role, decision, rationale, recorded_at,
+    signature_hex?}`; `RegistryEvent {timestamp, action, from_stage?, to_stage, actor, note}`;
+    `ModelCard {model_id, name, version, stage, experiment_id, results_sha256, model_family,
+    intended_use, test_auroc, test_brier, approvals, audit_trail}`; stateless WASM-compatible
+    `create_model_card`, `promote_model_card` (mandatory non-empty `approver`, `role`, `rationale`
+    for `approved` and `deployed`; no stage skipping; `retired` is terminal); file-backed
+    `ModelRegistry::{open, dir, register, list, get, promote}` storing atomic
+    `<model_id>.card.json` files (default `DEFAULT_REGISTRY_DIR = ".rustclinica/registry"`).
+  * CLI: `sentinel <record.json> <reference_data> <deployment_data> [spec.json]`,
+    `sentinel-report <record.json> <reference_data> <deployment_data> [spec.json] [--format F]`,
+    `registry list [--dir DIR]`, `registry register <record.json> --name NAME --intended-use TEXT
+    [--version N] [--actor NAME] [--dir DIR]`, `registry promote <model_id> --to <stage>
+    [--approver NAME --role ROLE --rationale TEXT] [--decision TEXT] [--actor NAME] [--dir DIR]`.
+  * REST: `POST /api/v1/sentinel` (`{record, reference_csv, deployment_csv, spec?}` →
+    `SentinelReport`), `POST /api/v1/sentinel/report` (→ `text/markdown`),
+    `POST /api/v1/registry/card` (`{record, name, version?, intended_use, actor?, timestamp?}` →
+    `ModelCard`), `POST /api/v1/registry/promote` (`{card, target, approval?, actor?, timestamp?}`
+    → `ModelCard`, 422 when approval is missing for `approved`/`deployed`).
+  * WASM: `analyze_sentinel(record_json, reference_csv, deployment_csv, spec_json)`,
+    `sentinel_markdown(report_json)`, `sentinel_table_export(report_json, "drift" |
+    "intersectional", format)`, `registry_create_card(record_json, name, version, intended_use,
+    actor, timestamp)`, `registry_promote_card(card_json, target_stage, approval_json, actor,
+    timestamp)`.
+  * Facade: `Study::{sentinel, sentinel_with}`, `SentinelMonitor::{report, result, status, drift,
+    intersectional_bias, markdown, drift_table, intersectional_table}`, and re-exported
+    `SentinelSpec`, `SentinelStatus`, `DriftLevel`, `IntersectionalAudit`, `ModelCard`,
+    `ModelStage`, `GovernanceApproval`, `RegistryEvent`, `ModelRegistry`, `create_model_card`,
+    `promote_model_card`.
 * **Statistical Studio** (`rustclinica-stats`, ADR 0016). Public API:
   * `tests::*`, each returning `TestResult {test, statistic_name, statistic, df, df2, p_value,
     null_hypothesis, estimate: Estimate?, effect_size: Estimate?, n, notes, p_adjusted?}` with

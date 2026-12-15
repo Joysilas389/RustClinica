@@ -72,6 +72,16 @@ rustclinica workflow-run <data> [spec.json] [--preset NAME]
                                                      defaults to --preset clinical_prediction without spec.json
 rustclinica workflow-report <data> [spec.json] [--preset NAME] [--format F]
                                                      The same as Markdown, or the node summary table in F
+rustclinica sentinel <record.json> <reference_data> <deployment_data> [spec.json]
+                                                     Post-deployment covariate shift, calibration, and
+                                                     intersectional bias monitoring (JSON, advisory only)
+rustclinica sentinel-report <record.json> <reference_data> <deployment_data> [spec.json] [--format F]
+                                                     The same as Markdown, or the drift table in F
+rustclinica registry list [--dir DIR]                List governed model cards in the Model Registry
+rustclinica registry register <record.json> --name NAME --intended-use TEXT [--dir DIR]
+                                                     Register a Draft model card from an experiment record
+rustclinica registry promote <model_id> --to <stage> [--approver NAME --role ROLE --rationale TEXT] [--dir DIR]
+                                                     Promote a model card (approved/deployed require human approval)
 rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                      F = markdown (default), html, latex or csv
 rustclinica experiments list                         Saved experiments, newest first
@@ -250,6 +260,41 @@ rustclinica workflow-run data.csv workflow.json > workflow_report.json
 rustclinica workflow-run inpatient.csv --preset longitudinal_landmark > landmark_workflow.json
 rustclinica workflow-report data.csv workflow.json > workflow_report.md
 rustclinica workflow-report data.csv --preset governed_automl --format latex > workflow.tex
+```
+
+## Sentinel monitoring and model registry
+
+`sentinel` and `sentinel-report` compare a deployment cohort against a reference cohort under a
+frozen `ExperimentRecord` without refitting the preprocessor or model. Sentinel computes
+per-feature covariate shift (10-bin PSI, two-sample KS, pooled-SD SMD), predicted-risk drift,
+deployment AUROC, Brier score, calibration `O:E`, calibration slope, and an intersectional
+subgroup bias audit (single sensitive attributes and pairwise intersections), synthesizing an
+advisory status (`stable`, `watch`, or `action_required`) and concrete review actions. Sentinel is
+strictly advisory and never automatically retrains, recalibrates, or redeploys a model. Pass
+`--format markdown|html|latex|csv` on `sentinel-report` to emit the covariate-shift table directly.
+
+`registry list`, `registry register`, and `registry promote` manage versioned `ModelCard`s stored
+atomically in `.rustclinica/registry` (override with `--dir DIR`). Promotions follow
+`draft -> validated -> approved -> deployed -> retired` (any non-retired stage can also be retired).
+Promoting to `approved` or `deployed` strictly requires human governance approval (`--approver`,
+`--role`, and `--rationale`). See [tutorial 24](../tutorials/24-sentinel-registry.md).
+
+```sh
+rustclinica sample > ref.csv
+rustclinica sample external > dep.csv
+rustclinica run ref.csv > record.json
+rustclinica sentinel record.json ref.csv dep.csv > sentinel_report.json
+rustclinica sentinel-report record.json ref.csv dep.csv > sentinel_report.md
+rustclinica sentinel-report record.json ref.csv dep.csv --format latex > drift.tex
+rustclinica registry register record.json \
+  --name "Inpatient Deterioration Risk" \
+  --intended-use "Adult inpatient deterioration risk stratification (research use only)"
+rustclinica registry list
+rustclinica registry promote <model_id> --to validated
+rustclinica registry promote <model_id> --to approved \
+  --approver "Dr. Grace Hopper" \
+  --role "Clinical Safety Officer" \
+  --rationale "Reviewed external Sentinel drift, calibration O:E, and intersectional bias."
 ```
 
 ## Sample size and power

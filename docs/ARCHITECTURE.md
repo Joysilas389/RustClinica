@@ -99,13 +99,15 @@ and reviewed against the Chief Architect's contracts before integration.
 | 14 Clinical Imaging | `rustclinica-imaging`: 2D clinical image QC (SNR, CNR, clipping, Laplacian sharpness), IBSI-inspired first-order and 4-orientation GLCM radiomics, deterministic synthetic phantoms, tabular radiomics CSV bridge (ADR 0020) | Done (Phase 3) |
 | 15 Explainable AI | permutation importance, local explanations (additive, tree path, Saabas, Integrated Gradients) | Done |
 | 16 GlassBox | `rustclinica-glassbox`, source embedding, UI inspector | Done |
+| 17–18 Bias Intelligence & Sentinel Monitoring | `rustclinica-bias::intersectional` (pairwise intersectional subgroup audit) and `rustclinica-engine::sentinel` (strictly advisory covariate/prediction/calibration drift monitoring, ADR 0022) | Done (Phase 4) |
 | 21 Workflow | `rustclinica-engine::workflow`: declarative clinical workflow DAG, deterministic Kahn topological validation, leakage-safe downstream propagation, GlassBox provenance, and visual editor (ADR 0021) | Done (Phase 2) |
-| 22 Frontend & UX | Bootstrap design system, landing page, app shell, 9 workspaces | Done |
+| 22 Frontend & UX | Bootstrap design system, landing page, app shell, workspaces | Done |
 | 25 API & Integration | WASM, CLI and REST (`/api/v1`) JSON contracts | Done |
+| 26–27 Governance & Model Registry | `rustclinica-store::registry`: versioned `ModelCard`, explicit lifecycle (`draft -> validated -> approved -> deployed -> retired`), mandatory human governance approval for `approved`/`deployed`, append-only audit trail (ADR 0022) | Done (Phase 4) |
 | 28 Testing & Verification | Rust unit/integration tests, reference values, layout tests | Done |
 | 29 Documentation | README, this report, ADRs, data docs | Done |
 | 30 Integration & Release | CI, Pages deployment, CHANGELOG | Done |
-| 06, 17–20, 23, 24, 26, 27 | Standards, bias, Sentinel, trials, agents, code studio, storage, security, registry | Planned (Phases 2–6) |
+| 06, 19–20, 23, 24 | Standards, trials, agents, code studio, database storage backend | Planned (Phases 5–6) |
 
 Coordination rules: a new crate needs an entry in `INTERFACES.md` (purpose, public API, inputs/outputs,
 errors, dependencies, tests, integration points, versioning) before code lands; crates depend only
@@ -126,13 +128,13 @@ working feature lands (no empty crates).
 | `rustclinica-features` | Leakage-safe preparation | `binary_target`, `stratified_split`, `fit_transform` |
 | `rustclinica-ml` | Models and evaluation | `train`, `Classifier`, `ModelConfig`, `TrainedModel`, `Activation`, `DenseLayer`, `NeuralNet`, `evaluate`, `metrics::{auroc, wilson, calibration}` |
 | `rustclinica-explainability` | Explanations | `permutation_importance`, `explain_instance` |
-| `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `ImagingStudy`, `WorkflowRun`, `prelude` |
-| `rustclinica-engine` | Orchestration, AutoML, imaging reports, Visual Workflow Studio DAGs, and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord`, `automl::{AutoMlSpec, AutoMlReport, analyze_automl_source}`, `imaging::{ImagingReport, analyze_imaging_json}`, `workflow::{WorkflowSpec, validate_workflow, run_workflow_source, WorkflowReport}` |
-| `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset`, `analyze_imaging`, `run_workflow` |
-| `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce | automl | imaging | workflow-run` |
+| `rustclinica` | Domain-level entry point for users | `Study`, `Model`, `Experiment`, `Comparison`, `Subgroup`, `ImagingStudy`, `WorkflowRun`, `SentinelMonitor`, `ModelRegistry`, `prelude` |
+| `rustclinica-engine` | Orchestration, AutoML, imaging reports, Visual Workflow Studio DAGs, Sentinel monitoring, and records | `run_pipeline`, `inspect`, `verify_reproduction`, `default_config`, `PipelineConfig`, `ExperimentRecord`, `automl::{AutoMlSpec, AutoMlReport, analyze_automl_source}`, `imaging::{ImagingReport, analyze_imaging_json}`, `workflow::{WorkflowSpec, validate_workflow, run_workflow_source, WorkflowReport}`, `sentinel::{SentinelSpec, SentinelReport, analyze_sentinel_source}` |
+| `rustclinica-wasm` | Browser bindings | `inspect_dataset`, `run_experiment`, `reproduce_experiment`, `sample_dataset`, `analyze_imaging`, `run_workflow`, `analyze_sentinel`, `registry_create_card`, `registry_promote_card` |
+| `rustclinica-cli` | Command line | `rustclinica sample | inspect | config | run | reproduce | automl | imaging | workflow-run | sentinel | registry` |
 | `rustclinica-api` | Versioned REST API (Axum, Tokio) | `app() -> Router`, `app_with_store`; binary `rustclinica-server` |
-| `rustclinica-store` | Persisted, integrity-checked experiment records | `Store`, `ExperimentSummary`, `compare` |
-| `rustclinica-bias` | Subgroup performance (fairness screen) | `SubgroupSpec`, `subgroup_analysis`, `FairnessReport` |
+| `rustclinica-store` | Persisted, integrity-checked experiment records and governed Model Registry | `Store`, `ExperimentSummary`, `compare`, `ModelRegistry`, `ModelCard`, `ModelStage`, `GovernanceApproval`, `create_model_card`, `promote_model_card` |
+| `rustclinica-bias` | Subgroup performance, marginal fairness screen, and intersectional subgroup bias intelligence | `SubgroupSpec`, `subgroup_analysis`, `FairnessReport`, `intersectional_audit`, `IntersectionalAudit`, `IntersectionalStratum` |
 | `rustclinica-stats` | Statistical Studio: distributions, hypothesis tests, Table 1, regression, survival, diagnostic accuracy, power, signal processing, analysis plans | `tests::*`, `table_one::{table_one, render}`, `analysis::{run_plan, AnalysisPlan, AnalysisSpec}`, `power::solve`, `signal::*`, `signal_analysis::*` |
 | `rustclinica-longitudinal` | Longitudinal intelligence: early-warning scores, vital-sign trajectories, signal quality and waveform features, landmark datasets, single-patient clinical timelines | `news2`, `qsofa`, `run_ews`, `EwsSpec`, `EwsResult`, `run_waveform`, `WaveformSpec`, `feature_table_csv`, `build_landmarks`, `LandmarkSpec`, `build_timeline`, `TimelineSpec`, `TimelineResult` |
 | `rustclinica-imaging` | Clinical imaging quality control and IBSI-inspired radiomics | `ClinicalImage`, `RoiBox`, `ImagingSpec`, `ImagingResult`, `analyze_images`, `render_qc`, `render_features`, `imaging_markdown`, `sample::{imaging_sample_cohort, imaging_sample_json}` |
@@ -152,9 +154,14 @@ tabular radiomics CSV bridge in `rustclinica-imaging`. Phase 2 Visual Workflow S
 complete in `rustclinica-engine::workflow`, providing declarative clinical analysis DAGs,
 deterministic Kahn topological validation, leakage-safe downstream dataset and experiment
 propagation, GlassBox provenance, and a visual editor sharing the same JSON contract across Rust,
-CLI, REST API, and WebAssembly. Planned after that, in order: a database backend for
-`rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user deployments need it,
-`rustclinica-sentinel`, `rustclinica-agents`.
+CLI, REST API, and WebAssembly. Phase 4 Governance, Bias Intelligence, Sentinel Monitoring, and
+Model Registry (ADR 0022) is complete across `rustclinica-bias::intersectional`,
+`rustclinica-engine::sentinel`, and `rustclinica-store::registry`, delivering pairwise
+intersectional bias auditing, strictly advisory post-deployment covariate/prediction/calibration
+drift monitoring (never auto-retraining, recalibrating, or redeploying), and versioned model cards
+with mandatory human governance approval for `Approved` and `Deployed` stages. Planned after that,
+in order: a database backend for `rustclinica-store` (SQLite/PostgreSQL metadata) when multi-user
+deployments need it, and Phase 5 Trials Studio and `rustclinica-agents`.
 
 Dependency policy (ADR 0003): small, mature, permissively licensed crates only (`serde`, `serde_json`,
 `csv`, `thiserror`, `sha2`, `libm`, `web-time`, `wasm-bindgen`). All transitive licences are Apache-2.0,
@@ -270,6 +277,7 @@ calibration slope 0.97; 5-fold cross-validated AUROC on the training partition 0
 | M5m TLS deployment | Tested nginx, Caddy and systemd configurations in `deploy/`; unauthenticated server refuses proxied requests | Done |
 | M5 Phase 1 completion | All Phase 1 milestones done | Done |
 | Phase 2 | Visual Workflow Studio: declarative clinical workflow DAG in Rust (`rustclinica-engine::workflow`, ADR 0021) shared by the visual editor, CLI, REST API, and WASM; deterministic Kahn validation, leakage-safe downstream propagation, GlassBox provenance, import/export | Done |
+| Phase 4 | Governance, Bias Intelligence, Sentinel Monitoring, and Model Registry (ADR 0022): pairwise intersectional subgroup bias audit (`rustclinica-bias::intersectional`), strictly advisory Sentinel covariate/prediction/calibration drift monitoring (`rustclinica-engine::sentinel`, never auto-retrains/recalibrates/redeploys), and versioned Model Registry (`rustclinica-store::registry`) with mandatory human governance approval for `Approved` and `Deployed` | Done |
 
 Initial-release acceptance criteria from the master prompt, as of v0.1: open the app ✔, import a dataset
 ✔, inspect it ✔, detect quality issues ✔, configure preprocessing ✔, generate features ✔, train ✔,
