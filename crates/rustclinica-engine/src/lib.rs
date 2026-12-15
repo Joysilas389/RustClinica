@@ -19,6 +19,7 @@ pub mod mixed;
 pub mod pipeline;
 pub mod power;
 pub mod sample;
+pub mod sentinel;
 pub mod signing;
 pub mod statistics;
 pub mod timeline;
@@ -53,6 +54,11 @@ pub use pipeline::{
     ReproductionReport,
 };
 pub use power::{default_power_plan, plan_power, power_hash, power_report_markdown, PowerReport};
+pub use sentinel::{
+    analyze_sentinel_csv, analyze_sentinel_source, render_drift_table, render_intersectional_table,
+    sentinel_hash, sentinel_report_markdown, DriftLevel, FeatureDrift, SentinelReport,
+    SentinelResult, SentinelSpec, SentinelStatus, SENTINEL_SCHEMA_VERSION,
+};
 pub use signing::{verify_record, RecordSignature, RecordSigner, SignatureCheck, SignedStatement};
 pub use statistics::{
     analyze, analyze_source, default_statistics_config, statistics_hash, statistics_markdown,

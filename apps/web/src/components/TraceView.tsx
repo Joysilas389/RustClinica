@@ -20,6 +20,8 @@ export const STAGE_ICON: Record<string, string> = {
   explainability: 'bi-lightbulb',
   statistics: 'bi-calculator',
   workflow: 'bi-diagram-3',
+  monitoring: 'bi-shield-check',
+  fairness: 'bi-people',
 };
 const show = (v: CellValue) => (v === null ? 'missing' : String(v));
 

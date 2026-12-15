@@ -11,6 +11,11 @@
 //! treatment; an unflagged result is not proof of fairness. Groups that are too
 //! small are reported but kept out of the gap calculation.
 
+pub mod intersectional;
+pub use intersectional::{
+    intersectional_audit, IntersectionalAudit, IntersectionalStratum, INTERSECTIONAL_SOURCE,
+};
+
 use rustclinica_core::{Column, Dataset, Error, Result};
 use rustclinica_glassbox::{Implementation, StepBuilder, StepRecord};
 use rustclinica_ml::evaluate;

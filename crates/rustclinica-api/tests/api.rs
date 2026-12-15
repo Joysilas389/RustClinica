@@ -888,3 +888,136 @@ async fn workflow_endpoints() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn sentinel_and_registry_endpoints() {
+    let ref_csv = rustclinica_engine::sample::generate();
+    let dep_csv = rustclinica_engine::sample::generate_external();
+
+    // Train a baseline model via POST /api/v1/experiments.
+    let (s, rec, text) = call(
+        "POST",
+        "/api/v1/experiments",
+        "application/json",
+        serde_json::json!({ "csv": ref_csv }).to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+
+    // Run Sentinel monitoring.
+    let sentinel_body = serde_json::json!({
+        "record": rec,
+        "reference_csv": ref_csv,
+        "deployment_csv": dep_csv
+    })
+    .to_string();
+    let (s, rep, text) = call(
+        "POST",
+        "/api/v1/sentinel",
+        "application/json",
+        sentinel_body.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(rep["result"]["status"], "action_required");
+    assert!(rep["result"]["intersectional_bias"]["strata"]
+        .as_array()
+        .is_some_and(|a| !a.is_empty()));
+    assert!(rep["result"]["governance_notice"]
+        .as_str()
+        .unwrap()
+        .contains("never automatically retrains"));
+
+    // Sentinel Markdown report.
+    let (s, _, md) = call(
+        "POST",
+        "/api/v1/sentinel/report",
+        "application/json",
+        sentinel_body,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{md}");
+    assert!(md.starts_with("# Sentinel Monitoring Report"), "{md}");
+    assert!(md.contains("Intersectional bias audit"), "{md}");
+
+    // Model Registry: create card -> Draft.
+    let (s, draft, text) = call(
+        "POST",
+        "/api/v1/registry/card",
+        "application/json",
+        serde_json::json!({
+            "record": rec,
+            "name": "Inpatient Deterioration Risk",
+            "version": 1,
+            "intended_use": "Adult ward risk stratification (research only)",
+            "actor": "dr.ada",
+            "timestamp": "2026-12-14T10:00:00Z"
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(draft["stage"], "draft");
+
+    // Promote Draft -> Validated (no approval required).
+    let (s, validated, text) = call(
+        "POST",
+        "/api/v1/registry/promote",
+        "application/json",
+        serde_json::json!({
+            "card": draft,
+            "target": "validated",
+            "actor": "dr.ada",
+            "timestamp": "2026-12-14T11:00:00Z"
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(validated["stage"], "validated");
+
+    // Promote Validated -> Approved WITHOUT approval -> 422 Unprocessable Entity.
+    let (s, err_body, _) = call(
+        "POST",
+        "/api/v1/registry/promote",
+        "application/json",
+        serde_json::json!({
+            "card": validated,
+            "target": "approved",
+            "actor": "dr.ada",
+            "timestamp": "2026-12-14T12:00:00Z"
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{err_body}");
+    assert!(err_body["error"]
+        .as_str()
+        .unwrap()
+        .contains("Governance approval"));
+
+    // Promote Validated -> Approved WITH human approval -> 200 OK.
+    let (s, approved, text) = call(
+        "POST",
+        "/api/v1/registry/promote",
+        "application/json",
+        serde_json::json!({
+            "card": validated,
+            "target": "approved",
+            "approval": {
+                "approver": "Dr. Grace Hopper",
+                "role": "Clinical Safety Officer",
+                "decision": "approved",
+                "rationale": "Reviewed external validation and intersectional bias audit.",
+                "recorded_at": "2026-12-14T12:00:00Z"
+            },
+            "actor": "dr.grace",
+            "timestamp": "2026-12-14T12:00:00Z"
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(approved["stage"], "approved");
+    assert_eq!(approved["approvals"].as_array().unwrap().len(), 1);
+}

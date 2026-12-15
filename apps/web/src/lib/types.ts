@@ -1513,3 +1513,132 @@ export interface WorkflowReport {
   results_sha256: string;
 }
 
+// ---- Intersectional Bias Audit (crates/rustclinica-bias/src/intersectional.rs, ADR 0022) ----
+
+export interface IntersectionalStratum {
+  axes: string[];
+  label: string;
+  n: number;
+  events: number;
+  prevalence: number;
+  mean_predicted: number;
+  calibration_oe: number | null;
+  auroc: number | null;
+  brier: number;
+  tpr: number | null;
+  fpr: number | null;
+  selection_rate: number;
+}
+
+export interface IntersectionalAudit {
+  threshold: number;
+  min_group_size: number;
+  axes: string[];
+  strata: IntersectionalStratum[];
+  worst_group_auroc: number | null;
+  auroc_gap: number | null;
+  equalized_odds_gap: number | null;
+  disparate_impact_ratio: number | null;
+  max_calibration_oe_dev: number | null;
+  warnings: string[];
+}
+
+// ---- Governed Model Registry (crates/rustclinica-store/src/registry.rs, ADR 0022) ----
+
+export type ModelStage = 'draft' | 'validated' | 'approved' | 'deployed' | 'retired';
+
+export interface GovernanceApproval {
+  approver: string;
+  role: string;
+  decision: string;
+  rationale: string;
+  recorded_at: string;
+  signature_hex?: string | null;
+}
+
+export interface RegistryEvent {
+  timestamp: string;
+  action: string;
+  from_stage: ModelStage | null;
+  to_stage: ModelStage;
+  actor: string;
+  note: string;
+}
+
+export interface ModelCard {
+  model_id: string;
+  name: string;
+  version: number;
+  stage: ModelStage;
+  experiment_id: string;
+  results_sha256: string;
+  model_family: string;
+  intended_use: string;
+  test_auroc: number;
+  test_brier: number;
+  approvals: GovernanceApproval[];
+  audit_trail: RegistryEvent[];
+}
+
+// ---- Sentinel Monitoring (crates/rustclinica-engine/src/sentinel.rs, ADR 0022) ----
+
+export type DriftLevel = 'stable' | 'moderate' | 'significant';
+export type SentinelStatus = 'stable' | 'watch' | 'action_required';
+
+export interface SentinelSpec {
+  psi_warn: number;
+  psi_alert: number;
+  max_auroc_drop: number;
+  calibration_oe_tolerance: number;
+  min_group_size: number;
+}
+
+export interface FeatureDrift {
+  column: string;
+  ref_mean: number;
+  ref_sd: number;
+  dep_mean: number;
+  dep_sd: number;
+  smd: number;
+  ks_stat: number;
+  psi: number;
+  level: DriftLevel;
+}
+
+export interface SentinelResult {
+  status: SentinelStatus;
+  n_reference: number;
+  n_deployment: number;
+  feature_drift: FeatureDrift[];
+  max_feature_psi: number;
+  n_shifted_features: number;
+  prediction_psi: number;
+  prediction_ks: number;
+  ref_mean_pred: number;
+  dep_mean_pred: number;
+  dev_auroc: number;
+  dep_auroc: number | null;
+  auroc_delta: number | null;
+  dev_brier: number;
+  dep_brier: number | null;
+  calibration_oe: number | null;
+  calibration_slope: number | null;
+  intersectional_bias?: IntersectionalAudit | null;
+  proposed_actions: string[];
+  governance_notice: string;
+  warnings: string[];
+}
+
+export interface SentinelReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  reference_sha256: string;
+  deployment_sha256: string;
+  spec: SentinelSpec;
+  result: SentinelResult;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}
+
+

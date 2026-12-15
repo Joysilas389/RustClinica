@@ -31,8 +31,13 @@
 //! unless your governance process allows it.
 
 pub mod compare;
+pub mod registry;
 
 pub use compare::{compare, ConfigDifference, ExperimentComparison, MetricComparison};
+pub use registry::{
+    create_model_card, promote_model_card, GovernanceApproval, ModelCard, ModelRegistry,
+    ModelStage, RegistryEvent, DEFAULT_REGISTRY_DIR,
+};
 
 use rustclinica_engine::pipeline::results_hash;
 use rustclinica_engine::signing::RecordSignature;

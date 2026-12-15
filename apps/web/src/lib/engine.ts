@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, ImagingReport, ImagingSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, WorkflowReport, WorkflowSpec, WorkflowValidation, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, GovernanceApproval, ImagingReport, ImagingSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, ModelCard, ModelStage, SentinelReport, SentinelSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, WorkflowReport, WorkflowSpec, WorkflowValidation, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -295,6 +295,28 @@ export const engine = {
   workflowMarkdown: (r: WorkflowReport) => textOrThrow(wasm.workflow_markdown(rawJson.get(r) ?? JSON.stringify(r))),
   workflowTableExport: (r: WorkflowReport, format: TableFormat) =>
     textOrThrow(wasm.workflow_table_export(rawJson.get(r) ?? JSON.stringify(r), format)),
+  /** Sentinel Monitoring (ADR 0022): advisory covariate, prediction, calibration & bias monitoring in Rust. */
+  analyzeSentinel: (record: ExperimentRecord, refCsv: string, depCsv: string, spec?: SentinelSpec) => {
+    const s = spec ? JSON.stringify(spec) : '';
+    const json = wasm.analyze_sentinel(recordJson(record), refCsv, depCsv, s);
+    const r = parse<SentinelReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  sentinelMarkdown: (r: SentinelReport) => textOrThrow(wasm.sentinel_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  sentinelTableExport: (r: SentinelReport, table: 'drift' | 'intersectional', format: TableFormat) =>
+    textOrThrow(wasm.sentinel_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
+  /** Governed Model Registry (ADR 0022): create a draft ModelCard from a trained ExperimentRecord. */
+  registryCreateCard: (record: ExperimentRecord, name: string, version: number, intendedUse: string, actor: string, timestamp: string) => {
+    const json = wasm.registry_create_card(recordJson(record), name, version, intendedUse, actor, timestamp);
+    return parse<ModelCard>(json);
+  },
+  /** Governed Model Registry (ADR 0022): promote a ModelCard with mandatory human approval for approved/deployed. */
+  registryPromoteCard: (card: ModelCard, targetStage: ModelStage, approval: GovernanceApproval | null, actor: string, timestamp: string) => {
+    const appJson = approval ? JSON.stringify(approval) : '';
+    const json = wasm.registry_promote_card(JSON.stringify(card), targetStage, appJson, actor, timestamp);
+    return parse<ModelCard>(json);
+  },
   /** External validation: the recorded model, unchanged, on new patients. */
   validate: (d: DataInput, record: ExperimentRecord) => {
     const r = recordJson(record);

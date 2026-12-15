@@ -39,6 +39,10 @@
 //! | POST | `/api/v1/workflow/validate` | `WorkflowSpec` | `WorkflowValidation`: DAG cycle detection and clinical ordering validation |
 //! | POST | `/api/v1/workflow/run` | `{csv \| parquet_base64, spec?, preset?}` | `WorkflowReport`: executed clinical workflow DAG with per-node metrics and GlassBox trace |
 //! | POST | `/api/v1/workflow/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/sentinel` | `{record, reference_csv, deployment_csv, spec?}` | `SentinelReport`: advisory post-deployment covariate shift, calibration & intersectional bias |
+//! | POST | `/api/v1/sentinel/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/registry/card` | `{record, name, version?, intended_use, actor?, timestamp?}` | `ModelCard` in `draft` stage |
+//! | POST | `/api/v1/registry/promote` | `{card, target, approval?, actor?, timestamp?}` | promoted `ModelCard` (422 if approval missing for `approved`/`deployed`) |
 //! | GET | `/api/v1/experiments/{id}/signatures` | – | `[RecordSignature]` kept with a saved experiment |
 //! | POST | `/api/v1/experiments/{id}/signatures` | `RecordSignature` | `{stored: bool}` (checked before it is kept) |
 //! | POST | `/api/v1/signatures/verify` | `{record, signature, trusted_keys?}` | `SignatureCheck` (viewer role) |
@@ -952,6 +956,122 @@ async fn signing_key_handler(
     })))
 }
 
+#[derive(Deserialize)]
+struct SentinelRequest {
+    record: Box<ExperimentRecord>,
+    reference_csv: String,
+    deployment_csv: String,
+    #[serde(default)]
+    spec: Option<rustclinica_engine::SentinelSpec>,
+}
+
+async fn sentinel_handler(
+    Json(req): Json<SentinelRequest>,
+) -> Result<Json<rustclinica_engine::SentinelReport>, ApiError> {
+    blocking(move || {
+        rustclinica_engine::analyze_sentinel_csv(
+            &req.record,
+            &req.reference_csv,
+            &req.deployment_csv,
+            req.spec.as_ref(),
+        )
+        .map(Json)
+        .map_err(unprocessable)
+    })
+    .await
+}
+
+async fn sentinel_report_handler(
+    Json(req): Json<SentinelRequest>,
+) -> Result<([(header::HeaderName, &'static str); 1], String), ApiError> {
+    blocking(move || {
+        let report = rustclinica_engine::analyze_sentinel_csv(
+            &req.record,
+            &req.reference_csv,
+            &req.deployment_csv,
+            req.spec.as_ref(),
+        )
+        .map_err(unprocessable)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::sentinel_report_markdown(&report),
+        ))
+    })
+    .await
+}
+
+fn default_card_version() -> u32 {
+    1
+}
+
+fn default_actor() -> String {
+    "api-user".to_string()
+}
+
+#[derive(Deserialize)]
+struct RegistryCardRequest {
+    record: Box<ExperimentRecord>,
+    name: String,
+    #[serde(default = "default_card_version")]
+    version: u32,
+    intended_use: String,
+    #[serde(default = "default_actor")]
+    actor: String,
+    #[serde(default)]
+    timestamp: Option<String>,
+}
+
+async fn registry_card_handler(
+    Json(req): Json<RegistryCardRequest>,
+) -> Result<Json<rustclinica_store::ModelCard>, ApiError> {
+    blocking(move || {
+        let model_family = serde_json::to_value(&req.record.config.model)
+            .ok()
+            .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(String::from))
+            .unwrap_or_else(|| "unknown".into());
+        let ts = req.timestamp.unwrap_or_else(now_rfc3339);
+        rustclinica_store::create_model_card(
+            &req.name,
+            req.version,
+            &req.record.experiment_id,
+            &req.record.results_sha256,
+            &model_family,
+            &req.intended_use,
+            req.record.test_evaluation.auroc.unwrap_or(0.0),
+            req.record.test_evaluation.brier,
+            &req.actor,
+            &ts,
+        )
+        .map(Json)
+        .map_err(unprocessable)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct RegistryPromoteRequest {
+    card: rustclinica_store::ModelCard,
+    target: rustclinica_store::ModelStage,
+    #[serde(default)]
+    approval: Option<rustclinica_store::GovernanceApproval>,
+    #[serde(default = "default_actor")]
+    actor: String,
+    #[serde(default)]
+    timestamp: Option<String>,
+}
+
+async fn registry_promote_handler(
+    Json(req): Json<RegistryPromoteRequest>,
+) -> Result<Json<rustclinica_store::ModelCard>, ApiError> {
+    blocking(move || {
+        let ts = req.timestamp.unwrap_or_else(now_rfc3339);
+        rustclinica_store::promote_model_card(&req.card, req.target, req.approval, &req.actor, &ts)
+            .map(Json)
+            .map_err(unprocessable)
+    })
+    .await
+}
+
 /// The API router without an experiment store (store endpoints answer 404).
 pub fn app() -> Router {
     app_with_store(None)
@@ -1014,6 +1134,10 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/workflow/validate", post(workflow_validate_handler))
         .route("/api/v1/workflow/run", post(workflow_run_handler))
         .route("/api/v1/workflow/report", post(workflow_report_handler))
+        .route("/api/v1/sentinel", post(sentinel_handler))
+        .route("/api/v1/sentinel/report", post(sentinel_report_handler))
+        .route("/api/v1/registry/card", post(registry_card_handler))
+        .route("/api/v1/registry/promote", post(registry_promote_handler))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)

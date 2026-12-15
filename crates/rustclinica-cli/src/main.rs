@@ -84,6 +84,16 @@ USAGE:
                                                        defaults to --preset clinical_prediction without spec.json
   rustclinica workflow-report <data> [spec.json] [--preset NAME] [--format F]
                                                        The same as Markdown, or the node summary table in F
+  rustclinica sentinel <record.json> <reference_data> <deployment_data> [spec.json]
+                                                       Post-deployment covariate shift, calibration, and
+                                                       intersectional bias monitoring (JSON, advisory only)
+  rustclinica sentinel-report <record.json> <reference_data> <deployment_data> [spec.json] [--format F]
+                                                       The same as Markdown, or the drift table in F
+  rustclinica registry list [--dir DIR]                List governed model cards in the Model Registry
+  rustclinica registry register <record.json> --name NAME --intended-use TEXT [--dir DIR]
+                                                       Register a Draft model card from an experiment record
+  rustclinica registry promote <model_id> --to <stage> [--approver NAME --role ROLE --rationale TEXT] [--dir DIR]
+                                                       Promote a model card (approved/deployed require human approval)
   rustclinica table1 <data> [group] [--format F]       Print Table 1 (group defaults to the outcome);
                                                        F = markdown (default), html, latex or csv
   rustclinica experiments list                         Saved experiments, newest first
@@ -1017,6 +1027,45 @@ fn run(args: &[String]) -> Result<String, String> {
             let input = read_data(&args[1])?;
             s(&verify_reproduction_source(input.source(), &rec).map_err(|e| e.to_string())?)
         }
+        Some(cmd @ ("sentinel" | "sentinel-report")) if args.len() >= 4 => {
+            let mut rest: Vec<String> = args[4..].to_vec();
+            let format = take_format(&mut rest)?;
+            if rest.len() > 1 || (format.is_some() && cmd == "sentinel") {
+                return Err(USAGE.to_string());
+            }
+            let rec = record_arg(&args[1])?;
+            let ref_in = read_data(&args[2])?;
+            let dep_in = read_data(&args[3])?;
+            let spec: Option<rustclinica_engine::SentinelSpec> = match rest.first() {
+                Some(p) => Some(read_spec(p)?),
+                None => None,
+            };
+            let r = rustclinica_engine::analyze_sentinel_source(
+                &rec,
+                ref_in.source(),
+                dep_in.source(),
+                spec.as_ref(),
+            )
+            .map_err(|e| e.to_string())?;
+            eprintln!(
+                "sentinel status: {}  max_psi: {:.3}  report: {}  results: {}",
+                r.result.status.as_str(),
+                r.result.max_feature_psi,
+                &r.report_id[..12],
+                &r.results_sha256[..12]
+            );
+            for w in &r.result.warnings {
+                eprintln!("warning: {w}");
+            }
+            match (cmd, format) {
+                ("sentinel-report", Some(f)) => {
+                    Ok(rustclinica_engine::render_drift_table(&r.result, f))
+                }
+                ("sentinel-report", None) => Ok(rustclinica_engine::sentinel_report_markdown(&r)),
+                _ => s(&r),
+            }
+        }
+        Some("registry") => registry_cmd(&args[1..]),
         Some("to-parquet") if args.len() == 3 => {
             let (d, _) = rustclinica_data::read_csv(&read(&args[1])?, &Default::default())
                 .map_err(|e| e.to_string())?;
@@ -1030,6 +1079,113 @@ fn run(args: &[String]) -> Result<String, String> {
                 d.n_cols(),
                 bytes.len()
             ))
+        }
+        _ => Err(USAGE.to_string()),
+    }
+}
+
+fn registry_cmd(args: &[String]) -> Result<String, String> {
+    match args.first().map(String::as_str) {
+        Some("list") => {
+            let (rest, opts) = take_opts(&args[1..], &["--dir"])?;
+            if !rest.is_empty() {
+                return Err("usage: rustclinica registry list [--dir DIR]".into());
+            }
+            let dir = opt(&opts, "--dir").unwrap_or(rustclinica_store::DEFAULT_REGISTRY_DIR);
+            let reg = rustclinica_store::ModelRegistry::open(dir)?;
+            s(&reg.list()?)
+        }
+        Some("register") => {
+            let (rest, opts) = take_opts(
+                &args[1..],
+                &["--name", "--intended-use", "--version", "--actor", "--dir"],
+            )?;
+            let [record_path] = rest.as_slice() else {
+                return Err(
+                    "usage: rustclinica registry register <record.json> --name NAME --intended-use TEXT [--dir DIR]"
+                        .into(),
+                );
+            };
+            let name = opt(&opts, "--name").ok_or("--name is required")?;
+            let intended_use = opt(&opts, "--intended-use").ok_or("--intended-use is required")?;
+            let version: u32 = match opt(&opts, "--version") {
+                Some(v) => v
+                    .parse()
+                    .map_err(|_| format!("invalid --version '{v}': expected positive integer"))?,
+                None => 1,
+            };
+            let actor = opt(&opts, "--actor")
+                .map(String::from)
+                .or_else(|| std::env::var("USER").ok())
+                .unwrap_or_else(|| "cli-user".into());
+            let dir = opt(&opts, "--dir").unwrap_or(rustclinica_store::DEFAULT_REGISTRY_DIR);
+            let rec = record_arg(record_path)?;
+            let model_family = serde_json::to_value(&rec.config.model)
+                .ok()
+                .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(String::from))
+                .unwrap_or_else(|| "unknown".into());
+            let card = rustclinica_store::create_model_card(
+                name,
+                version,
+                &rec.experiment_id,
+                &rec.results_sha256,
+                &model_family,
+                intended_use,
+                rec.test_evaluation.auroc.unwrap_or(0.0),
+                rec.test_evaluation.brier,
+                &actor,
+                &now_rfc3339(),
+            )?;
+            let reg = rustclinica_store::ModelRegistry::open(dir)?;
+            let saved = reg.register(&card)?;
+            s(&saved)
+        }
+        Some("promote") => {
+            let (rest, opts) = take_opts(
+                &args[1..],
+                &[
+                    "--to",
+                    "--approver",
+                    "--role",
+                    "--rationale",
+                    "--decision",
+                    "--actor",
+                    "--dir",
+                ],
+            )?;
+            let [model_id] = rest.as_slice() else {
+                return Err(
+                    "usage: rustclinica registry promote <model_id> --to <stage> [--approver NAME --role ROLE --rationale TEXT] [--dir DIR]"
+                        .into(),
+                );
+            };
+            let to_raw = opt(&opts, "--to").ok_or("--to <stage> is required")?;
+            let target: rustclinica_store::ModelStage = to_raw.parse()?;
+            let now = now_rfc3339();
+            let approval = match (
+                opt(&opts, "--approver"),
+                opt(&opts, "--role"),
+                opt(&opts, "--rationale"),
+            ) {
+                (None, None, None) => None,
+                (a, r, rat) => Some(rustclinica_store::GovernanceApproval {
+                    approver: a.unwrap_or("").to_string(),
+                    role: r.unwrap_or("").to_string(),
+                    decision: opt(&opts, "--decision").unwrap_or("approved").to_string(),
+                    rationale: rat.unwrap_or("").to_string(),
+                    recorded_at: now.clone(),
+                    signature_hex: None,
+                }),
+            };
+            let actor = opt(&opts, "--actor")
+                .or_else(|| opt(&opts, "--approver"))
+                .map(String::from)
+                .or_else(|| std::env::var("USER").ok())
+                .unwrap_or_else(|| "cli-user".into());
+            let dir = opt(&opts, "--dir").unwrap_or(rustclinica_store::DEFAULT_REGISTRY_DIR);
+            let reg = rustclinica_store::ModelRegistry::open(dir)?;
+            let updated = reg.promote(model_id, target, approval, &actor, &now)?;
+            s(&updated)
         }
         _ => Err(USAGE.to_string()),
     }

@@ -5,6 +5,35 @@ All notable changes are documented here. The format follows Keep a Changelog; ve
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)
+* Phase 4 — Bias Intelligence, Sentinel Monitoring & Model Registry (ADR 0022):
+  * **Intersectional subgroup bias intelligence (`rustclinica_bias::intersectional`):**
+    `intersectional_audit` evaluates single sensitive attributes and every pairwise intersection
+    (auto-binning numeric age into `<50`, `50-69`, `>=70` and other numeric columns into tertiles),
+    computing per-stratum AUROC, Brier score, calibration `O:E`, TPR, FPR, selection rate, plus
+    `worst_group_auroc`, `auroc_gap`, `equalized_odds_gap`, `disparate_impact_ratio`, and
+    `max_calibration_oe_dev` with GlassBox step `intersectional_bias_audit`.
+  * **Sentinel post-deployment monitoring (`rustclinica_engine::sentinel`):** monitors a frozen
+    `ExperimentRecord` on deployment vs reference cohorts for per-feature covariate shift (10-bin
+    PSI, two-sample KS, pooled-SD SMD), prediction drift (PSI, KS), deployment AUROC/Brier/O:E/
+    calibration slope, and intersectional bias, synthesizing `SentinelStatus` (`stable`, `watch`,
+    `action_required`) and concrete `proposed_actions`. Strictly advisory: never automatically
+    retrains, recalibrates, or redeploys clinical models. Records `@glassbox` steps
+    `sentinel_covariate_shift`, `sentinel_prediction_and_calibration`, `intersectional_bias_audit`,
+    and `sentinel_governance_review` with deterministic `report_id` and `results_sha256`.
+  * **Governed Model Registry (`rustclinica_store::registry`):** versioned `ModelCard`s linked to
+    `experiment_id` and `results_sha256`, finite-state lifecycle (`draft -> validated -> approved ->
+    deployed -> retired`), mandatory human `GovernanceApproval` (`approver`, `role`, `rationale`)
+    for `approved` and `deployed`, append-only `audit_trail`, WASM-compatible stateless helpers
+    (`create_model_card`, `promote_model_card`), and atomic file-backed `ModelRegistry`
+    (`.rustclinica/registry`).
+  * **Interfaces:** facade `Study::{sentinel, sentinel_with}`, `SentinelMonitor`, and registry
+    re-exports; CLI `sentinel`, `sentinel-report` (with `--format`), `registry list | register |
+    promote`; REST `POST /api/v1/sentinel`, `/api/v1/sentinel/report`, `/api/v1/registry/card`,
+    `/api/v1/registry/promote`; WASM `analyze_sentinel`, `sentinel_markdown`,
+    `sentinel_table_export`, `registry_create_card`, `registry_promote_card`; **Sentinel &
+    Registry** web workspace.
+  * **Docs:** ADR 0022, tutorial 24, example `24_sentinel_registry`, CLI reference, interface
+    registry, architecture, README, and CI updates.
 * Visual Workflow Studio (Phase 2) — declarative clinical analysis DAGs compiled onto the unified
   RustClinica engine (`rustclinica_engine::workflow`, ADR 0021):
   * **Declarative DAG & presets:** serialisable `WorkflowSpec` (`WorkflowNode`, `WorkflowEdge`,
