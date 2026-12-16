@@ -824,8 +824,61 @@ pub fn imaging_table_export(report_json: &str, table: &str, format: &str) -> Str
     }
 }
 
+/// The synthetic Olink-like pregnancy cohort as `{omics_csv, clinical_csv}` JSON
+/// (`participants` × `proteins`, 3 plates; `null` plants no protein signal).
+#[wasm_bindgen]
+pub fn omics_sample_dataset(participants: u32, proteins: u32, null: bool) -> String {
+    let (omics_csv, clinical_csv) = rustclinica_engine::omics_sample_dataset(
+        participants.clamp(40, 2000) as usize,
+        proteins.clamp(5, 3000) as usize,
+        null,
+    );
+    serde_json::json!({ "omics_csv": omics_csv, "clinical_csv": clinical_csv }).to_string()
+}
+
+/// The default omics analysis of the synthetic cohort (`OmicsSpec`) as JSON.
+#[wasm_bindgen]
+pub fn omics_default_spec() -> String {
+    ok(&rustclinica_engine::OmicsSpec::sample())
+}
+
+/// Run the omics analysis; an empty `spec_json` uses the synthetic-cohort analysis.
+/// Returns an `OmicsReport` or `{"error"}`.
+#[wasm_bindgen]
+pub fn run_omics(omics_csv: &str, clinical_csv: &str, spec_json: &str) -> String {
+    let spec = match spec_from::<rustclinica_engine::OmicsSpec>(spec_json) {
+        Ok(s) => s.unwrap_or_else(rustclinica_engine::OmicsSpec::sample),
+        Err(e) => return e,
+    };
+    match rustclinica_engine::run_omics(omics_csv, clinical_csv, &spec) {
+        Ok(r) => ok(&r),
+        Err(e) => err(e.to_string()),
+    }
+}
+
+/// An omics report as Markdown.
+#[wasm_bindgen]
+pub fn omics_markdown(report_json: &str) -> String {
+    match serde_json::from_str::<rustclinica_engine::OmicsReport>(report_json) {
+        Ok(r) => rustclinica_engine::omics_report_markdown(&r),
+        Err(e) => err(format!("invalid omics report: {e}")),
+    }
+}
+
+/// Recompute the results hash of an omics report: `{intact, results_sha256, recomputed}`.
+#[wasm_bindgen]
+pub fn omics_check(report_json: &str) -> String {
+    match serde_json::from_str::<rustclinica_engine::OmicsReport>(report_json) {
+        Ok(r) => {
+            let h = rustclinica_engine::omics_hash(&r);
+            serde_json::json!({"intact": h == r.results_sha256, "results_sha256": r.results_sha256, "recomputed": h}).to_string()
+        }
+        Err(e) => err(format!("invalid omics report: {e}")),
+    }
+}
+
 /// Return one of the built-in Visual Workflow Studio presets (`clinical_prediction`,
-/// `governed_automl`, or `longitudinal_landmark`) as JSON, or `{"error"}`.
+/// `governed_automl`, `longitudinal_landmark` or `omics_biomarker`) as JSON, or `{"error"}`.
 #[wasm_bindgen]
 pub fn workflow_preset(name: &str) -> String {
     match rustclinica_engine::WorkflowSpec::preset(name) {

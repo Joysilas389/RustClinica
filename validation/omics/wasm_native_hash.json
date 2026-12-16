@@ -1,0 +1,77 @@
+{
+  "_comment": "One synthetic omics run whose results hash must be identical natively (crates/rustclinica-engine/src/omics.rs test) and in WebAssembly (apps/web/scripts/omics-hash-check.mjs). The hash covers engine_version, so update it on a version bump.",
+  "participants": 120,
+  "proteins": 40,
+  "spec": {
+    "format": "olink_long",
+    "id_column": "sample_id",
+    "link_by": "sample",
+    "strict_link": false,
+    "qc": {
+      "sample_max_missing": 0.2,
+      "sample_max_below_lod": 0.5,
+      "exclude_qc_warning": true,
+      "protein_max_missing": 0.2,
+      "protein_max_below_lod": 0.5,
+      "protein_min_sd": 1e-06,
+      "protein_max_mode_share": 0.95,
+      "pca_sd": 4.0,
+      "median_iqr_sd": 3.0
+    },
+    "normalise": {
+      "plate_centring": true,
+      "lod": {
+        "method": "keep"
+      },
+      "imputation": {
+        "method": "knn",
+        "k": 5
+      },
+      "unseen_plate": "centre_on_itself"
+    },
+    "association": {
+      "variable": "gdm",
+      "covariates": [
+        "age",
+        "bmi",
+        "parity"
+      ],
+      "direction": "outcome_on_protein",
+      "family": "logistic",
+      "standardise": true,
+      "plate_covariate": true,
+      "fdr": 0.05
+    },
+    "risk": {
+      "outcome": "gdm",
+      "clinical": [
+        "age",
+        "bmi",
+        "parity"
+      ],
+      "outer_folds": 3,
+      "inner_folds": 3,
+      "alphas": [
+        0.5,
+        1.0
+      ],
+      "n_lambda": 10,
+      "lambda_min_ratio": 0.01,
+      "normalise": {
+        "plate_centring": true,
+        "lod": {
+          "method": "keep"
+        },
+        "imputation": {
+          "method": "knn",
+          "k": 5
+        },
+        "unseen_plate": "centre_on_itself"
+      },
+      "penalise_clinical": false,
+      "bootstrap": 200,
+      "seed": 2026
+    }
+  },
+  "results_sha256": "247e492e1ac32106c1486e4ee34a75e87f7b95859713a585965ca41d73480849"
+}

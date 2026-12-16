@@ -23,4 +23,5 @@ rustclinica-store.workspace = true
 rustclinica-stats.workspace = true
 rustclinica-longitudinal.workspace = true
 rustclinica-imaging.workspace = true
+rustclinica-omics.workspace = true
 serde_json.workspace = true

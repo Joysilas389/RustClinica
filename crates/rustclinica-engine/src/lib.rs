@@ -16,6 +16,7 @@ pub mod imaging;
 pub mod landmark;
 pub mod longitudinal;
 pub mod mixed;
+pub mod omics;
 pub mod pipeline;
 pub mod power;
 pub mod sample;
@@ -47,6 +48,10 @@ pub use longitudinal::{
 pub use mixed::{
     analyze_mixed, analyze_mixed_source, mixed_hash, mixed_report_markdown, suggest_mixed,
     suggest_mixed_source, MixedReport,
+};
+pub use omics::{
+    omics_hash, omics_report_markdown, omics_sample_dataset, run_omics, OmicsFormat, OmicsReport,
+    OmicsSpec, OmicsStage, OMICS_SCHEMA_VERSION,
 };
 pub use pipeline::{
     inspect, inspect_source, run_pipeline, run_pipeline_source, verify_reproduction,

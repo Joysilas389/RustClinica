@@ -76,6 +76,8 @@ mod experiment;
 mod imaging_study;
 mod landmarks;
 mod model;
+#[path = "omics.rs"]
+mod omics_study;
 mod sentinel;
 mod statistics;
 mod study;
@@ -91,6 +93,7 @@ pub use experiment::{Comparison, Experiment};
 pub use imaging_study::ImagingStudy;
 pub use landmarks::{Landmarks, MixedModel};
 pub use model::Model;
+pub use omics_study::{OmicsRun, OmicsStudy};
 pub use rustclinica_bias::IntersectionalAudit;
 pub use rustclinica_engine::{
     validate_workflow, AutoMlObjective, AutoMlSpec, DriftLevel, NodeKind, NodeStatus, SearchPreset,
@@ -117,6 +120,7 @@ pub use rustclinica_glassbox as glassbox;
 pub use rustclinica_imaging as imaging;
 pub use rustclinica_longitudinal as longitudinal;
 pub use rustclinica_ml as ml;
+pub use rustclinica_omics as omics;
 pub use rustclinica_quality as quality;
 pub use rustclinica_stats as stats;
 pub use rustclinica_store as store;
@@ -185,10 +189,12 @@ pub mod prelude {
         create_model_card, promote_model_card, validate_workflow, Analysis, AutoMl,
         AutoMlObjective, AutoMlSpec, Comparison, DriftLevel, EarlyWarning, Experiment,
         GovernanceApproval, ImagingStudy, IntersectionalAudit, Landmarks, MixedModel, Model,
-        ModelCard, ModelStage, NodeKind, NodeStatus, SearchPreset, SentinelMonitor, SentinelSpec,
-        SentinelStatus, Statistics, Study, Subgroup, Timeline, Validation, Waveforms, WorkflowEdge,
-        WorkflowNode, WorkflowRun, WorkflowSpec, WorkflowValidation,
+        ModelCard, ModelStage, NodeKind, NodeStatus, OmicsRun, OmicsStudy, SearchPreset,
+        SentinelMonitor, SentinelSpec, SentinelStatus, Statistics, Study, Subgroup, Timeline,
+        Validation, Waveforms, WorkflowEdge, WorkflowNode, WorkflowRun, WorkflowSpec,
+        WorkflowValidation,
     };
+    pub use rustclinica_engine::{OmicsFormat, OmicsSpec};
     pub use rustclinica_imaging::{ClinicalImage, ImagingSpec, QcStatus, RoiBox};
     pub use rustclinica_longitudinal::landmark::{Censoring, EventSource, Summary, TimeOrigin};
     pub use rustclinica_longitudinal::timeline::{EventKind, LandmarkStatus, RangeFlag, TrackRole};
@@ -197,6 +203,9 @@ pub mod prelude {
         EwsSpec, LandmarkSpec, Risk, SignalKind, Spo2Scale, TimelineSpec, WaveformSpec,
     };
     pub use rustclinica_ml::Activation;
+    pub use rustclinica_omics::{
+        AssocSpec, Imputation, LinkBy, LodHandling, ModelKind, NormaliseSpec, QcSpec, RiskSpec,
+    };
     pub use rustclinica_quality::{ImplausibleAction, Severity};
     pub use rustclinica_stats::analysis::{
         AssociationMethod, CorrelationMethod, GroupMethod, PairedMethod,

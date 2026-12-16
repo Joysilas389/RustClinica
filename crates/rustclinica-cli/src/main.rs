@@ -16,7 +16,7 @@ use std::process::ExitCode;
 const USAGE: &str = "rustclinica — Rust-native clinical ML engine
 
 USAGE:
-  rustclinica sample [external|survival|diagnostic|signal|ward|monitor|inpatient|imaging]
+  rustclinica sample [external|survival|diagnostic|signal|ward|monitor|inpatient|imaging|omics|omics-clinical] [--null]
                                                        Print the synthetic sample dataset (CSV; `imaging` is JSON);
                                                        `external` prints a second hospital's cohort for validation,
                                                        `survival` a two-year follow-up cohort, `diagnostic`
@@ -27,6 +27,9 @@ USAGE:
                                                        (ECG, PPG, respiration at 125 Hz) with artefacts,
                                                        `inpatient` five-day courses of 300 inpatients,
                                                        `imaging` 24 synthetic 32x32 chest-radiograph phantoms
+                                                       `omics` an Olink-like long export (300 participants ×
+                                                       300 proteins, 3 plates) and `omics-clinical` its clinical
+                                                       table; --null plants no protein signal
   rustclinica inspect <data>                           Profile + quality report + suggested config (JSON)
   rustclinica config <data>                            Print a suggested pipeline config (JSON)
   rustclinica run <data> [config.json] [--save]        Run the pipeline, print the experiment record (JSON);
@@ -75,9 +78,19 @@ USAGE:
   rustclinica imaging <images.json> [spec.json]        Clinical imaging QC and radiomics extraction (JSON)
   rustclinica imaging-report <images.json> [spec.json] [--format F]
                                                        The same as Markdown, or the radiomics feature table in F
+  rustclinica omics <omics.csv> <clinical.csv> [spec.json]
+                                                       Proteomics: import, link, QC, normalisation, protein
+                                                       association and protein risk scores (JSON report);
+                                                       without spec.json, the synthetic-cohort analysis
+  rustclinica omics-qc | omics-assoc | omics-risk <omics.csv> <clinical.csv> [spec.json]
+                                                       The same, stopping after QC and normalisation, or
+                                                       running only association testing or only risk scores
+  rustclinica omics-report <omics.csv> <clinical.csv> [spec.json]
+                                                       The full omics report as Markdown
+  rustclinica omics-spec                               Print the default omics spec (JSON) to edit
   rustclinica workflow-preset [NAME]                   Print a built-in Visual Workflow Studio DAG preset (JSON):
                                                        clinical_prediction (default), governed_automl,
-                                                       or longitudinal_landmark
+                                                       longitudinal_landmark or omics_biomarker
   rustclinica workflow-validate <spec.json>            Validate a workflow DAG (JSON): cycles and clinical ordering
   rustclinica workflow-run <data> [spec.json] [--preset NAME]
                                                        Execute a clinical workflow DAG on <data> (JSON);
@@ -414,6 +427,55 @@ fn run(args: &[String]) -> Result<String, String> {
             Ok(rustclinica_engine::sample::generate_inpatient()
                 .trim_end()
                 .to_string())
+        }
+        Some("sample")
+            if (2..=3).contains(&args.len())
+                && (args[1] == "omics" || args[1] == "omics-clinical")
+                && args.get(2).map_or(true, |a| a == "--null") =>
+        {
+            let null = args.get(2).is_some();
+            let (omics, clinical) = rustclinica_engine::omics_sample_dataset(300, 300, null);
+            Ok(if args[1] == "omics" { omics } else { clinical }
+                .trim_end()
+                .to_string())
+        }
+        Some("omics-spec") if args.len() == 1 => s(&rustclinica_engine::OmicsSpec::sample()),
+        Some(cmd @ ("omics" | "omics-qc" | "omics-assoc" | "omics-risk" | "omics-report"))
+            if (3..=4).contains(&args.len()) =>
+        {
+            let omics = read(&args[1])?;
+            let clinical = read(&args[2])?;
+            let spec: rustclinica_engine::OmicsSpec = match args.get(3) {
+                Some(p) => read_spec(p)?,
+                None => rustclinica_engine::OmicsSpec::sample(),
+            };
+            let stage = match cmd {
+                "omics-qc" => rustclinica_engine::OmicsStage::Qc,
+                "omics-assoc" => rustclinica_engine::OmicsStage::Association,
+                "omics-risk" => rustclinica_engine::OmicsStage::Risk,
+                _ => rustclinica_engine::OmicsStage::All,
+            };
+            let r = rustclinica_engine::run_omics(&omics, &clinical, &spec.for_stage(stage))
+                .map_err(|e| e.to_string())?;
+            for st in &r.trace.steps {
+                for w in &st.warnings {
+                    eprintln!("{}: {w}", st.title);
+                }
+            }
+            eprintln!(
+                "report {}  results {}  samples {} → {} after QC, proteins {} → {}",
+                &r.report_id[..12],
+                &r.results_sha256[..12],
+                r.samples_imported,
+                r.qc.kept_samples.len(),
+                r.proteins_imported,
+                r.qc.kept_proteins.len(),
+            );
+            if cmd == "omics-report" {
+                Ok(rustclinica_engine::omics_report_markdown(&r))
+            } else {
+                s(&r)
+            }
         }
         Some("sample") if args.len() == 2 && args[1] == "imaging" => {
             Ok(rustclinica_engine::imaging_sample_dataset()

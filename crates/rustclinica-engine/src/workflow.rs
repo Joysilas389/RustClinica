@@ -18,6 +18,15 @@ use crate::statistics::{analyze_source, default_statistics_config};
 use rustclinica_core::hash::sha256_hex;
 use rustclinica_core::{Error, Result, ENGINE_VERSION};
 use rustclinica_glassbox::{Implementation, StepBuilder, StepRecord, Trace};
+use rustclinica_omics::assoc::{associate, AssocSpec};
+use rustclinica_omics::data::{
+    import_olink_long, import_wide, link_clinical, LinkBy, Linked, OlinkColumns, OmicsDataset,
+    Scale, WideColumns,
+};
+use rustclinica_omics::normalise::{normalise, plate_diagnostics, NormaliseSpec};
+use rustclinica_omics::qc::{run_qc, QcSpec};
+use rustclinica_omics::risk::{risk_scores, ModelKind, RiskSpec};
+use rustclinica_omics::sample::{synthetic_cohort, SyntheticSpec};
 use rustclinica_quality::Severity;
 use rustclinica_stats::analysis::{AnalysisOutput, AnalysisSpec};
 use rustclinica_stats::table_one::{render_grid, TableFormat};
@@ -55,6 +64,16 @@ pub enum NodeKind {
     AutoMl,
     /// Subgroup fairness screening on an upstream trained model's held-out predictions.
     FairnessAudit,
+    /// Import an omics export (or the synthetic cohort) and link it to the clinical table.
+    OmicsImport,
+    /// Sample and protein quality control of the upstream omics data.
+    OmicsQc,
+    /// Normalisation of the upstream omics data (fitted transformers).
+    OmicsNormalise,
+    /// Protein-by-protein association testing with false discovery rate control.
+    OmicsAssociation,
+    /// Protein risk scores by nested cross-validation (clinical vs proteins vs combined).
+    OmicsRiskScore,
 }
 
 impl NodeKind {
@@ -68,6 +87,11 @@ impl NodeKind {
             NodeKind::TrainEvaluate => "Train & evaluate",
             NodeKind::AutoMl => "Clinical AutoML",
             NodeKind::FairnessAudit => "Fairness audit",
+            NodeKind::OmicsImport => "Omics import",
+            NodeKind::OmicsQc => "Omics QC",
+            NodeKind::OmicsNormalise => "Omics normalisation",
+            NodeKind::OmicsAssociation => "Protein association",
+            NodeKind::OmicsRiskScore => "Protein risk score",
         }
     }
 }
@@ -151,6 +175,7 @@ impl WorkflowSpec {
             "clinical_prediction",
             "governed_automl",
             "longitudinal_landmark",
+            "omics_biomarker",
         ]
     }
 
@@ -329,6 +354,91 @@ impl WorkflowSpec {
                     },
                 ],
             }),
+            "omics_biomarker" => {
+                let node = |id: &str,
+                            label: &str,
+                            kind: NodeKind,
+                            x: f64,
+                            y: f64,
+                            params: serde_json::Value| WorkflowNode {
+                    id: id.into(),
+                    label: label.into(),
+                    kind,
+                    x,
+                    y,
+                    params,
+                };
+                let edge = |from: &str, to: &str, label: &str| WorkflowEdge {
+                    from: from.into(),
+                    to: to.into(),
+                    label: Some(label.into()),
+                };
+                Ok(WorkflowSpec {
+                    name: "Omics biomarker discovery and risk score".into(),
+                    description: "Import a plasma proteomics cohort (synthetic Olink-like data), \
+                        run sample and protein QC, normalise, test each protein against GDM \
+                        with false discovery rate control, and compare clinical, protein and \
+                        combined risk scores by nested cross-validation."
+                        .into(),
+                    nodes: vec![
+                        node(
+                            "data",
+                            "Clinical table",
+                            NodeKind::DataSource,
+                            40.0,
+                            155.0,
+                            serde_json::json!({}),
+                        ),
+                        node(
+                            "import",
+                            "Omics import",
+                            NodeKind::OmicsImport,
+                            230.0,
+                            155.0,
+                            serde_json::json!({"sample": {"participants": 300, "proteins": 200}}),
+                        ),
+                        node(
+                            "qc",
+                            "Omics QC",
+                            NodeKind::OmicsQc,
+                            420.0,
+                            155.0,
+                            serde_json::json!({}),
+                        ),
+                        node(
+                            "normalise",
+                            "Normalisation",
+                            NodeKind::OmicsNormalise,
+                            610.0,
+                            80.0,
+                            serde_json::json!({}),
+                        ),
+                        node(
+                            "assoc",
+                            "Protein association",
+                            NodeKind::OmicsAssociation,
+                            800.0,
+                            80.0,
+                            serde_json::json!({"variable": "gdm", "family": "logistic", "covariates": ["age", "bmi", "parity"]}),
+                        ),
+                        node(
+                            "risk",
+                            "Protein risk score",
+                            NodeKind::OmicsRiskScore,
+                            610.0,
+                            235.0,
+                            serde_json::json!({"outcome": "gdm", "clinical": ["age", "bmi", "parity"], "alphas": [1.0], "bootstrap": 500}),
+                        ),
+                    ],
+                    edges: vec![
+                        edge("data", "import", "clinical table"),
+                        edge("import", "qc", "linked omics"),
+                        edge("qc", "normalise", "QC-passed"),
+                        edge("normalise", "assoc", "normalised"),
+                        edge("qc", "risk", "QC-passed"),
+                    ],
+                })
+            }
             _ => Err(format!(
                 "unknown workflow preset '{name}': expected one of {}",
                 Self::presets().join(", ")
@@ -588,6 +698,21 @@ pub fn validate_workflow(spec: &WorkflowSpec) -> WorkflowValidation {
                 ));
             }
         }
+        if matches!(
+            kind,
+            NodeKind::OmicsQc
+                | NodeKind::OmicsNormalise
+                | NodeKind::OmicsAssociation
+                | NodeKind::OmicsRiskScore
+        ) && !anc
+            .iter()
+            .any(|a| node_kind.get(a) == Some(&NodeKind::OmicsImport))
+        {
+            errors.push(format!(
+                "{} node '{id}' requires an upstream OmicsImport node",
+                kind.label()
+            ));
+        }
         if kind != NodeKind::DataSource && in_degree.get(id).copied().unwrap_or(0) == 0 {
             warnings.push(format!(
                 "node '{id}' ({}) has no incoming edges; it will read the root dataset directly",
@@ -672,6 +797,80 @@ fn validate_workflow_graph(spec: &WorkflowSpec) -> Result<(WorkflowValidation, S
 struct NodeArtifact {
     derived_csv: Option<String>,
     experiment: Option<Box<ExperimentRecord>>,
+    omics: Option<Box<OmicsState>>,
+}
+
+/// Omics data flowing along workflow edges.
+#[derive(Clone)]
+struct OmicsState {
+    /// Linked omics and clinical data (after QC when an upstream QC node ran).
+    linked: Linked,
+    /// Normalised omics (when an upstream normalisation node ran) and its spec.
+    normalised: Option<OmicsDataset>,
+    normalise: NormaliseSpec,
+}
+
+/// The nearest upstream omics state.
+fn find_upstream_omics<'a>(
+    node_id: &str,
+    parents: &BTreeMap<String, Vec<String>>,
+    artifacts: &'a BTreeMap<String, NodeArtifact>,
+) -> Option<&'a OmicsState> {
+    let mut visited = BTreeSet::new();
+    let mut q = VecDeque::new();
+    if let Some(ps) = parents.get(node_id) {
+        for p in ps {
+            if visited.insert(p.clone()) {
+                q.push_back(p.clone());
+            }
+        }
+    }
+    while let Some(cur) = q.pop_front() {
+        if let Some(st) = artifacts.get(&cur).and_then(|a| a.omics.as_deref()) {
+            return Some(st);
+        }
+        if let Some(ps) = parents.get(&cur) {
+            for p in ps {
+                if visited.insert(p.clone()) {
+                    q.push_back(p.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn node_params<T: serde::de::DeserializeOwned + Default>(node: &WorkflowNode) -> Result<T> {
+    if node.params.is_null() || node.params.as_object().is_some_and(|o| o.is_empty()) {
+        return Ok(T::default());
+    }
+    serde_json::from_value(node.params.clone())
+        .map_err(|e| Error::Config(format!("node '{}': invalid parameters: {e}", node.id)))
+}
+
+fn omics_result(
+    node: &WorkflowNode,
+    summary: String,
+    metrics: Vec<MetricPair>,
+    warnings: Vec<String>,
+    state: Option<OmicsState>,
+) -> (WorkflowNodeResult, NodeArtifact) {
+    (
+        WorkflowNodeResult {
+            id: node.id.clone(),
+            label: node.label.clone(),
+            kind: node.kind,
+            status: node_status_from_warnings(&warnings),
+            summary,
+            metrics,
+            warnings,
+        },
+        NodeArtifact {
+            derived_csv: None,
+            experiment: None,
+            omics: state.map(Box::new),
+        },
+    )
 }
 
 /// Find direct parents of each node from the workflow edges.
@@ -832,6 +1031,7 @@ fn execute_workflow_nodes(
                     NodeArtifact {
                         derived_csv: None,
                         experiment: None,
+                        omics: None,
                     },
                 )
             }
@@ -879,6 +1079,7 @@ fn execute_workflow_nodes(
                     NodeArtifact {
                         derived_csv: None,
                         experiment: None,
+                        omics: None,
                     },
                 )
             }
@@ -924,6 +1125,7 @@ fn execute_workflow_nodes(
                     NodeArtifact {
                         derived_csv: None,
                         experiment: None,
+                        omics: None,
                     },
                 )
             }
@@ -981,6 +1183,7 @@ fn execute_workflow_nodes(
                     NodeArtifact {
                         derived_csv: Some(landmark_csv),
                         experiment: None,
+                        omics: None,
                     },
                 )
             }
@@ -1053,6 +1256,7 @@ fn execute_workflow_nodes(
                     NodeArtifact {
                         derived_csv: None,
                         experiment: Some(Box::new(rec)),
+                        omics: None,
                     },
                 )
             }
@@ -1129,8 +1333,247 @@ fn execute_workflow_nodes(
                     NodeArtifact {
                         derived_csv: None,
                         experiment: None,
+                        omics: None,
                     },
                 )
+            }
+            NodeKind::OmicsImport => {
+                // Parameters: {"sample": {"participants", "proteins", "null"}} for the synthetic
+                // cohort, or {"omics_csv", "format": "olink_long" | "wide", "id_column",
+                // "link_by"} with the clinical table from the root (or upstream) data.
+                let p = &node.params;
+                let mut warnings = vec![];
+                let (omics, clinical) = if let Some(sp) = p.get("sample") {
+                    let get =
+                        |k: &str, d: u64| sp.get(k).and_then(|v| v.as_u64()).unwrap_or(d) as usize;
+                    let c = synthetic_cohort(&SyntheticSpec {
+                        participants: get("participants", 300),
+                        proteins: get("proteins", 200),
+                        null: sp.get("null").and_then(|v| v.as_bool()).unwrap_or(false),
+                        ..Default::default()
+                    });
+                    warnings.push("Synthetic omics cohort and its clinical table were used; the root dataset is not linked.".into());
+                    (c.omics, c.clinical)
+                } else {
+                    let csv = p.get("omics_csv").and_then(|v| v.as_str()).ok_or_else(|| {
+                        Error::Config(format!(
+                            "OmicsImport node '{}' needs \"omics_csv\" or \"sample\" parameters",
+                            node.id
+                        ))
+                    })?;
+                    let (od, _) = rustclinica_data::ingest::read_csv(csv, &Default::default())?;
+                    let id_col = p
+                        .get("id_column")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("sample_id");
+                    let (o, _) = match p
+                        .get("format")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("olink_long")
+                    {
+                        "wide" => import_wide(
+                            &od,
+                            &WideColumns {
+                                sample_id: id_col.into(),
+                                features: vec![],
+                                plate: od.index_of("plate").ok().map(|_| "plate".into()),
+                                participant: None,
+                                timepoint: None,
+                                metadata: vec![],
+                                scale: Scale::Log2,
+                            },
+                        ),
+                        _ => import_olink_long(&od, &OlinkColumns::detect(&od)),
+                    }
+                    .map_err(Error::Config)?;
+                    let (ds, _) = eff_src.load()?;
+                    (o, ds)
+                };
+                let id_col = p
+                    .get("id_column")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("sample_id");
+                let by = match p.get("link_by").and_then(|v| v.as_str()) {
+                    Some("participant") => LinkBy::Participant,
+                    _ => LinkBy::Sample,
+                };
+                let (linked, step_rec) =
+                    link_clinical(&omics, &clinical, id_col, by, false).map_err(Error::Config)?;
+                warnings.extend(step_rec.warnings);
+                let summary = format!(
+                    "Imported {} samples × {} proteins; {} linked to the clinical table",
+                    omics.n_samples(),
+                    omics.n_features(),
+                    linked.omics.n_samples()
+                );
+                let metrics = vec![
+                    MetricPair::new("samples", omics.n_samples().to_string()),
+                    MetricPair::new("proteins", omics.n_features().to_string()),
+                    MetricPair::new("linked", linked.omics.n_samples().to_string()),
+                    MetricPair::new("unmatched_omics", linked.unmatched_omics.len().to_string()),
+                ];
+                omics_result(
+                    node,
+                    summary,
+                    metrics,
+                    warnings,
+                    Some(OmicsState {
+                        linked,
+                        normalised: None,
+                        normalise: NormaliseSpec::default(),
+                    }),
+                )
+            }
+            NodeKind::OmicsQc
+            | NodeKind::OmicsNormalise
+            | NodeKind::OmicsAssociation
+            | NodeKind::OmicsRiskScore => {
+                let st = find_upstream_omics(id, &parents, &artifacts).ok_or_else(|| {
+                    Error::Config(format!(
+                        "{} node '{}' requires an upstream OmicsImport node",
+                        node.kind.label(),
+                        node.id
+                    ))
+                })?;
+                match node.kind {
+                    NodeKind::OmicsQc => {
+                        let qspec: QcSpec = node_params(node)?;
+                        let (qc, rec) = run_qc(&st.linked.omics, &qspec).map_err(Error::Config)?;
+                        let linked = Linked {
+                            omics: qc.apply(&st.linked.omics),
+                            clinical: st.linked.clinical.take_rows(&qc.kept_samples),
+                            ..st.linked.clone()
+                        };
+                        let summary = format!(
+                            "Kept {} of {} samples and {} of {} proteins",
+                            qc.kept_samples.len(),
+                            qc.samples.len(),
+                            qc.kept_proteins.len(),
+                            qc.proteins.len()
+                        );
+                        let mut metrics = vec![
+                            MetricPair::new("samples_kept", qc.kept_samples.len().to_string()),
+                            MetricPair::new("proteins_kept", qc.kept_proteins.len().to_string()),
+                        ];
+                        for (k, v) in &qc.summary {
+                            metrics.push(MetricPair::new(k, v.to_string()));
+                        }
+                        omics_result(
+                            node,
+                            summary,
+                            metrics,
+                            rec.warnings,
+                            Some(OmicsState {
+                                linked,
+                                normalised: None,
+                                normalise: st.normalise.clone(),
+                            }),
+                        )
+                    }
+                    NodeKind::OmicsNormalise => {
+                        let nspec: NormaliseSpec = node_params(node)?;
+                        let before = plate_diagnostics(&st.linked.omics);
+                        let (o, _, rec) =
+                            normalise(&st.linked.omics, &nspec).map_err(Error::Config)?;
+                        let after = plate_diagnostics(&o);
+                        let summary = format!(
+                            "Normalised {} samples × {} proteins; median plate R² {:.3} → {:.3}",
+                            o.n_samples(),
+                            o.n_features(),
+                            before.median_r_squared,
+                            after.median_r_squared
+                        );
+                        let metrics = vec![
+                            MetricPair::new(
+                                "plate_r2_before",
+                                format!("{:.3}", before.median_r_squared),
+                            ),
+                            MetricPair::new(
+                                "plate_r2_after",
+                                format!("{:.3}", after.median_r_squared),
+                            ),
+                        ];
+                        omics_result(
+                            node,
+                            summary,
+                            metrics,
+                            rec.warnings,
+                            Some(OmicsState {
+                                linked: st.linked.clone(),
+                                normalised: Some(o),
+                                normalise: nspec,
+                            }),
+                        )
+                    }
+                    NodeKind::OmicsAssociation => {
+                        let aspec: AssocSpec = serde_json::from_value(node.params.clone()).map_err(|e| {
+                            Error::Config(format!("node '{}': association parameters need at least \"variable\": {e}", node.id))
+                        })?;
+                        let l = Linked {
+                            omics: st
+                                .normalised
+                                .clone()
+                                .unwrap_or_else(|| st.linked.omics.clone()),
+                            ..st.linked.clone()
+                        };
+                        let (r, rec) = associate(&l, &aspec).map_err(Error::Config)?;
+                        let summary = format!(
+                            "{} proteins tested against {}: {} significant at FDR {}, λ = {:.2}",
+                            r.n_tested, aspec.variable, r.n_significant_fdr, aspec.fdr, r.inflation
+                        );
+                        let metrics = vec![
+                            MetricPair::new("tested", r.n_tested.to_string()),
+                            MetricPair::new("significant_fdr", r.n_significant_fdr.to_string()),
+                            MetricPair::new(
+                                "significant_bonferroni",
+                                r.n_significant_bonferroni.to_string(),
+                            ),
+                            MetricPair::new("inflation", format!("{:.3}", r.inflation)),
+                        ];
+                        omics_result(node, summary, metrics, rec.warnings, None)
+                    }
+                    _ => {
+                        let mut rspec: RiskSpec = serde_json::from_value(node.params.clone())
+                            .map_err(|e| {
+                                Error::Config(format!(
+                                    "node '{}': invalid risk-score parameters: {e}",
+                                    node.id
+                                ))
+                            })?;
+                        if node.params.get("normalise").is_none() {
+                            rspec.normalise = st.normalise.clone();
+                        }
+                        let (r, rec) = risk_scores(&st.linked, &rspec).map_err(Error::Config)?;
+                        let auc = |k: ModelKind| {
+                            r.performance
+                                .iter()
+                                .find(|p| p.kind == k)
+                                .map_or(f64::NAN, |p| p.auroc)
+                        };
+                        let d = &r.comparisons[0];
+                        let summary = format!(
+                            "AUROC clinical {:.3}, proteins {:.3}, combined {:.3}; combined − clinical {:+.3} (bootstrap 95% CI {:.3} to {:.3})",
+                            auc(ModelKind::Clinical), auc(ModelKind::Proteins), auc(ModelKind::Combined),
+                            d.difference, d.bootstrap_ci.0, d.bootstrap_ci.1
+                        );
+                        let metrics = vec![
+                            MetricPair::new(
+                                "auroc_clinical",
+                                format!("{:.3}", auc(ModelKind::Clinical)),
+                            ),
+                            MetricPair::new(
+                                "auroc_proteins",
+                                format!("{:.3}", auc(ModelKind::Proteins)),
+                            ),
+                            MetricPair::new(
+                                "auroc_combined",
+                                format!("{:.3}", auc(ModelKind::Combined)),
+                            ),
+                            MetricPair::new("delta_auroc", format!("{:+.3}", d.difference)),
+                        ];
+                        omics_result(node, summary, metrics, rec.warnings, None)
+                    }
+                }
             }
             NodeKind::FairnessAudit => {
                 let rec = find_upstream_experiment(id, &parents, &artifacts).ok_or_else(|| {
@@ -1210,6 +1653,7 @@ fn execute_workflow_nodes(
                     NodeArtifact {
                         derived_csv: None,
                         experiment: None,
+                        omics: None,
                     },
                 )
             }
@@ -1598,5 +2042,41 @@ mod tests {
             .metrics
             .iter()
             .any(|m| m.key == "split" && m.value.contains("patient-grouped")));
+    }
+
+    #[test]
+    fn omics_biomarker_preset_runs_and_requires_an_import() {
+        let (_, clinical) = crate::omics::omics_sample_dataset(40, 5, false);
+        let spec = WorkflowSpec::preset("omics_biomarker").unwrap();
+        let rep = run_workflow_csv(&clinical, &spec).unwrap();
+        assert_eq!(rep.result.nodes.len(), 6);
+        let risk = rep
+            .result
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::OmicsRiskScore)
+            .expect("risk node");
+        assert!(risk.metrics.iter().any(|m| m.key == "auroc_combined"));
+        let assoc = rep
+            .result
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::OmicsAssociation)
+            .unwrap();
+        assert!(assoc
+            .metrics
+            .iter()
+            .any(|m| m.key == "tested" && m.value != "0"));
+        // An omics node without an upstream import is rejected.
+        let mut bad = spec.clone();
+        bad.edges.retain(|e| e.to != "qc");
+        bad.edges.push(WorkflowEdge {
+            from: "data".into(),
+            to: "qc".into(),
+            label: None,
+        });
+        let v = validate_workflow(&bad);
+        assert!(!v.valid);
+        assert!(v.errors.iter().any(|e| e.contains("OmicsImport")));
     }
 }

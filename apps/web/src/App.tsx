@@ -18,6 +18,7 @@ import Waveforms from './app/workspaces/Waveforms';
 import Landmarks from './app/workspaces/Landmarks';
 import Timeline from './app/workspaces/Timeline';
 import Imaging from './app/workspaces/Imaging';
+import Omics from './app/workspaces/Omics';
 import Workflow from './app/workspaces/Workflow';
 import Sentinel from './app/workspaces/Sentinel';
 import GlassBox from './app/workspaces/GlassBox';
@@ -50,6 +51,7 @@ export default function App() {
             <Route path="landmarks" element={<Landmarks />} />
             <Route path="timeline" element={<Timeline />} />
             <Route path="imaging" element={<Imaging />} />
+            <Route path="omics" element={<Omics />} />
             <Route path="glassbox" element={<GlassBox />} />
             <Route path="experiments" element={<Experiments />} />
             <Route path="roadmap" element={<Roadmap />} />

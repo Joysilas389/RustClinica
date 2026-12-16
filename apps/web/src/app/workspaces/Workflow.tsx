@@ -19,7 +19,7 @@ import type {
 // Visual Workflow Studio (ADR 0021): declarative clinical analysis DAGs validated and
 // executed on the single RustClinica engine via WASM with full GlassBox provenance.
 
-type PresetId = 'clinical_prediction' | 'governed_automl' | 'longitudinal_landmark';
+type PresetId = 'clinical_prediction' | 'governed_automl' | 'longitudinal_landmark' | 'omics_biomarker';
 type TabId = 'dag' | 'stages' | 'export' | 'trace';
 
 const PRESET_OPTIONS: { id: PresetId; label: string; sampleHint: string }[] = [
@@ -38,6 +38,11 @@ const PRESET_OPTIONS: { id: PresetId; label: string; sampleHint: string }[] = [
     label: 'Longitudinal landmark prediction',
     sampleHint: 'Works with the synthetic inpatient longitudinal cohort',
   },
+  {
+    id: 'omics_biomarker',
+    label: 'Proteomics biomarker discovery',
+    sampleHint: 'Generates its own synthetic proteomics cohort; the loaded dataset is not linked',
+  },
 ];
 
 const KIND_LABELS: Record<NodeKind, string> = {
@@ -48,6 +53,11 @@ const KIND_LABELS: Record<NodeKind, string> = {
   train_evaluate: 'Train & evaluate',
   auto_ml: 'Clinical AutoML',
   fairness_audit: 'Fairness audit',
+  omics_import: 'Omics import',
+  omics_qc: 'Omics QC',
+  omics_normalise: 'Omics normalisation',
+  omics_association: 'Protein association',
+  omics_risk_score: 'Protein risk score',
 };
 
 const STATUS_BADGE: Record<NodeStatus | 'idle', { label: string; cls: string }> = {

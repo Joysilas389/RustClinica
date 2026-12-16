@@ -36,6 +36,11 @@
 //! | POST | `/api/v1/automl/report` | same | the report as Markdown (`text/markdown`) |
 //! | POST | `/api/v1/imaging` | `{images, spec?}` | `ImagingReport`: clinical imaging QC and IBSI-inspired radiomics feature extraction |
 //! | POST | `/api/v1/imaging/report` | same | the report as Markdown (`text/markdown`) |
+//! | POST | `/api/v1/omics` | `{omics_csv, clinical_csv, spec?}` | `OmicsReport`: proteomics import, linking, QC, normalisation, protein association and protein risk scores (the synthetic-cohort analysis when `spec` is omitted) |
+//! | POST | `/api/v1/omics/qc` | same | `OmicsReport` stopping after QC and normalisation |
+//! | POST | `/api/v1/omics/assoc` | same | `OmicsReport` with association testing only |
+//! | POST | `/api/v1/omics/risk` | same | `OmicsReport` with risk scores only |
+//! | POST | `/api/v1/omics/report` | same | the full report as Markdown (`text/markdown`) |
 //! | POST | `/api/v1/workflow/validate` | `WorkflowSpec` | `WorkflowValidation`: DAG cycle detection and clinical ordering validation |
 //! | POST | `/api/v1/workflow/run` | `{csv \| parquet_base64, spec?, preset?}` | `WorkflowReport`: executed clinical workflow DAG with per-node metrics and GlassBox trace |
 //! | POST | `/api/v1/workflow/report` | same | the report as Markdown (`text/markdown`) |
@@ -695,6 +700,73 @@ async fn imaging_report_handler(Json(req): Json<ImagingRequest>) -> Result<Respo
 }
 
 #[derive(Deserialize)]
+struct OmicsRequest {
+    omics_csv: String,
+    clinical_csv: String,
+    #[serde(default)]
+    spec: Option<rustclinica_engine::OmicsSpec>,
+}
+
+fn run_omics_request(
+    req: OmicsRequest,
+    stage: rustclinica_engine::OmicsStage,
+) -> Result<rustclinica_engine::OmicsReport, ApiError> {
+    let spec = req
+        .spec
+        .unwrap_or_else(rustclinica_engine::OmicsSpec::sample)
+        .for_stage(stage);
+    rustclinica_engine::run_omics(&req.omics_csv, &req.clinical_csv, &spec).map_err(unprocessable)
+}
+
+async fn omics_stage(
+    req: OmicsRequest,
+    stage: rustclinica_engine::OmicsStage,
+) -> Result<Json<rustclinica_engine::OmicsReport>, ApiError> {
+    blocking(move || run_omics_request(req, stage).map(Json)).await
+}
+
+/// Proteomics analysis: everything the spec configures.
+async fn omics_handler(
+    Json(req): Json<OmicsRequest>,
+) -> Result<Json<rustclinica_engine::OmicsReport>, ApiError> {
+    omics_stage(req, rustclinica_engine::OmicsStage::All).await
+}
+
+/// Proteomics analysis stopping after QC and normalisation.
+async fn omics_qc_handler(
+    Json(req): Json<OmicsRequest>,
+) -> Result<Json<rustclinica_engine::OmicsReport>, ApiError> {
+    omics_stage(req, rustclinica_engine::OmicsStage::Qc).await
+}
+
+/// Proteomics analysis with association testing only.
+async fn omics_assoc_handler(
+    Json(req): Json<OmicsRequest>,
+) -> Result<Json<rustclinica_engine::OmicsReport>, ApiError> {
+    omics_stage(req, rustclinica_engine::OmicsStage::Association).await
+}
+
+/// Proteomics analysis with risk scores only.
+async fn omics_risk_handler(
+    Json(req): Json<OmicsRequest>,
+) -> Result<Json<rustclinica_engine::OmicsReport>, ApiError> {
+    omics_stage(req, rustclinica_engine::OmicsStage::Risk).await
+}
+
+/// The full proteomics report as Markdown (text/markdown).
+async fn omics_report_handler(Json(req): Json<OmicsRequest>) -> Result<Response, ApiError> {
+    blocking(move || {
+        let r = run_omics_request(req, rustclinica_engine::OmicsStage::All)?;
+        Ok((
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+            rustclinica_engine::omics_report_markdown(&r),
+        )
+            .into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
 struct WorkflowRunRequest {
     csv: Option<String>,
     parquet_base64: Option<String>,
@@ -1131,6 +1203,11 @@ pub fn app_with(cfg: ApiConfig) -> Router {
         .route("/api/v1/automl/report", post(automl_report_handler))
         .route("/api/v1/imaging", post(imaging_handler))
         .route("/api/v1/imaging/report", post(imaging_report_handler))
+        .route("/api/v1/omics", post(omics_handler))
+        .route("/api/v1/omics/qc", post(omics_qc_handler))
+        .route("/api/v1/omics/assoc", post(omics_assoc_handler))
+        .route("/api/v1/omics/risk", post(omics_risk_handler))
+        .route("/api/v1/omics/report", post(omics_report_handler))
         .route("/api/v1/workflow/validate", post(workflow_validate_handler))
         .route("/api/v1/workflow/run", post(workflow_run_handler))
         .route("/api/v1/workflow/report", post(workflow_report_handler))
