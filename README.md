@@ -145,6 +145,7 @@ crates/
   rustclinica-stats           Statistical Studio: tests, Table 1, regression, mixed models, survival, diagnostic accuracy, agreement, sample size and power, signal processing, plans, exports
   rustclinica-longitudinal    Longitudinal intelligence: NEWS2 and qSOFA, vital-sign trajectories, monitoring audit, signal quality and waveform features, landmark datasets, single-patient clinical timelines
   rustclinica-imaging         Clinical imaging: 2D image QC (SNR, CNR, clipping, Laplacian sharpness), IBSI-inspired first-order and 4-orientation GLCM radiomics, synthetic phantoms, radiomics CSV bridge
+  rustclinica-omics           Proteomics and omics: Olink, SomaScan and wide import, clinical linking, synthetic Olink-like cohort (QC, normalisation, association and risk scores in progress)
 apps/web                      React + TypeScript + Bootstrap 5 frontend
 examples/data                 Synthetic sample dataset (documented, no real patients)
 docs/                         Documentation book (docs/book), architecture report, ADRs, interface registry

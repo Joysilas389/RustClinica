@@ -274,6 +274,20 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     `imaging_markdown(report_json)`, `imaging_table_export(report_json, "qc" | "features", format)`.
   * Facade: `ImagingStudy::{from_json, from_json_with, report, result, radiomics_csv, study,
     markdown, qc_table, features_table}`, `imaging_sample_dataset`, `rustclinica::imaging`.
+* **Omics** (`rustclinica-omics`, ADR 0023):
+  * Data model: `OmicsDataset {platform: olink | soma_scan | generic, scale: log2 | raw, samples:
+    [SampleMeta {sample_id, participant_id, plate?, timepoint?}], features: [FeatureMeta {id,
+    uniprot?, assay?, panel?, lod_by_plate}], values (row-major, null = missing), below_lod,
+    qc_warning}` with `validate`, `subset`, `to_wide_csv`.
+  * Import: `import_olink_long(dataset, OlinkColumns)` (defaults `SampleID, OlinkID, NPX, UniProt,
+    Assay, Panel, PlateID, QC_Warning, LOD`; `OlinkColumns::detect`), `import_somascan_tidy` and
+    `import_wide` (`WideColumns {sample_id, features (empty = auto), plate?, participant?,
+    timepoint?, metadata, scale}`); `link_clinical(omics, clinical, id_column, LinkBy::{Sample,
+    Participant}, strict) -> Linked {omics, clinical, id_column, unmatched_omics,
+    unmatched_clinical}`. GlassBox step ids `omics_import`, `omics_link`, stage `omics`.
+  * Synthetic data: `sample::{synthetic_cohort(SyntheticSpec), SyntheticCohort {omics, clinical,
+    truth}, Truth {signal, bad_samples, low_detection, plate_offsets, intercept}}` with
+    `olink_long_csv` and `clinical_csv`.
 * **Visual Workflow Studio** (`rustclinica_engine::workflow`, ADR 0021):
   * `NodeKind: data_source | data_quality | table_one | landmarks | train_evaluate | auto_ml |
     fairness_audit`; `NodeStatus: succeeded | warning | skipped | failed`; `WorkflowNode {id,
