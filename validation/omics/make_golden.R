@@ -30,3 +30,20 @@ qc <- list(
 )
 write_json(qc, file.path(dir, "qc.json"), digits = NA, auto_unbox = TRUE, pretty = TRUE)
 cat("wrote", file.path(dir, "qc.json"), "\n")
+
+# ---- Normalisation: plate median centring, half-minimum imputation, plate R² ----
+plate <- factor(fx$plate)
+centred <- apply(X, 2, function(v) {
+  pm <- ave(v, plate, FUN = function(u) median(u, na.rm = TRUE))
+  v - pm + median(v, na.rm = TRUE)
+})
+halfmin <- apply(X, 2, function(v) { v[is.na(v)] <- min(v, na.rm = TRUE) - 1; v })
+r2 <- apply(X, 2, function(v) summary(lm(v ~ plate))$r.squared)
+norm <- list(
+  centred = unname(as.vector(t(centred))),   # row-major, NA as null
+  half_min = unname(as.vector(t(halfmin))),
+  plate_r_squared = unname(r2)
+)
+write_json(norm, file.path(dir, "normalise.json"), digits = NA, auto_unbox = TRUE,
+           na = "null", pretty = FALSE)
+cat("wrote", file.path(dir, "normalise.json"), "\n")

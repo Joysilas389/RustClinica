@@ -123,10 +123,86 @@ fixed start, so results are identical on every platform. Each component's sign i
 its largest entry is positive. Scores, SDs and variance explained agree with R `prcomp` on the
 fixture to 1e-8 or better.
 
+## 6. Normalisation
+
+All normalisation is a *fitted transformer*: `fit_normaliser(data, training_rows, spec)` learns
+its parameters from training samples only, and `NormaliseParams::apply` applies them, unchanged,
+to training, test or external samples with the same proteins. Inside cross-validation this
+happens in each training fold, so held-out samples never shape their own normalisation.
+`normalise` fits on all samples and applies; use it only where there are no held-out samples
+(description, association testing). The stages run in this order.
+
+### 6.1 Log2
+
+**What.** Raw intensities (SomaScan RFU) are log2-transformed, and so are their LODs. Olink NPX
+is already log2 and is left alone.
+**Why.** Protein abundances are right-skewed and act multiplicatively; on the log scale effects
+are closer to additive and variances more equal.
+
+### 6.2 Values below the limit of detection
+
+**What.** Four options:
+* *Keep* (default) the measured value. Olink recommends this for NPX: below-LOD values are
+  noisier but still carry information, and replacing them distorts the distribution.
+* *LOD:* replace with the LOD of the sample's plate.
+* *LOD/√2:* replace with LOD/√2 on the linear scale, which is LOD − 0.5 on the log2 scale.
+* *Exclude above a share:* drop proteins with more than the given share of training values
+  below LOD.
+
+**Pitfalls.** Substitution creates a spike of identical values and understates variance;
+results for proteins with many substituted values should be read with caution. The below-LOD
+flag is kept on each value whatever the choice.
+
+### 6.3 Plate median centring
+
+**What.** For each protein, the median on each plate of the training samples is subtracted and
+the overall training median added back, so every plate has the same median. A plate absent from
+training is centred on its own medians (with a warning) or refused (`unseen_plate: error`).
+**Why.** Plates differ by a constant offset per protein (reagent lots, run conditions). Centring
+removes that offset.
+**Assumptions.** Each plate holds a similar mix of samples. If cases were run on one plate and
+controls on another, centring removes part of the real difference. This is why the default is
+*not* to centre and instead to include plate as a covariate in association models, which
+estimates the plate offset alongside the outcome effect. Randomise samples to plates.
+**Not included.** ComBat (empirical Bayes batch correction) is planned; it will ship only once
+it matches `sva::ComBat`.
+
+### 6.4 Imputation
+
+**What.**
+* *None* (default): missing values stay missing and analyses use complete cases per protein.
+* *Half-minimum:* fill with half the protein's training minimum on the linear scale, which is
+  the minimum − 1 on the log2 scale. A common choice when values are missing because they were
+  too low to measure.
+* *kNN:* fill with the mean of the k training samples nearest to the sample that measured the
+  protein. Distance is nan-Euclidean: the Euclidean distance over proteins both samples
+  measured, scaled up by (all proteins / shared proteins), as scikit-learn `KNNImputer`. A
+  protein no donor measured gets the training mean.
+
+**Pitfalls.** Imputed values are guesses; tests treat them as measured and so understate
+uncertainty. Half-minimum assumes missing means low, which is wrong for values missing at random
+(a failed well). kNN distances are on the original scale, so proteins with a large spread
+dominate.
+
+**Validation.** On the fixture, plate centring and half-minimum agree with R to 1e-12, plate R²
+with R `lm` to 1e-10, and kNN imputation (fitted on 80 samples, applied to 120) with
+scikit-learn `KNNImputer` to 1e-10.
+
+### 6.5 Plate diagnostics
+
+`plate_diagnostics` reports each plate's median and IQR over all values and, per protein, the
+share of variance explained by plate (R² of a one-way model, as R `lm(protein ~ plate)`), with
+the median R² and the number of proteins where plate explains more than 10%. Run it before and
+after normalisation to see whether a plate effect exists and whether centring removed it.
+
 ## References
 
 * Olink. *Data normalization and standardization* (white paper), and the OlinkAnalyze R package
   documentation.
 * OlinkAnalyze R package: `olink_qc_plot` (median/IQR outliers) and `olink_pca_plot`
   (outliers more than 4 SDs from the mean on PC1 or PC2).
+* Troyanskaya O, et al. Missing value estimation methods for DNA microarrays.
+  *Bioinformatics* 2001;17:520–5 (kNN imputation).
+* Johnson WE, Li C, Rabinovic A. Adjusting batch effects in microarray expression data using
+  empirical Bayes methods. *Biostatistics* 2007;8:118–27 (ComBat; planned).
 * Candia J, et al. Assessment of variability in the SOMAscan assay. *Sci Rep* 2017;7:14248.
