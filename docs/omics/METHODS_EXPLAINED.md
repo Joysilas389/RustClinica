@@ -79,8 +79,54 @@ uniform p-values, and that a protein score beats the clinical model only when si
 batch-by-outcome confounding, and one sample per participant. Good performance here shows the
 code is correct, not that a real study will find anything.
 
+## 5. Quality control
+
+**What.** `run_qc` decides which samples and proteins are reliable enough to analyse, in three
+passes, each on what the previous pass kept:
+
+1. *Samples by flags.* A sample is excluded when more than 20% of its values are missing, more
+   than 50% of its observed values are below LOD, or the platform flagged it (`QC_Warning`).
+2. *Proteins.* Over the samples kept, a protein is excluded when more than 20% of its values are
+   missing, more than 50% are below LOD, or its variance is near zero (SD below 1e-6, or one
+   value making up more than 95% of observations).
+3. *Samples by distribution.* Over the proteins kept:
+   * *PCA outliers.* Missing values are replaced by the protein mean, each protein is scaled to
+     unit variance, and the first two principal components are computed. A sample more than 4 SDs
+     from the mean on PC1 or PC2 is excluded (the OlinkAnalyze convention).
+   * *Median/IQR outliers.* For each panel, each sample's median and interquartile range over
+     proteins are computed (R's default quantile, type 7). A sample whose median or IQR is more
+     than 3 SDs from the mean over samples is excluded.
+
+Every threshold is configurable (`QcSpec`), each check can be turned off, and every exclusion
+is recorded with its reasons in the result and in GlassBox.
+
+**Why.** Bad samples (haemolysed, mislabelled, degraded, failed on the plate) shift or spread
+all of a sample's values at once, which shows as a PCA or median/IQR outlier. Proteins mostly
+below LOD carry little information and add noise and multiple-testing burden.
+
+**Assumptions.** Most samples are good, so the mean and SD over samples describe the typical
+sample. QC does not look at the outcome, so it can run on the whole dataset before any split
+without leaking the outcome.
+
+**Pitfalls.**
+* With many samples, a few good samples fall beyond 3 SDs by chance; with 600 samples and four
+  panels expect a handful. Review exclusions instead of treating the thresholds as absolute.
+* Plate effects show in PCA as clusters by plate. That is not a reason to exclude a plate; it is
+  handled by normalisation and by adjusting for plate.
+* Excluding proteins with many values below LOD removes proteins that may be biologically
+  interesting precisely because they are rarely detected (for example, induced in disease).
+  Consider a lower or higher threshold and say which you used.
+
+**How it is computed.** The principal components come from the samples × samples cross-product
+matrix by subspace iteration with Rayleigh–Ritz (Jacobi on the small projected matrix), from a
+fixed start, so results are identical on every platform. Each component's sign is fixed so that
+its largest entry is positive. Scores, SDs and variance explained agree with R `prcomp` on the
+fixture to 1e-8 or better.
+
 ## References
 
 * Olink. *Data normalization and standardization* (white paper), and the OlinkAnalyze R package
   documentation.
+* OlinkAnalyze R package: `olink_qc_plot` (median/IQR outliers) and `olink_pca_plot`
+  (outliers more than 4 SDs from the mean on PC1 or PC2).
 * Candia J, et al. Assessment of variability in the SOMAscan assay. *Sci Rep* 2017;7:14248.

@@ -1,0 +1,59 @@
+{
+  "signal": [
+    {
+      "id": "OID20001",
+      "assay": "PROT0001",
+      "log_or_per_sd": 0.6649303746093587,
+      "glucose_per_sd": 0.33246518730467933,
+      "bmi_related": true
+    },
+    {
+      "id": "OID20021",
+      "assay": "PROT0021",
+      "log_or_per_sd": 0.5474356288884439,
+      "glucose_per_sd": 0.27371781444422194,
+      "bmi_related": false
+    },
+    {
+      "id": "OID20022",
+      "assay": "PROT0022",
+      "log_or_per_sd": -0.48351348141831174,
+      "glucose_per_sd": -0.24175674070915587,
+      "bmi_related": false
+    },
+    {
+      "id": "OID20027",
+      "assay": "PROT0027",
+      "log_or_per_sd": 0.5334975811344903,
+      "glucose_per_sd": 0.26674879056724515,
+      "bmi_related": false
+    },
+    {
+      "id": "OID20031",
+      "assay": "PROT0031",
+      "log_or_per_sd": 0.553302758528464,
+      "glucose_per_sd": 0.276651379264232,
+      "bmi_related": true
+    },
+    {
+      "id": "OID20037",
+      "assay": "PROT0037",
+      "log_or_per_sd": -0.604577917235253,
+      "glucose_per_sd": -0.3022889586176265,
+      "bmi_related": false
+    }
+  ],
+  "bad_samples": [],
+  "low_detection": [
+    "OID20002",
+    "OID20013",
+    "OID20033",
+    "OID20040"
+  ],
+  "plate_offsets": {
+    "Plate1": 0.0,
+    "Plate2": 0.4,
+    "Plate3": -0.3
+  },
+  "intercept": -1.5520293458544936
+}

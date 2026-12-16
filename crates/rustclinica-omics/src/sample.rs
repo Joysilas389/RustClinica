@@ -305,7 +305,7 @@ pub fn synthetic_cohort(spec: &SyntheticSpec) -> SyntheticCohort {
                 + 0.15 * rng.normal();
             match bad_kind[i] {
                 Some("shifted") => v += 2.0,
-                Some("noisy") => v += 1.5 * sd[j] * rng.normal(),
+                Some("noisy") => v += 3.0 * sd[j] * rng.normal(),
                 _ => {}
             }
             let v = (v * 1000.0).round() / 1000.0;
