@@ -301,6 +301,16 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     `normalise(omics, spec)` (fit on all, apply); `plate_diagnostics -> PlateDiagnostics {plates
     [PlateSummary {plate, n_samples, median, iqr}], r_squared, median_r_squared,
     proteins_over_10_percent}`. GlassBox step id `omics_normalise`.
+  * Association: `AssocSpec {variable, covariates, categorical, direction: outcome_on_protein |
+    protein_on_exposure, family: linear | logistic, positive_level?, standardise (true),
+    plate_covariate (true), fdr (0.05)}`; `associate(linked, spec) -> AssocResult {spec, family,
+    terms, proteins [ProteinAssoc {id, assay?, panel?, n, events?, estimate, std_error, ci,
+    p_value, q_value, p_bonferroni, odds_ratio?, significant, notes}], failed [{id, reason}],
+    n_tested, n_significant_fdr, n_significant_bonferroni, inflation, bonferroni_line, volcano
+    [{id, label, estimate, neg_log10_p, significant}], manhattan [{id, panel, position,
+    neg_log10_p, significant}]}`. GlassBox step id `omics_association`. Uses
+    `rustclinica_stats::regression::fit_matrix -> MatrixFit {beta, std_error, residual_df, sigma?,
+    deviance, converged, iterations, separation}`.
   * Golden validation: `validation/omics/make_golden.R` (R) and `make_golden_knn.py` (scikit-learn), not run in CI, write
     `crates/rustclinica-omics/tests/golden/*.json` from `fixture.csv`; `tests/golden.rs`
     compares.

@@ -1,6 +1,10 @@
 //! Comparisons with reference values computed in R by `validation/omics/make_golden.R` on the
 //! synthetic fixture `tests/golden/fixture.csv` (120 samples × 40 proteins).
 //!
+//! Association results (glm and lm) agree to 1e-9 relative for linear models and 1e-5
+//! relative for logistic models (both stop IRLS on a small change in deviance, at slightly
+//! different points, and p-values amplify the difference).
+//!
 //! Tolerances: quantities computed in closed form (medians, IQRs) agree to 1e-12; iterative ones
 //! (PCA by subspace iteration versus LAPACK SVD in `prcomp`) to 1e-8 absolute, after aligning
 //! the arbitrary sign of each component.
@@ -36,6 +40,7 @@ fn golden(name: &str) -> Value {
         "qc" => include_str!("golden/qc.json"),
         "normalise" => include_str!("golden/normalise.json"),
         "knn" => include_str!("golden/knn.json"),
+        "association" => include_str!("golden/association.json"),
         _ => unreachable!(),
     };
     serde_json::from_str(text).unwrap()
@@ -170,4 +175,57 @@ fn knn_imputation_matches_sklearn() {
         }
     }
     assert!(checked > 10, "only {checked} imputed values checked");
+}
+
+fn linked_fixture() -> rustclinica_omics::data::Linked {
+    use rustclinica_omics::data::{link_clinical, LinkBy};
+    let csv = include_str!("golden/fixture.csv");
+    let (d, _) = read_csv(csv, &Default::default()).unwrap();
+    let (l, _) = link_clinical(&fixture(), &d, "sample_id", LinkBy::Sample, true).unwrap();
+    l
+}
+
+fn rel(a: f64, b: f64, tol: f64, what: &str) {
+    assert!(
+        (a - b).abs() <= tol * b.abs().max(1e-300),
+        "{what}: rust {a} vs R {b} (relative tolerance {tol})"
+    );
+}
+
+fn check_assoc(r: &rustclinica_omics::assoc::AssocResult, g: &Value, tol: f64) {
+    assert_eq!(r.proteins.len(), 40);
+    for (k, a) in r.proteins.iter().enumerate() {
+        assert_eq!(a.n as f64, nums(&g["n"])[k]);
+        rel(a.estimate, nums(&g["estimate"])[k], tol, "estimate");
+        rel(a.std_error, nums(&g["se"])[k], tol, "standard error");
+        rel(a.p_value, nums(&g["p"])[k], tol, "p-value");
+        rel(a.ci.0, nums(&g["ci_low"])[k], tol, "CI low");
+        rel(a.ci.1, nums(&g["ci_high"])[k], tol, "CI high");
+        rel(a.q_value, nums(&g["q"])[k], tol, "BH q");
+        rel(a.p_bonferroni, nums(&g["bonferroni"])[k], tol, "Bonferroni");
+    }
+}
+
+#[test]
+fn association_matches_glm_and_lm() {
+    use rustclinica_omics::assoc::{associate, AssocSpec, Direction};
+    use rustclinica_stats::regression::Family;
+    let l = linked_fixture();
+    let g = golden("association");
+    let (r, _) = associate(
+        &l,
+        &AssocSpec::new("gdm", Family::Logistic, &["age", "bmi", "parity"]),
+    )
+    .unwrap();
+    check_assoc(&r, &g["logistic"], 1e-5);
+    let (r, _) = associate(
+        &l,
+        &AssocSpec::new("glucose_1h", Family::Linear, &["age", "bmi"]),
+    )
+    .unwrap();
+    check_assoc(&r, &g["linear"], 1e-9);
+    let mut spec = AssocSpec::new("bmi", Family::Linear, &["age"]);
+    spec.direction = Direction::ProteinOnExposure;
+    let (r, _) = associate(&l, &spec).unwrap();
+    check_assoc(&r, &g["reverse"], 1e-9);
 }

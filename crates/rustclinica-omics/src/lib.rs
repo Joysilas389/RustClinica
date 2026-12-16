@@ -13,6 +13,9 @@
 //! * [`mod@normalise`]: fitted transformers ([`fit_normaliser`], then [`NormaliseParams::apply`]):
 //!   log2, below-LOD handling, plate median centring and imputation (half-minimum or kNN), and
 //!   [`plate_diagnostics`].
+//! * [`assoc`]: protein-by-protein association testing ([`associate`]): logistic or linear,
+//!   adjusted for covariates and plate, per-SD estimates, Benjamini–Hochberg and Bonferroni,
+//!   volcano and Manhattan plot data.
 //! * [`linalg`]: the leading eigenpairs of a symmetric matrix and type-7 quantiles.
 //! * [`sample`]: a synthetic Olink-like cohort with plate effects, missing values, values below
 //!   the limit of detection, a few bad samples and planted protein–outcome associations, with the
@@ -24,12 +27,14 @@
 //! This is research software, not a medical device. Synthetic data only ships with it; using
 //! real participant data needs the appropriate legal, ethical and institutional approval.
 
+pub mod assoc;
 pub mod data;
 pub mod linalg;
 pub mod normalise;
 pub mod qc;
 pub mod sample;
 
+pub use assoc::{associate, AssocResult, AssocSpec, Direction, ProteinAssoc};
 pub use data::{
     import_olink_long, import_somascan_tidy, import_wide, link_clinical, FeatureMeta, LinkBy,
     Linked, OlinkColumns, OmicsDataset, Platform, SampleMeta, Scale, WideColumns,
