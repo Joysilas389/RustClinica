@@ -967,6 +967,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustclinica-omics"
+version = "0.1.0"
+dependencies = [
+ "rustclinica-core",
+ "rustclinica-data",
+ "rustclinica-features",
+ "rustclinica-glassbox",
+ "rustclinica-ml",
+ "rustclinica-stats",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rustclinica-quality"
 version = "0.1.0"
 dependencies = [

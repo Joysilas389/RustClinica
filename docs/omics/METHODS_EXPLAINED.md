@@ -1,0 +1,86 @@
+# Omics methods explained
+
+Plain-language notes on every method in `rustclinica-omics`: what it does, why it is there, what
+it assumes, how it can mislead, and where to read more. Each section is added with the milestone
+that ships the method; anything not described here is not implemented.
+
+> RustClinica is research software, not a medical device. Protein associations and risk scores
+> are research findings. Using real participant data needs the appropriate legal, ethical and
+> institutional approval.
+
+## 1. The data model
+
+**What.** An `OmicsDataset` is a table with one row per sample and one column per feature (a
+protein assay, an aptamer or another analyte). Every value is a 64-bit float or explicitly
+missing. Two flags sit beside each value: *below LOD* (the value was under the assay's limit of
+detection) and *QC warning* (the platform flagged the sample). Samples carry a participant ID, a
+plate and a timepoint; features carry a UniProt accession, an assay name, a panel and the limit
+of detection on each plate.
+
+**Why.** Keeping missing and below-LOD values distinct matters: a missing value is unknown, while
+a below-LOD value was measured but is unreliable. Later steps choose how to treat each, and the
+choice is recorded. Separating sample from participant allows repeated samples per person
+(trimesters) and keeps all of a person's samples in the same cross-validation fold.
+
+**Assumptions.** Values are on the scale the platform reports. Olink NPX is already log2;
+SomaScan RFU is raw and must be log2-transformed before analysis (the dataset records which).
+
+**Pitfalls.** NPX is a relative unit: values are comparable across samples for one assay, not
+across assays, and not across studies without bridging.
+
+## 2. Importing data
+
+**What.** Three importers:
+
+* *Olink long export:* one row per sample and assay (`SampleID, OlinkID, UniProt, Assay, Panel,
+  PlateID, QC_Warning, LOD, NPX`). A value is below LOD when NPX < LOD on that sample's plate. A
+  `QC_Warning` other than `PASS` flags the sample's values. Control samples (IDs starting with
+  `CONTROL`) are dropped and counted.
+* *SomaScan tidy export:* one row per sample, one column per SeqId (`10000-28` or
+  `seq.10000.28`), raw RFU. Columns that are not SeqIds are listed as ignored.
+* *Generic wide matrix:* one row per sample, numeric feature columns chosen by name or
+  automatically.
+
+**Why strict.** The importers stop with an error, naming the row and column, on duplicate
+sample–assay rows, a sample on two plates, non-numeric values, non-finite values and non-positive
+raw values. Guessing would hide data problems that change results.
+
+**Pitfalls.** Check that LODs are per plate in your export; a single LOD for all plates is
+accepted (stored under an empty plate key) but is less accurate when plates differ.
+
+## 3. Linking to the clinical table
+
+**What.** `link_clinical` matches each omics sample to a clinical row by sample ID or participant
+ID. Every unmatched ID on either side is listed in GlassBox. In strict mode an unmatched omics
+sample is an error; otherwise it is dropped with a warning. Duplicate clinical IDs are always an
+error.
+
+**Pitfalls.** Mismatched IDs are among the most common causes of wrong results in omics studies
+(leading zeros, different separators, swapped tubes). Read the unmatched lists; do not assume
+that a smaller analysed sample is explained by missing clinical data.
+
+## 4. The synthetic cohort
+
+**What.** `synthetic_cohort` simulates an early-pregnancy cohort: 600 participants, 1,500
+Olink-like proteins on 3 plates. Clinical factors are age, BMI, parity and gestational age at
+sampling. GDM (about 12%) and 1-hour OGTT glucose depend on the clinical factors and on 12
+planted proteins (log odds ratio 0.4 to 0.7 per SD, mixed signs; some also rise with BMI, so a
+BMI-adjusted analysis should weaken them). The measurement adds a common plate offset and a
+per-protein plate deviation, assay noise, 1% values missing at random, 10% of proteins with a
+high LOD (40 to 70% of values below it) and six bad samples: two with QC warnings, two shifted by
++2 NPX on every protein and two with extra noise. `Truth` records the planted proteins, bad
+samples, low-detection proteins and plate offsets. A null variant plants no protein signal.
+
+**Why.** Tests and the tutorial can check that QC flags the bad samples, that association testing
+recovers the planted proteins at the stated false discovery rate, that the null variant gives
+uniform p-values, and that a protein score beats the clinical model only when signal exists.
+
+**Pitfalls.** Synthetic effects are cleaner than biology: independent proteins, no
+batch-by-outcome confounding, and one sample per participant. Good performance here shows the
+code is correct, not that a real study will find anything.
+
+## References
+
+* Olink. *Data normalization and standardization* (white paper), and the OlinkAnalyze R package
+  documentation.
+* Candia J, et al. Assessment of variability in the SOMAscan assay. *Sci Rep* 2017;7:14248.

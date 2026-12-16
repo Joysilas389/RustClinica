@@ -1013,7 +1013,7 @@ fn evaluate_candidates(
             max_gap
         };
 
-        if cv_cal_slope < 0.7 || cv_cal_slope > 1.3 {
+        if !(0.7..=1.3).contains(&cv_cal_slope) {
             warnings.push(format!(
                 "Out-of-fold calibration slope ({cv_cal_slope:.2}) is outside [0.70, 1.30]; consider recalibration."
             ));
