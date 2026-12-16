@@ -10,6 +10,9 @@
 //! * [`qc`]: sample and protein quality control ([`run_qc`]): missing and below-LOD shares,
 //!   platform QC warnings, near-zero variance, principal-component outliers and per-panel
 //!   median/IQR outliers, with every exclusion and its reasons recorded.
+//! * [`mod@normalise`]: fitted transformers ([`fit_normaliser`], then [`NormaliseParams::apply`]):
+//!   log2, below-LOD handling, plate median centring and imputation (half-minimum or kNN), and
+//!   [`plate_diagnostics`].
 //! * [`linalg`]: the leading eigenpairs of a symmetric matrix and type-7 quantiles.
 //! * [`sample`]: a synthetic Olink-like cohort with plate effects, missing values, values below
 //!   the limit of detection, a few bad samples and planted protein–outcome associations, with the
@@ -23,12 +26,17 @@
 
 pub mod data;
 pub mod linalg;
+pub mod normalise;
 pub mod qc;
 pub mod sample;
 
 pub use data::{
     import_olink_long, import_somascan_tidy, import_wide, link_clinical, FeatureMeta, LinkBy,
     Linked, OlinkColumns, OmicsDataset, Platform, SampleMeta, Scale, WideColumns,
+};
+pub use normalise::{
+    fit_normaliser, normalise, plate_diagnostics, Imputation, LodHandling, NormaliseParams,
+    NormaliseSpec, PlateDiagnostics, UnseenPlate,
 };
 pub use qc::{pca_scores, run_qc, PcaSummary, ProteinQc, QcResult, QcSpec, SampleQc};
 pub use sample::{synthetic_cohort, SyntheticCohort, SyntheticSpec, Truth};

@@ -293,7 +293,15 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     excluded}], proteins [ProteinQc {id, panel?, missing_share, below_lod_share, sd, reasons,
     excluded}], pca? {n_samples, n_proteins, sdev, variance_explained, converged}, kept_samples,
     kept_proteins, summary}` with `QcResult::apply`; `pca_scores`. GlassBox step id `omics_qc`.
-  * Golden validation: `validation/omics/make_golden.R` (R, not run in CI) writes
+  * Normalisation: `NormaliseSpec {plate_centring (false), lod: {method: keep | lod |
+    lod_over_sqrt2 | exclude_above, max_share?}, imputation: {method: none | half_min | knn, k?},
+    unseen_plate: centre_on_itself | error}`; `fit_normaliser(omics, train_rows, spec) ->
+    NormaliseParams {spec, features, log2, excluded, plate_medians, overall_medians, half_min,
+    knn_reference?, n_train}`; `NormaliseParams::apply(omics) -> (OmicsDataset, StepRecord)`;
+    `normalise(omics, spec)` (fit on all, apply); `plate_diagnostics -> PlateDiagnostics {plates
+    [PlateSummary {plate, n_samples, median, iqr}], r_squared, median_r_squared,
+    proteins_over_10_percent}`. GlassBox step id `omics_normalise`.
+  * Golden validation: `validation/omics/make_golden.R` (R) and `make_golden_knn.py` (scikit-learn), not run in CI, write
     `crates/rustclinica-omics/tests/golden/*.json` from `fixture.csv`; `tests/golden.rs`
     compares.
   * Synthetic data: `sample::{synthetic_cohort(SyntheticSpec), SyntheticCohort {omics, clinical,

@@ -8,6 +8,9 @@
 use rustclinica_data::ingest::read_csv;
 use rustclinica_omics::data::{import_wide, OmicsDataset, Scale, WideColumns};
 use rustclinica_omics::linalg::quantile_sorted;
+use rustclinica_omics::normalise::{
+    fit_normaliser, normalise, plate_diagnostics, Imputation, NormaliseSpec,
+};
 use rustclinica_omics::qc::pca_scores;
 use serde_json::Value;
 
@@ -31,6 +34,8 @@ fn fixture() -> OmicsDataset {
 fn golden(name: &str) -> Value {
     let text = match name {
         "qc" => include_str!("golden/qc.json"),
+        "normalise" => include_str!("golden/normalise.json"),
+        "knn" => include_str!("golden/knn.json"),
         _ => unreachable!(),
     };
     serde_json::from_str(text).unwrap()
@@ -93,4 +98,76 @@ fn qc_median_and_iqr_match_r() {
             "IQR",
         );
     }
+}
+
+fn opt_nums(v: &Value) -> Vec<Option<f64>> {
+    v.as_array().unwrap().iter().map(|x| x.as_f64()).collect()
+}
+
+#[test]
+fn plate_centring_matches_r() {
+    let d = fixture();
+    let g = golden("normalise");
+    let spec = NormaliseSpec {
+        plate_centring: true,
+        ..Default::default()
+    };
+    let (o, _, _) = normalise(&d, &spec).unwrap();
+    for (a, b) in o.values.iter().zip(opt_nums(&g["centred"])) {
+        match (a, b) {
+            (Some(a), Some(b)) => close(*a, b, 1e-12, "plate-centred value"),
+            (None, None) => {}
+            _ => panic!("missingness differs"),
+        }
+    }
+}
+
+#[test]
+fn half_min_imputation_matches_r() {
+    let d = fixture();
+    let g = golden("normalise");
+    let spec = NormaliseSpec {
+        imputation: Imputation::HalfMin,
+        ..Default::default()
+    };
+    let (o, _, _) = normalise(&d, &spec).unwrap();
+    for (a, b) in o.values.iter().zip(opt_nums(&g["half_min"])) {
+        close(a.unwrap(), b.unwrap(), 1e-12, "half-min value");
+    }
+}
+
+#[test]
+fn plate_r_squared_matches_lm() {
+    let d = fixture();
+    let g = golden("normalise");
+    let diag = plate_diagnostics(&d);
+    for (a, b) in diag.r_squared.iter().zip(nums(&g["plate_r_squared"])) {
+        close(*a, b, 1e-10, "plate R²");
+    }
+}
+
+#[test]
+fn knn_imputation_matches_sklearn() {
+    let d = fixture();
+    let g = golden("knn");
+    let train: Vec<usize> = (0..80).collect();
+    let spec = NormaliseSpec {
+        imputation: Imputation::Knn { k: 5 },
+        ..Default::default()
+    };
+    let params = fit_normaliser(&d, &train, &spec).unwrap();
+    let (o, _) = params.apply(&d).unwrap();
+    let want = opt_nums(&g["imputed"]);
+    let mut checked = 0;
+    for (k, w) in want.iter().enumerate() {
+        match w {
+            Some(w) => {
+                assert!(d.values[k].is_none());
+                close(o.values[k].unwrap(), *w, 1e-10, "kNN-imputed value");
+                checked += 1;
+            }
+            None => assert_eq!(o.values[k], d.values[k]),
+        }
+    }
+    assert!(checked > 10, "only {checked} imputed values checked");
 }
