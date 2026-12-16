@@ -311,7 +311,24 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     neg_log10_p, significant}]}`. GlassBox step id `omics_association`. Uses
     `rustclinica_stats::regression::fit_matrix -> MatrixFit {beta, std_error, residual_df, sigma?,
     deviance, converged, iterations, separation}`.
-  * Golden validation: `validation/omics/make_golden.R` (R) and `make_golden_knn.py` (scikit-learn), not run in CI, write
+  * Risk scores: `RiskSpec {outcome, positive_level?, clinical, outer_folds (5), inner_folds (5),
+    alphas ([0.5, 1]), n_lambda (25), lambda_min_ratio (0.01), normalise: NormaliseSpec,
+    penalise_clinical (false), bootstrap (2000), seed}`; `risk_scores(linked, spec) -> RiskResult
+    {spec, n, events, n_dropped, n_proteins, performance [Performance {kind: clinical | proteins |
+    combined, auroc, auroc_ci, brier, calibration_in_the_large, calibration_intercept?,
+    calibration_slope?, calibration_curve [{n, mean_predicted, observed}], roc}], comparisons
+    [AurocDifference {a, b, difference, delong_ci, delong_p, bootstrap_ci, bootstrap_resamples}],
+    folds [FoldFit {fold, kind, n_train, n_test, alpha?, lambda?, proteins_selected, auroc?}],
+    selection [SelectedProtein {id, label, frequency_proteins, frequency_combined,
+    final_coefficient}], out_of_fold [{sample_id, fold, outcome, clinical, proteins, combined}],
+    tuning {kind: [TuningCurve {alpha, lambdas, deviance}]}, models [RiskModel]}`;
+    `RiskModel {kind, clinical, normaliser?, columns, means, sds, intercept, coefficients, alpha?,
+    lambda?, n_train}` with `predict(linked)`; `fit_risk_model(linked, spec, kind, rows)`;
+    `validate_risk_model(model, linked, outcome, positive_level) -> ExternalValidation {kind, n,
+    events, n_missing, performance}`. GlassBox step ids `omics_risk`, `omics_risk_validation`.
+    Uses `rustclinica_ml::elastic_net::ElasticNetLogistic::{fit_path, lambda_max}` (warm-started
+    path with penalty factors, strong rules and KKT checks).
+  * Golden validation: `validation/omics/make_golden.R` (R: prcomp, lm, glm, p.adjust, glmnet, pROC) and `make_golden_knn.py` (scikit-learn), not run in CI, write
     `crates/rustclinica-omics/tests/golden/*.json` from `fixture.csv`; `tests/golden.rs`
     compares.
   * Synthetic data: `sample::{synthetic_cohort(SyntheticSpec), SyntheticCohort {omics, clinical,

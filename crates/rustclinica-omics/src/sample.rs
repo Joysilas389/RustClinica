@@ -37,14 +37,14 @@ pub struct SyntheticSpec {
 }
 
 impl Default for SyntheticSpec {
-    /// 600 participants × 1,500 proteins on 3 plates, 12 planted proteins, 12% prevalence.
+    /// 600 participants × 1,500 proteins on 3 plates, 8 planted proteins, 20% prevalence.
     fn default() -> Self {
         SyntheticSpec {
             participants: 600,
             proteins: 1500,
             plates: 3,
-            signal_proteins: 12,
-            prevalence: 0.12,
+            signal_proteins: 8,
+            prevalence: 0.2,
             missing_rate: 0.01,
             bad_per_kind: 2,
             null: false,
@@ -187,7 +187,7 @@ pub fn synthetic_cohort(spec: &SyntheticSpec) -> SyntheticCohort {
     let mut planted = Vec::with_capacity(n_signal);
     for (k, &j) in signal.iter().enumerate() {
         let sign = if k % 3 == 2 { -1.0 } else { 1.0 };
-        let effect = sign * uniform(&mut rng, 0.4, 0.7);
+        let effect = sign * uniform(&mut rng, 0.6, 0.9);
         planted.push(PlantedProtein {
             id: format!("OID{}", 20_001 + j),
             assay: format!("PROT{:04}", j + 1),
@@ -488,7 +488,7 @@ mod tests {
         assert!((0.005..0.015).contains(&missing), "missing {missing}");
         let gdm = c.clinical.column("gdm").unwrap().as_numeric().unwrap();
         let prev = gdm.iter().flatten().sum::<f64>() / 1000.0;
-        assert!((0.09..0.15).contains(&prev), "prevalence {prev}");
+        assert!((0.15..0.25).contains(&prev), "prevalence {prev}");
         // Low-detection proteins have far more values below LOD than the rest.
         let share = |id: &str| {
             let j = o.features.iter().position(|f| f.id == id).unwrap();
@@ -528,7 +528,7 @@ mod tests {
     fn default_cohort_has_the_documented_shape() {
         let c = synthetic_cohort(&SyntheticSpec::default());
         assert_eq!((c.omics.n_samples(), c.omics.n_features()), (600, 1500));
-        assert_eq!(c.truth.signal.len(), 12);
+        assert_eq!(c.truth.signal.len(), 8);
         assert_eq!(c.truth.low_detection.len(), 150);
         assert_eq!(c.truth.plate_offsets.len(), 3);
     }

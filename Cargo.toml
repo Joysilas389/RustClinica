@@ -36,6 +36,14 @@ rustclinica-longitudinal = { path = "crates/rustclinica-longitudinal" }
 rustclinica-imaging = { path = "crates/rustclinica-imaging" }
 rustclinica-omics = { path = "crates/rustclinica-omics" }
 
+# Omics cross-validation fits thousands of penalised models; optimise these crates in test and
+# debug builds so the test suite stays fast. Release settings are unchanged.
+[profile.dev.package.rustclinica-ml]
+opt-level = 2
+
+[profile.dev.package.rustclinica-omics]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = true
