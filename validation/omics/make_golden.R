@@ -82,3 +82,34 @@ association <- list(logistic = assoc("logistic"), linear = assoc("linear"),
 write_json(association, file.path(dir, "association.json"), digits = NA, auto_unbox = TRUE,
            pretty = FALSE)
 cat("wrote", file.path(dir, "association.json"), "\n")
+
+# ---- Risk scores: glmnet elastic-net path, pROC DeLong ----
+suppressPackageStartupMessages({ library(glmnet); library(pROC) })
+Z <- scale(Xi)                                  # mean-imputed proteins, scaled (SD with n - 1)
+C <- scale(as.matrix(fx[, c("age", "bmi", "parity")]))
+y <- fx$gdm
+lam <- c(0.08, 0.04, 0.02)
+g1 <- glmnet(Z, y, family = "binomial", alpha = 0.5, lambda = lam, standardize = FALSE,
+             control = list(thresh = 1e-14))
+ZC <- cbind(C, Z)
+pf <- c(0, 0, 0, rep(1, ncol(Z)))
+g2 <- glmnet(ZC, y, family = "binomial", alpha = 1, lambda = lam, standardize = FALSE,
+             penalty.factor = pf, control = list(thresh = 1e-14))
+coefs <- function(g) lapply(seq_along(lam), function(k) unname(as.vector(coef(g, s = lam[k], exact = FALSE)[, 1])))
+# glmnet rescales penalty factors to sum to the number of variables.
+pf_scale <- ncol(ZC) / sum(pf)
+r1 <- roc(y, Xi[, 1], direction = "<", quiet = TRUE)
+r2 <- roc(y, Xi[, 2], direction = "<", quiet = TRUE)
+ci1 <- ci.auc(r1, method = "delong")
+t12 <- roc.test(r1, r2, method = "delong", paired = TRUE)
+risk <- list(
+  lambda_glmnet = lam, n = length(y),
+  proteins_alpha_0_5 = coefs(g1),
+  combined_lasso = coefs(g2),
+  penalty_factor_scale = pf_scale,
+  auc1 = as.numeric(auc(r1)), auc1_ci = c(ci1[1], ci1[3]),
+  auc2 = as.numeric(auc(r2)),
+  delong_z = unname(t12$statistic), delong_p = t12$p.value
+)
+write_json(risk, file.path(dir, "risk.json"), digits = NA, auto_unbox = TRUE, pretty = FALSE)
+cat("wrote", file.path(dir, "risk.json"), "\n")

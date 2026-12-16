@@ -5,6 +5,9 @@
 //! relative for logistic models (both stop IRLS on a small change in deviance, at slightly
 //! different points, and p-values amplify the difference).
 //!
+//! Elastic-net coefficients agree with glmnet (`thresh = 1e-14`) to 1e-6 absolute; AUROC,
+//! its DeLong interval and the paired DeLong test agree with pROC to 1e-10.
+//!
 //! Tolerances: quantities computed in closed form (medians, IQRs) agree to 1e-12; iterative ones
 //! (PCA by subspace iteration versus LAPACK SVD in `prcomp`) to 1e-8 absolute, after aligning
 //! the arbitrary sign of each component.
@@ -41,6 +44,7 @@ fn golden(name: &str) -> Value {
         "normalise" => include_str!("golden/normalise.json"),
         "knn" => include_str!("golden/knn.json"),
         "association" => include_str!("golden/association.json"),
+        "risk" => include_str!("golden/risk.json"),
         _ => unreachable!(),
     };
     serde_json::from_str(text).unwrap()
@@ -228,4 +232,127 @@ fn association_matches_glm_and_lm() {
     spec.direction = Direction::ProteinOnExposure;
     let (r, _) = associate(&l, &spec).unwrap();
     check_assoc(&r, &g["reverse"], 1e-9);
+}
+
+/// Mean-imputed, scaled columns (as R `scale`), row-major rows.
+fn scaled(cols: Vec<Vec<Option<f64>>>) -> Vec<Vec<f64>> {
+    let n = cols[0].len();
+    let z: Vec<Vec<f64>> = cols
+        .iter()
+        .map(|c| {
+            let obs: Vec<f64> = c.iter().flatten().copied().collect();
+            let m = obs.iter().sum::<f64>() / obs.len() as f64;
+            let v: Vec<f64> = c.iter().map(|x| x.unwrap_or(m)).collect();
+            let sd = (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1) as f64).sqrt();
+            v.iter().map(|x| (x - m) / sd).collect()
+        })
+        .collect();
+    (0..n).map(|i| z.iter().map(|c| c[i]).collect()).collect()
+}
+
+#[test]
+fn elastic_net_path_matches_glmnet() {
+    use rustclinica_ml::elastic_net::ElasticNetLogistic;
+    let d = fixture();
+    let l = linked_fixture();
+    let g = golden("risk");
+    let n = d.n_samples();
+    let y: Vec<f64> = l
+        .clinical
+        .column("gdm")
+        .unwrap()
+        .as_numeric()
+        .unwrap()
+        .iter()
+        .map(|v| v.unwrap())
+        .collect();
+    let prot: Vec<Vec<Option<f64>>> = (0..d.n_features()).map(|j| d.column(j)).collect();
+    let clin: Vec<Vec<Option<f64>>> = ["age", "bmi", "parity"]
+        .iter()
+        .map(|c| l.clinical.column(c).unwrap().as_numeric().unwrap().to_vec())
+        .collect();
+    // glmnet's objective is the mean loss: our lambda = n × glmnet's.
+    let lambdas: Vec<f64> = nums(&g["lambda_glmnet"])
+        .iter()
+        .map(|l| l * n as f64)
+        .collect();
+    let z = scaled(prot.clone());
+    let ones = vec![1.0; z[0].len()];
+    let path = ElasticNetLogistic::fit_path(&z, &y, &lambdas, 0.5, &ones, 1000, 1e-14).unwrap();
+    for (m, want) in path.iter().zip(g["proteins_alpha_0_5"].as_array().unwrap()) {
+        let want = nums(want);
+        close(m.intercept, want[0], 1e-6, "intercept");
+        for (a, b) in m.coefficients.iter().zip(&want[1..]) {
+            close(*a, *b, 1e-6, "coefficient");
+        }
+    }
+    // Clinical predictors unpenalised; glmnet rescales penalty factors to sum to p.
+    let mut cols = clin;
+    cols.extend(prot);
+    let zc = scaled(cols);
+    let s = g["penalty_factor_scale"].as_f64().unwrap();
+    let pf: Vec<f64> = (0..zc[0].len())
+        .map(|j| if j < 3 { 0.0 } else { s })
+        .collect();
+    let path = ElasticNetLogistic::fit_path(&zc, &y, &lambdas, 1.0, &pf, 1000, 1e-14).unwrap();
+    for (m, want) in path.iter().zip(g["combined_lasso"].as_array().unwrap()) {
+        let want = nums(want);
+        close(m.intercept, want[0], 1e-6, "intercept");
+        for (a, b) in m.coefficients.iter().zip(&want[1..]) {
+            close(*a, *b, 1e-6, "coefficient");
+        }
+    }
+}
+
+#[test]
+fn roc_and_delong_match_proc() {
+    use rustclinica_core::{Column, Dataset};
+    use rustclinica_stats::diagnostic::{roc, RocSpec};
+    let d = fixture();
+    let l = linked_fixture();
+    let g = golden("risk");
+    // pROC was given the mean-imputed proteins 1 and 2.
+    let imputed = |j: usize| -> Vec<Option<f64>> {
+        let c = d.column(j);
+        let obs: Vec<f64> = c.iter().flatten().copied().collect();
+        let m = obs.iter().sum::<f64>() / obs.len() as f64;
+        c.iter().map(|v| Some(v.unwrap_or(m))).collect()
+    };
+    let ds = Dataset::new(
+        vec!["y".into(), "a".into(), "b".into()],
+        vec![
+            l.clinical.column("gdm").unwrap().clone(),
+            Column::Numeric(imputed(0)),
+            Column::Numeric(imputed(1)),
+        ],
+        (1..=d.n_samples()).collect(),
+    )
+    .unwrap();
+    let r = roc(
+        &ds,
+        &RocSpec {
+            reference: "y".into(),
+            reference_positive: None,
+            markers: vec!["a".into(), "b".into()],
+            directions: vec![],
+        },
+    )
+    .unwrap();
+    close(r.markers[0].auc, g["auc1"].as_f64().unwrap(), 1e-10, "AUC");
+    close(r.markers[1].auc, g["auc2"].as_f64().unwrap(), 1e-10, "AUC");
+    let ci = nums(&g["auc1_ci"]);
+    close(r.markers[0].ci.0, ci[0], 1e-10, "DeLong CI low");
+    close(r.markers[0].ci.1, ci[1], 1e-10, "DeLong CI high");
+    close(
+        r.comparisons[0].test.statistic,
+        g["delong_z"].as_f64().unwrap(),
+        1e-9,
+        "DeLong z",
+    );
+    close(
+        r.comparisons[0].test.p_value,
+        g["delong_p"].as_f64().unwrap(),
+        1e-10,
+        "DeLong p",
+    );
 }

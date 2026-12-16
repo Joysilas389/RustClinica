@@ -63,8 +63,8 @@ that a smaller analysed sample is explained by missing clinical data.
 
 **What.** `synthetic_cohort` simulates an early-pregnancy cohort: 600 participants, 1,500
 Olink-like proteins on 3 plates. Clinical factors are age, BMI, parity and gestational age at
-sampling. GDM (about 12%) and 1-hour OGTT glucose depend on the clinical factors and on 12
-planted proteins (log odds ratio 0.4 to 0.7 per SD, mixed signs; some also rise with BMI, so a
+sampling. GDM (about 20%) and 1-hour OGTT glucose depend on the clinical factors and on 8
+planted proteins (log odds ratio 0.6 to 0.9 per SD of the true level, mixed signs; some also rise with BMI, so a
 BMI-adjusted analysis should weaken them). The measurement adds a common plate offset and a
 per-protein plate deviation, assay noise, 1% values missing at random, 10% of proteins with a
 high LOD (40 to 70% of values below it) and six bad samples: two with QC warnings, two shifted by
@@ -246,6 +246,83 @@ to 1e-5 relative) and `lm` (linear and reverse, to 1e-9 relative) with `p.adjust
 data, planted proteins are recovered at FDR 5% with at most two false discoveries, and on the
 null variant p-values are uniform (Kolmogorov–Smirnov test) with λ near 1.
 
+## 8. Protein risk scores
+
+**What.** `risk_scores` asks whether proteins predict a binary outcome, alone and on top of
+clinical risk factors. Three models are developed and compared on the same folds:
+
+* *clinical:* logistic regression on the clinical predictors (for example age, BMI, parity);
+* *proteins:* elastic-net logistic regression on all proteins;
+* *combined:* elastic net on clinical predictors and proteins, with the clinical predictors
+  unpenalised (by default), so the proteins have to earn their place beyond them.
+
+**Elastic net.** Logistic regression with a penalty λ·[α·Σ|β| + (1 − α)/2·Σβ²] on the protein
+coefficients. The lasso part (α) sets most coefficients exactly to zero, selecting proteins;
+the ridge part (1 − α) shares weight among correlated proteins. Predictors are standardised
+first, so the penalty treats them alike. The fitter follows glmnet: a path of penalties from
+the smallest λ that zeroes every protein down to `lambda_min_ratio` of it, warm starts,
+coordinate descent, the sequential strong rule with a full Karush–Kuhn–Tucker check (so
+screening never changes the answer).
+
+**Nested cross-validation.** Performance must be measured on samples that played no part in
+building the model, including in choosing λ and α and in normalising. So:
+
+1. *Outer folds* (default 5), grouped by participant (all of a person's samples together) and
+   balanced for the outcome, each hold out a fifth of the samples.
+2. In each outer training set, the normalisation (section 6), the standardisation and any
+   imputation are fitted on the training samples only.
+3. *Inner folds* (default 5) split the outer training set again. For each α (default 0.5 and
+   1) and each λ, the model is fitted on the inner training part (with its own normalisation
+   and standardisation) and its binomial deviance measured on the inner held-out part. The
+   (α, λ) with the lowest mean deviance is chosen (ties: the larger λ).
+4. The chosen model is refitted on the whole outer training set and predicts the held-out
+   fold.
+
+Pooling the held-out predictions gives one out-of-fold prediction per sample from a model that
+never saw it.
+
+**What is reported.** For each model: AUROC (the probability that a random case scores higher
+than a random non-case) with a DeLong 95% interval; the Brier score (mean squared error of the
+predicted risk; lower is better); calibration in the large (mean predicted minus observed
+risk), calibration intercept and slope (logistic recalibration of the out-of-fold risks; slope
+below 1 means predictions too extreme), a decile calibration curve and the ROC curve. For each
+pair of models: the AUROC difference with a DeLong interval and test for correlated ROC curves
+and a paired bootstrap interval (participants resampled, default 2,000 times). For each protein:
+how often the proteins and combined models selected it across outer folds, and its coefficient
+in the final model. Per fold: chosen α and λ, number of proteins and fold AUROC. Finally each
+model is refitted on all samples (tuned by cross-validation on all of them) and frozen as a
+`RiskModel` holding its normalisation parameters, standardisation and coefficients.
+
+**External validation.** `validate_risk_model` applies a frozen model, unchanged, to another
+cohort (proteins matched by ID) and reports the same discrimination and calibration measures.
+This is the evidence that matters for use beyond the development cohort.
+
+**Assumptions.** Samples (participants) are independent; the outcome is binary and observed for
+everyone analysed; the development cohort resembles the population the score is meant for.
+
+**Pitfalls.**
+* *Leakage* is the most common reason omics risk scores fail to replicate: selecting proteins,
+  normalising or tuning on all samples before cross-validation makes held-out performance look
+  better than it is. Here every data-dependent step is inside the folds; tests check that
+  changing held-out samples leaves the fitted model unchanged and that on data with no protein
+  signal the proteins model's AUROC stays near 0.5.
+* *Few events.* With few cases, fold AUROCs vary widely and intervals are wide; a warning is
+  recorded when there are fewer than 10 events per outer fold.
+* *Unstable selection.* Correlated proteins substitute for one another across folds. Read
+  selection frequencies, not one fold's list, and do not interpret the final coefficients as
+  effects.
+* *Calibration* in a new cohort depends on its baseline risk and assay batch; check it (and
+  recalibrate the intercept if needed, under governance) before using predicted risks.
+* *AUROC differences* are a blunt measure of added value; a small ΔAUROC can still matter, and a
+  significant one may not be clinically useful. Decision-analytic measures are planned.
+
+**Validation.** On the fixture, elastic-net coefficients along a penalty path agree with R
+`glmnet` (`standardize = FALSE`, thresh 1e-14, λ scaled by n) to 1e-6, including with
+unpenalised clinical predictors (penalty factors rescaled as glmnet does); AUROC, its DeLong
+interval and the paired DeLong test agree with R `pROC` to 1e-9. On the full synthetic cohort
+(600 × 1,500), nested cross-validation takes about 12 seconds (release build) and the combined
+model's AUROC exceeds the clinical model's with a bootstrap interval excluding zero.
+
 ## References
 
 * Olink. *Data normalization and standardization* (white paper), and the OlinkAnalyze R package
@@ -256,6 +333,16 @@ null variant p-values are uniform (Kolmogorov–Smirnov test) with λ near 1.
   approach to multiple testing. *J R Stat Soc B* 1995;57:289–300.
 * Devlin B, Roeder K. Genomic control for association studies. *Biometrics* 1999;55:997–1004
   (inflation factor λ).
+* Friedman J, Hastie T, Tibshirani R. Regularization paths for generalized linear models via
+  coordinate descent. *J Stat Softw* 2010;33:1–22.
+* Tibshirani R, et al. Strong rules for discarding predictors in lasso-type problems. *J R Stat
+  Soc B* 2012;74:245–66.
+* DeLong ER, DeLong DM, Clarke-Pearson DL. Comparing the areas under two or more correlated
+  ROC curves. *Biometrics* 1988;44:837–45.
+* Varma S, Simon R. Bias in error estimation when using cross-validation for model selection.
+  *BMC Bioinformatics* 2006;7:91 (nested cross-validation).
+* Van Calster B, et al. Calibration: the Achilles heel of predictive analytics. *BMC Med*
+  2019;17:230.
 * Troyanskaya O, et al. Missing value estimation methods for DNA microarrays.
   *Bioinformatics* 2001;17:520–5 (kNN imputation).
 * Johnson WE, Li C, Rabinovic A. Adjusting batch effects in microarray expression data using
