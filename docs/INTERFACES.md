@@ -285,6 +285,17 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
     timepoint?, metadata, scale}`); `link_clinical(omics, clinical, id_column, LinkBy::{Sample,
     Participant}, strict) -> Linked {omics, clinical, id_column, unmatched_omics,
     unmatched_clinical}`. GlassBox step ids `omics_import`, `omics_link`, stage `omics`.
+  * QC: `run_qc(omics, QcSpec {sample_max_missing (0.2), sample_max_below_lod (0.5),
+    exclude_qc_warning (true), protein_max_missing (0.2), protein_max_below_lod (0.5),
+    protein_min_sd (1e-6), protein_max_mode_share (0.95), pca_sd (4), median_iqr_sd (3)}) ->
+    QcResult {spec, samples [SampleQc {sample_id, plate?, missing_share, below_lod_share,
+    qc_warning, pc1?, pc2?, panels [PanelStats {panel, median, iqr, outlier}], reasons,
+    excluded}], proteins [ProteinQc {id, panel?, missing_share, below_lod_share, sd, reasons,
+    excluded}], pca? {n_samples, n_proteins, sdev, variance_explained, converged}, kept_samples,
+    kept_proteins, summary}` with `QcResult::apply`; `pca_scores`. GlassBox step id `omics_qc`.
+  * Golden validation: `validation/omics/make_golden.R` (R, not run in CI) writes
+    `crates/rustclinica-omics/tests/golden/*.json` from `fixture.csv`; `tests/golden.rs`
+    compares.
   * Synthetic data: `sample::{synthetic_cohort(SyntheticSpec), SyntheticCohort {omics, clinical,
     truth}, Truth {signal, bad_samples, low_detection, plate_offsets, intercept}}` with
     `olink_long_csv` and `clinical_csv`.
