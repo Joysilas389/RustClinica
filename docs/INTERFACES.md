@@ -334,12 +334,42 @@ Every crate's public contract. Changing a serialised shape requires bumping the 
   * Synthetic data: `sample::{synthetic_cohort(SyntheticSpec), SyntheticCohort {omics, clinical,
     truth}, Truth {signal, bad_samples, low_detection, plate_offsets, intercept}}` with
     `olink_long_csv` and `clinical_csv`.
+  * Engine (`rustclinica_engine::omics`): `OmicsFormat: olink_long | somascan_tidy | wide`;
+    `OmicsStage: qc | association | risk | all`; `OmicsSpec {format, olink?, wide?, id_column
+    ("sample_id"), link_by, strict_link, qc, normalise, association?, risk?}` with
+    `OmicsSpec::{sample, for_stage}`; `OmicsReport {schema_version, engine_version, report_id,
+    omics_sha256, clinical_sha256, spec, platform, scale, samples_imported, proteins_imported,
+    samples_linked, unmatched_omics, unmatched_clinical, plates_before, plates_after, qc,
+    association?, risk?, trace, results_sha256}`; `run_omics(omics_csv, clinical_csv, spec)`,
+    `omics_hash`, `omics_report_markdown`, `omics_sample_dataset(participants, proteins, null) ->
+    (olink_csv, clinical_csv)`. `results_sha256` is identical natively and in WebAssembly
+    (`validation/omics/wasm_native_hash.json`, checked by an engine test and by
+    `apps/web/scripts/omics-hash-check.mjs` in CI).
+  * Workflow nodes: `omics_import` (params `{"sample": {participants, proteins, null}}` or
+    `{omics_csv, format, id_column, link_by}` linked to the root data), `omics_qc`,
+    `omics_normalise`, `omics_association`, `omics_risk_score`; each needs an upstream
+    `omics_import`. Preset `omics_biomarker`.
+  * CLI: `sample omics | omics-clinical [--null]`, `omics-spec`, `omics | omics-qc | omics-assoc |
+    omics-risk | omics-report <omics.csv> <clinical.csv> [spec.json]`.
+  * REST: `POST /api/v1/omics`, `/api/v1/omics/qc`, `/api/v1/omics/assoc`, `/api/v1/omics/risk`
+    (`{omics_csv, clinical_csv, spec?}` → `OmicsReport`) and `/api/v1/omics/report`
+    (→ `text/markdown`).
+  * WASM: `omics_sample_dataset(participants, proteins, null)` (→ `{omics_csv, clinical_csv}`),
+    `omics_default_spec()`, `run_omics(omics_csv, clinical_csv, spec_json)`,
+    `omics_markdown(report_json)`, `omics_check(report_json)`.
+  * Facade: `OmicsStudy::{from_csv, synthetic, format, link, qc, normalise, associate,
+    association, risk_score, risk, with_spec, spec, run}` → `OmicsRun::{report, qc, association,
+    risk, significant_proteins, markdown}`; `rustclinica::omics` re-exports the crate.
+  * Web: the Proteomics & Omics workspace (`/app/omics`): QC with PCA, volcano and top proteins,
+    model comparison (AUROC with CIs, ΔAUROC by DeLong and bootstrap, ROC, calibration),
+    selection frequencies, GlassBox trace.
 * **Visual Workflow Studio** (`rustclinica_engine::workflow`, ADR 0021):
   * `NodeKind: data_source | data_quality | table_one | landmarks | train_evaluate | auto_ml |
-    fairness_audit`; `NodeStatus: succeeded | warning | skipped | failed`; `WorkflowNode {id,
+    fairness_audit | omics_import | omics_qc | omics_normalise | omics_association |
+    omics_risk_score`; `NodeStatus: succeeded | warning | skipped | failed`; `WorkflowNode {id,
     label, kind, x, y, params}`; `WorkflowEdge {from, to, label?}`; `WorkflowSpec {name,
     description, nodes, edges}` with `WorkflowSpec::{presets, preset}` (`clinical_prediction`,
-    `governed_automl`, `longitudinal_landmark`).
+    `governed_automl`, `longitudinal_landmark`, `omics_biomarker`).
   * `WorkflowValidation {valid, execution_order, errors, warnings}` via `validate_workflow`
     (deterministic Kahn's topological sort keyed by declaration order, `DataSource` root check,
     `FairnessAudit` ancestor `TrainEvaluate` check).

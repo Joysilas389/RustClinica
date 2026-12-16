@@ -108,6 +108,9 @@ jobs:
         run: npm ci
       - working-directory: apps/web
         run: npm run build:wasm
+      - name: Omics results hash, WebAssembly against native
+        working-directory: apps/web
+        run: node scripts/omics-hash-check.mjs
       - working-directory: apps/web
         run: npm run build
       - name: Responsive layout check (headless Chrome)

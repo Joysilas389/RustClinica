@@ -1444,7 +1444,12 @@ export type NodeKind =
   | 'landmarks'
   | 'train_evaluate'
   | 'auto_ml'
-  | 'fairness_audit';
+  | 'fairness_audit'
+  | 'omics_import'
+  | 'omics_qc'
+  | 'omics_normalise'
+  | 'omics_association'
+  | 'omics_risk_score';
 
 export type NodeStatus = 'succeeded' | 'warning' | 'skipped' | 'failed';
 
@@ -1642,3 +1647,188 @@ export interface SentinelReport {
 }
 
 
+
+// ---- Proteomics and omics (crates/rustclinica-omics, engine/src/omics.rs) ----
+
+export type OmicsModelKind = 'clinical' | 'proteins' | 'combined';
+
+export interface OmicsQcSpec {
+  sample_max_missing: number;
+  sample_max_below_lod: number;
+  exclude_qc_warning: boolean;
+  protein_max_missing: number;
+  protein_max_below_lod: number;
+  protein_min_sd: number;
+  protein_max_mode_share: number;
+  pca_sd: number | null;
+  median_iqr_sd: number | null;
+}
+
+export interface OmicsNormaliseSpec {
+  plate_centring: boolean;
+  lod: { method: 'keep' | 'lod' | 'lod_over_sqrt2' | 'exclude_above'; max_share?: number };
+  imputation: { method: 'none' | 'half_min' | 'knn'; k?: number };
+  unseen_plate: string;
+}
+
+export interface OmicsAssocSpec {
+  variable: string;
+  covariates: string[];
+  categorical?: string[];
+  direction: 'outcome_on_protein' | 'protein_on_exposure';
+  family: Family;
+  positive_level?: string | null;
+  standardise: boolean;
+  plate_covariate: boolean;
+  fdr: number;
+}
+
+export interface OmicsRiskSpec {
+  outcome: string;
+  positive_level?: string | null;
+  clinical: string[];
+  outer_folds: number;
+  inner_folds: number;
+  alphas: number[];
+  n_lambda: number;
+  lambda_min_ratio: number;
+  normalise: OmicsNormaliseSpec;
+  penalise_clinical: boolean;
+  bootstrap: number;
+  seed: number;
+}
+
+export interface OmicsSpec {
+  format: 'olink_long' | 'somascan_tidy' | 'wide';
+  olink?: unknown;
+  wide?: unknown;
+  id_column: string;
+  link_by: 'sample' | 'participant';
+  strict_link: boolean;
+  qc: OmicsQcSpec;
+  normalise: OmicsNormaliseSpec;
+  association?: OmicsAssocSpec | null;
+  risk?: OmicsRiskSpec | null;
+}
+
+export interface OmicsSampleQc {
+  sample_id: string;
+  plate?: string | null;
+  missing_share: number;
+  below_lod_share: number;
+  qc_warning: boolean;
+  pc1?: number | null;
+  pc2?: number | null;
+  panels: { panel: string; median: number; iqr: number; outlier: boolean }[];
+  reasons: string[];
+  excluded: boolean;
+}
+
+export interface OmicsProteinQc {
+  id: string;
+  panel?: string | null;
+  missing_share: number;
+  below_lod_share: number;
+  sd: number;
+  reasons: string[];
+  excluded: boolean;
+}
+
+export interface OmicsQcResult {
+  spec: OmicsQcSpec;
+  samples: OmicsSampleQc[];
+  proteins: OmicsProteinQc[];
+  pca?: { n_samples: number; n_proteins: number; sdev: number[]; variance_explained: number[]; converged: boolean } | null;
+  kept_samples: number[];
+  kept_proteins: number[];
+  summary: Record<string, number>;
+}
+
+export interface OmicsPlateDiagnostics {
+  plates: { plate: string; n_samples: number; median: number; iqr: number }[];
+  r_squared: number[];
+  median_r_squared: number;
+  proteins_over_10_percent: number;
+}
+
+export interface OmicsProteinAssoc {
+  id: string;
+  assay?: string | null;
+  panel?: string | null;
+  n: number;
+  events?: number | null;
+  estimate: number;
+  std_error: number;
+  ci: [number, number];
+  p_value: number;
+  q_value: number;
+  p_bonferroni: number;
+  odds_ratio?: [number, number, number] | null;
+  significant: boolean;
+  notes?: string[];
+}
+
+export interface OmicsAssocResult {
+  spec: OmicsAssocSpec;
+  family: Family;
+  terms: string[];
+  proteins: OmicsProteinAssoc[];
+  failed: { id: string; reason: string }[];
+  n_tested: number;
+  n_significant_fdr: number;
+  n_significant_bonferroni: number;
+  inflation: number;
+  bonferroni_line: number;
+  volcano: { id: string; label: string; estimate: number; neg_log10_p: number; significant: boolean }[];
+  manhattan: { id: string; panel: string; position: number; neg_log10_p: number; significant: boolean }[];
+}
+
+export interface OmicsPerformance {
+  kind: OmicsModelKind;
+  auroc: number;
+  auroc_ci: [number, number];
+  brier: number;
+  calibration_in_the_large: number;
+  calibration_intercept?: number | null;
+  calibration_slope?: number | null;
+  calibration_curve: { n: number; mean_predicted: number; observed: number }[];
+  roc: [number, number, number | null][];
+}
+
+export interface OmicsRiskResult {
+  spec: OmicsRiskSpec;
+  n: number;
+  events: number;
+  n_dropped: number;
+  n_proteins: number;
+  performance: OmicsPerformance[];
+  comparisons: { a: OmicsModelKind; b: OmicsModelKind; difference: number; delong_ci: [number, number]; delong_p: number; bootstrap_ci: [number, number]; bootstrap_resamples: number }[];
+  folds: { fold: number; kind: OmicsModelKind; n_train: number; n_test: number; alpha?: number | null; lambda?: number | null; proteins_selected: number; auroc?: number | null }[];
+  selection: { id: string; label: string; frequency_proteins: number; frequency_combined: number; final_coefficient: number }[];
+  out_of_fold: { sample_id: string; fold: number; outcome: number; clinical: number; proteins: number; combined: number }[];
+  tuning: Record<string, { alpha: number; lambdas: number[]; deviance: number[] }[]>;
+  models: unknown[];
+}
+
+export interface OmicsReport {
+  schema_version: number;
+  engine_version: string;
+  report_id: string;
+  omics_sha256: string;
+  clinical_sha256: string;
+  spec: OmicsSpec;
+  platform: string;
+  scale: string;
+  samples_imported: number;
+  proteins_imported: number;
+  samples_linked: number;
+  unmatched_omics: string[];
+  unmatched_clinical: string[];
+  plates_before: OmicsPlateDiagnostics;
+  plates_after: OmicsPlateDiagnostics;
+  qc: OmicsQcResult;
+  association?: OmicsAssocResult | null;
+  risk?: OmicsRiskResult | null;
+  trace: { steps: StepRecord[] };
+  results_sha256: string;
+}

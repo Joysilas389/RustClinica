@@ -2,7 +2,7 @@
 // All computation happens in Rust; this file only loads the module and parses JSON.
 import init, * as wasm from '../wasm-pkg/rustclinica_wasm.js';
 import wasmUrl from '../wasm-pkg/rustclinica_wasm_bg.wasm?url';
-import type { AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, GovernanceApproval, ImagingReport, ImagingSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, ModelCard, ModelStage, SentinelReport, SentinelSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, WorkflowReport, WorkflowSpec, WorkflowValidation, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
+import type { OmicsReport, OmicsSpec, AutoMlReport, AutoMlSpec, EwsReport, EwsSpec, GovernanceApproval, ImagingReport, ImagingSpec, LandmarkReport, LandmarkSpec, MixedReport, MixedSpec, ModelCard, ModelStage, SentinelReport, SentinelSpec, TableFormat, TimelineReport, TimelineSpec, WaveformReport, WaveformSpec, WorkflowReport, WorkflowSpec, WorkflowValidation, ExperimentRecord, Inspection, PipelineConfig, PowerReport, PowerSpec, ReproductionReport, SignatureCheck, StatisticsConfig, StatisticsReport, ValidationReport } from './types';
 
 let ready: Promise<void> | null = null;
 
@@ -280,6 +280,21 @@ export const engine = {
   imagingMarkdown: (r: ImagingReport) => textOrThrow(wasm.imaging_markdown(rawJson.get(r) ?? JSON.stringify(r))),
   imagingTableExport: (r: ImagingReport, table: 'qc' | 'features', format: TableFormat) =>
     textOrThrow(wasm.imaging_table_export(rawJson.get(r) ?? JSON.stringify(r), table, format)),
+  /** Omics: the synthetic Olink-like pregnancy cohort (long-format proteomics and its clinical table). */
+  omicsSampleDataset: (participants: number, proteins: number, isNull: boolean) =>
+    parse<{ omics_csv: string; clinical_csv: string }>(wasm.omics_sample_dataset(participants, proteins, isNull)),
+  /** Omics: the default analysis of the synthetic cohort. */
+  omicsDefaultSpec: () => parse<OmicsSpec>(wasm.omics_default_spec()),
+  /** Omics: import, link, QC, normalisation, association and risk scores, computed in Rust. */
+  runOmics: (omicsCsv: string, clinicalCsv: string, spec: OmicsSpec) => {
+    const json = wasm.run_omics(omicsCsv, clinicalCsv, JSON.stringify(spec));
+    const r = parse<OmicsReport>(json);
+    rawJson.set(r, json);
+    return r;
+  },
+  omicsMarkdown: (r: OmicsReport) => textOrThrow(wasm.omics_markdown(rawJson.get(r) ?? JSON.stringify(r))),
+  /** The engine's own JSON for an omics report, for download. */
+  omicsJson: (r: OmicsReport) => rawJson.get(r) ?? JSON.stringify(r),
   /** Visual Workflow Studio: return one of the built-in clinical DAG presets. */
   workflowPreset: (name: string) => parse<WorkflowSpec>(wasm.workflow_preset(name)),
   /** Visual Workflow Studio: validate a workflow DAG specification in Rust. */

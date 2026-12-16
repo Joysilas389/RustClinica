@@ -323,6 +323,29 @@ interval and the paired DeLong test agree with R `pROC` to 1e-9. On the full syn
 (600 × 1,500), nested cross-validation takes about 12 seconds (release build) and the combined
 model's AUROC exceeds the clinical model's with a bootstrap interval excluding zero.
 
+## 9. Reports, reproducibility and the interfaces
+
+**What.** `rustclinica_engine::omics::run_omics` runs the whole study in one call: import,
+linking, QC, normalisation, association and risk scores. It returns one `OmicsReport` with the
+GlassBox trace (every step, its parameters, each excluded sample or protein with the rule it
+failed, and the Rust source that ran), a `report_id` that hashes the inputs and the
+specification, and a `results_sha256` that hashes the results with timings removed.
+
+**Why.** A protein study is many decisions (QC limits, LOD handling, imputation, covariates,
+folds, penalties). Recording them all, with hashes of the input files, lets anyone rerun the
+same analysis and check that they got the same numbers.
+
+**Same numbers everywhere.** The CLI, the REST API, the WebAssembly build behind the web view,
+the workflow nodes and the Rust facade all call the same function. Transcendental functions
+come from `libm`, so floating-point results do not depend on the platform's maths library. One
+recorded case (`validation/omics/wasm_native_hash.json`) is run natively by an engine test and
+in WebAssembly by `apps/web/scripts/omics-hash-check.mjs` in CI; the two `results_sha256`
+values must be identical.
+
+**Pitfalls.** The hash covers the engine version, so it changes on every release by design.
+The web view runs the synthetic cohort only; analyse real data with the CLI or REST API on a
+machine you are authorised to use for it.
+
 ## References
 
 * Olink. *Data normalization and standardization* (white paper), and the OlinkAnalyze R package

@@ -836,6 +836,49 @@ async fn imaging_endpoints() {
 }
 
 #[tokio::test]
+async fn omics_endpoints() {
+    let (omics, clinical) = rustclinica_engine::omics_sample_dataset(80, 12, false);
+    let mut spec = rustclinica_engine::OmicsSpec::sample();
+    if let Some(r) = spec.risk.as_mut() {
+        r.outer_folds = 3;
+        r.inner_folds = 3;
+        r.bootstrap = 50;
+        r.n_lambda = 8;
+    }
+    let body = serde_json::json!({ "omics_csv": omics, "clinical_csv": clinical, "spec": spec })
+        .to_string();
+    let (s, v, text) = call("POST", "/api/v1/omics", "application/json", body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(v["samples_imported"], 80);
+    assert!(v["association"].is_object() && v["risk"].is_object());
+    let (s, v, _) = call("POST", "/api/v1/omics/qc", "application/json", body.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v.get("association").is_none() && v.get("risk").is_none());
+    let (s, v, _) = call(
+        "POST",
+        "/api/v1/omics/assoc",
+        "application/json",
+        body.clone(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["association"].is_object() && v.get("risk").is_none());
+    let (s, _, md) = call("POST", "/api/v1/omics/report", "application/json", body).await;
+    assert_eq!(s, StatusCode::OK, "{md}");
+    assert!(md.starts_with("# Omics report"), "{md}");
+    // An omics table with no matching clinical IDs -> 422.
+    let (s, _, _) = call(
+        "POST",
+        "/api/v1/omics/qc",
+        "application/json",
+        serde_json::json!({ "omics_csv": omics, "clinical_csv": "sample_id,age\nX1,30\n" })
+            .to_string(),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
 async fn workflow_endpoints() {
     let spec = rustclinica_engine::WorkflowSpec::preset("clinical_prediction").unwrap();
     let (s, v, text) = call(

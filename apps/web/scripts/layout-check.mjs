@@ -240,6 +240,20 @@ for (const width of widths) {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px signal quality     scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
     if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-waveforms.png`, fullPage: true });
   }
+  // Proteomics: QC, volcano and the three-model comparison on the synthetic cohort.
+  await page.goto(`${base}#/app/omics`);
+  await page.getByText('Combined AUROC').first().waitFor({ timeout: 120000 });
+  await page.getByText('Principal components of every sample').first().waitFor({ timeout: 120000 });
+  for (const [tab, marker, name] of [['Associations', 'Top proteins', 'omics volcano    '], ['Risk scores', 'Differences in AUROC', 'omics risk scores'], ['Quality control', 'Excluded samples', 'omics QC         ']]) {
+    await page.getByRole('button', { name: tab, exact: true }).click();
+    await page.getByText(marker).first().waitFor({ timeout: 10000 });
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    const engineError = await page.locator('.alert-danger').count();
+    const ok = sw <= cw && engineError === 0;
+    if (!ok) failures++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(width).padStart(4)}px ${name}  scrollWidth=${sw} clientWidth=${cw}${engineError ? ' ENGINE ERROR' : ''}`);
+    if (shots && (width === 390 || width === 1280)) await page.screenshot({ path: `${shots}/${width}-${name.trim().replace(/ /g, '-')}.png`, fullPage: true });
+  }
   // Landmark dataset and mixed model on the synthetic inpatient courses, then the landmark
   // dataset through the model pipeline with patient-grouped splitting.
   await page.goto(`${base}#/app/landmarks`);

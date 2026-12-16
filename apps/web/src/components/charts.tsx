@@ -2898,6 +2898,11 @@ const WORKFLOW_KIND_COLOR: Record<NodeKind, string> = {
   train_evaluate: CATEGORICAL[6],
   auto_ml: CATEGORICAL[1],
   fairness_audit: CATEGORICAL[5],
+  omics_import: CATEGORICAL[7],
+  omics_qc: CATEGORICAL[2],
+  omics_normalise: CATEGORICAL[4],
+  omics_association: CATEGORICAL[3],
+  omics_risk_score: CATEGORICAL[6],
 };
 
 const WORKFLOW_KIND_LABEL: Record<NodeKind, string> = {
@@ -2908,6 +2913,11 @@ const WORKFLOW_KIND_LABEL: Record<NodeKind, string> = {
   train_evaluate: 'Train & evaluate',
   auto_ml: 'Clinical AutoML',
   fairness_audit: 'Fairness audit',
+  omics_import: 'Omics import',
+  omics_qc: 'Omics QC',
+  omics_normalise: 'Omics normalisation',
+  omics_association: 'Protein association',
+  omics_risk_score: 'Protein risk score',
 };
 
 const WORKFLOW_STATUS_STYLE: Record<NodeStatus | 'idle', { label: string; fg: string; bg: string }> = {
@@ -3408,3 +3418,112 @@ export function SentinelDriftChart({
 }
 
 
+
+export interface GroupedPoint {
+  x: number;
+  y: number;
+  /** Index into `groups`. */
+  group: number;
+  /** Shown in the tooltip, and next to the point when `labelled`. */
+  label: string;
+  labelled?: boolean;
+}
+
+/**
+ * A scatter with a few named groups (colour plus marker shape, so identity is never colour
+ * alone), optional horizontal and vertical reference lines, direct labels for a handful of
+ * points and a hover tooltip. Used for volcano plots and PCA score plots.
+ */
+export function GroupedScatter({ points, groups, xLabel, yLabel, label, hlines = [], vlines = [], yFromZero = false }: { points: GroupedPoint[]; groups: string[]; xLabel: string; yLabel: string; label: string; hlines?: { y: number; name: string }[]; vlines?: number[]; yFromZero?: boolean }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const fin = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (fin.length === 0) return null;
+  const top = 14 + 16 * Math.ceil(groups.length / 2);
+  const xs = fin.map((p) => p.x);
+  const ys = fin.map((p) => p.y);
+  let [x0, x1] = [Math.min(...xs, ...vlines), Math.max(...xs, ...vlines)];
+  let [y0, y1] = [yFromZero ? 0 : Math.min(...ys), Math.max(...ys, ...hlines.map((h) => h.y))];
+  const px = (x1 - x0 || 1) * 0.05;
+  const py = (y1 - y0 || 1) * 0.05;
+  x0 -= px;
+  x1 += px;
+  if (!yFromZero) y0 -= py;
+  y1 += py;
+  const X = (v: number) => M.l + ((v - x0) / (x1 - x0)) * iw;
+  const Y = (v: number) => top + M.t + (1 - (v - y0) / (y1 - y0)) * ih;
+  const color = (g: number) => CATEGORICAL[g % CATEGORICAL.length];
+  const mark = (p: GroupedPoint, r: number, extra: Record<string, unknown> = {}) =>
+    p.group === 0 ? (
+      <circle cx={X(p.x)} cy={Y(p.y)} r={r} fill={color(0)} fillOpacity={0.5} {...extra} />
+    ) : (
+      <rect x={X(p.x) - r} y={Y(p.y) - r} width={2 * r} height={2 * r} fill={color(p.group)} stroke="var(--viz-surface)" strokeWidth={1} {...extra} />
+    );
+  const order = fin.map((_, i) => i).sort((a, b) => fin[a].group - fin[b].group);
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const svg = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
+    const mx = ((e.clientX - svg.left) / svg.width) * W;
+    const my = ((e.clientY - svg.top) / svg.height) * (H + top);
+    let best = -1;
+    let d = 144;
+    fin.forEach((p, i) => {
+      const dd = (X(p.x) - mx) ** 2 + (Y(p.y) - my) ** 2;
+      if (dd < d) {
+        d = dd;
+        best = i;
+      }
+    });
+    setHover(best < 0 ? null : best);
+  };
+  const hp = hover === null ? null : fin[hover];
+  return (
+    <svg viewBox={`0 0 ${W} ${H + top}`} className="viz" role="img" aria-label={label}>
+      {groups.map((g, k) => {
+        const x = M.l + (k % 2) * ((W - M.l) / 2);
+        const y = 12 + 16 * Math.floor(k / 2);
+        return (
+          <g key={g}>
+            {k === 0 ? <circle cx={x + 5} cy={y - 4} r={4} fill={color(0)} fillOpacity={0.5} /> : <rect x={x + 1} y={y - 8} width={8} height={8} fill={color(k)} />}
+            <text x={x + 14} y={y} className="viz-label">{g}</text>
+          </g>
+        );
+      })}
+      <g className="viz-axis">
+        {linearAxis(y0, y1).map((t) => (
+          <g key={`y${t}`}>
+            <line x1={M.l} x2={M.l + iw} y1={Y(t)} y2={Y(t)} className="viz-grid" />
+            <text x={M.l - 6} y={Y(t) + 4} textAnchor="end">{tick(t)}</text>
+          </g>
+        ))}
+        {linearAxis(x0, x1).map((t) => (
+          <text key={`x${t}`} x={X(t)} y={top + H - M.b + 16} textAnchor="middle">{tick(t)}</text>
+        ))}
+        <text x={M.l + iw / 2} y={top + H - 4} textAnchor="middle" className="viz-axis-title">{xLabel}</text>
+        <text transform={`translate(12 ${top + M.t + ih / 2}) rotate(-90)`} textAnchor="middle" className="viz-axis-title">{yLabel}</text>
+      </g>
+      {vlines.map((v) => <line key={`v${v}`} x1={X(v)} x2={X(v)} y1={Y(y0)} y2={Y(y1)} stroke={REF} strokeDasharray="4 4" />)}
+      {hlines.map((h) => (
+        <g key={h.name}>
+          <line x1={M.l} x2={M.l + iw} y1={Y(h.y)} y2={Y(h.y)} stroke={REF} strokeDasharray="4 4" />
+          <text x={M.l + 4} y={Y(h.y) - 4} className="viz-label">{h.name}</text>
+        </g>
+      ))}
+      {order.map((i) => <g key={i}>{mark(fin[i], fin[i].group === 0 ? 2.4 : 3.5)}</g>)}
+      {fin.filter((p) => p.labelled).map((p) => (
+        <text key={`l${p.label}`} x={X(p.x) + (X(p.x) > W * 0.7 ? -6 : 6)} y={Y(p.y) - 5} textAnchor={X(p.x) > W * 0.7 ? 'end' : 'start'} className="viz-label">{p.label}</text>
+      ))}
+      {hp && (
+        <g>
+          {mark(hp, 5, { fillOpacity: 1 })}
+          <foreignObject x={X(hp.x) > W * 0.6 ? X(hp.x) - 160 : X(hp.x) + 10} y={Math.max(0, Math.min(Y(hp.y) - 20, H + top - 74))} width={150} height={70} pointerEvents="none">
+            <div className="viz-tooltip">
+              <div><b>{hp.label}</b></div>
+              <div>{xLabel}: {fmt(hp.x)}</div>
+              <div>{yLabel}: {fmt(hp.y)}</div>
+            </div>
+          </foreignObject>
+        </g>
+      )}
+      <rect x={M.l} y={top + M.t} width={iw} height={ih} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+    </svg>
+  );
+}

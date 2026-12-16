@@ -38,6 +38,10 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     ],
   },
   {
+    group: 'Omics',
+    items: [{ to: '/app/omics', icon: 'bi-diagram-2', label: 'Proteomics & Omics', hint: 'Olink/SomaScan QC, protein associations and risk scores with nested CV' }],
+  },
+  {
     group: 'Transparency',
     items: [
       { to: '/app/glassbox', icon: 'bi-eye', label: 'GlassBox', hint: 'Every step, its parameters and the Rust that ran' },
