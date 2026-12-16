@@ -47,3 +47,38 @@ norm <- list(
 write_json(norm, file.path(dir, "normalise.json"), digits = NA, auto_unbox = TRUE,
            na = "null", pretty = FALSE)
 cat("wrote", file.path(dir, "normalise.json"), "\n")
+
+# ---- Association: per-protein glm (logistic) and lm, BH and Bonferroni ----
+assoc <- function(kind) {
+  rows <- lapply(prot, function(p) {
+    ok <- !is.na(fx[[p]])
+    df <- fx[ok, ]
+    df$z <- as.numeric(scale(df[[p]]))
+    df$plate <- factor(df$plate)
+    if (kind == "logistic") {
+      m <- glm(gdm ~ z + age + bmi + parity + plate, family = binomial, data = df,
+               control = glm.control(epsilon = 1e-12, maxit = 100))
+      s <- summary(m)$coefficients["z", ]
+      ci <- s[1] + c(-1, 1) * qnorm(0.975) * s[2]
+    } else if (kind == "linear") {
+      m <- lm(glucose_1h ~ z + age + bmi + plate, data = df)
+      s <- summary(m)$coefficients["z", ]
+      ci <- unname(confint(m)["z", ])
+    } else {
+      m <- lm(z ~ bmi + age + plate, data = df)
+      s <- summary(m)$coefficients["bmi", ]
+      ci <- unname(confint(m)["bmi", ])
+    }
+    c(estimate = unname(s[1]), se = unname(s[2]), p = unname(s[4]), lo = ci[1], hi = ci[2],
+      n = sum(ok))
+  })
+  r <- do.call(rbind, rows)
+  list(estimate = unname(r[, "estimate"]), se = unname(r[, "se"]), p = unname(r[, "p"]),
+       ci_low = unname(r[, "lo"]), ci_high = unname(r[, "hi"]), n = unname(r[, "n"]),
+       q = p.adjust(r[, "p"], "BH"), bonferroni = p.adjust(r[, "p"], "bonferroni"))
+}
+association <- list(logistic = assoc("logistic"), linear = assoc("linear"),
+                    reverse = assoc("reverse"))
+write_json(association, file.path(dir, "association.json"), digits = NA, auto_unbox = TRUE,
+           pretty = FALSE)
+cat("wrote", file.path(dir, "association.json"), "\n")

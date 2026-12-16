@@ -195,12 +195,67 @@ share of variance explained by plate (R² of a one-way model, as R `lm(protein ~
 the median R² and the number of proteins where plate explains more than 10%. Run it before and
 after normalisation to see whether a plate effect exists and whether centring removed it.
 
+## 7. Protein-by-protein association testing
+
+**What.** `associate` fits one regression per protein on the rows with no missing values for
+that model (complete cases):
+
+* *Outcome on protein* (default): `outcome ~ protein + covariates + plate`. Logistic regression
+  for a binary outcome (estimates are log odds ratios; odds ratios are reported too) or linear
+  regression for a continuous one.
+* *Protein on exposure* (reverse): `protein ~ exposure + covariates + plate`, linear. Use it to
+  ask which proteins a clinical factor such as BMI moves.
+
+With `standardise` on (default) the protein is scaled to mean 0, SD 1 over the rows used, so
+estimates are *per SD of the protein* (outcome on protein) or *in protein SDs* (reverse), and
+comparable across proteins. Plate enters as dummy variables (default on). Text covariates, and
+numeric covariates listed in `categorical`, are dummy-coded against their first level.
+
+For each protein: n (and events), estimate, standard error, 95% confidence interval (t for
+linear, normal for logistic), two-sided p-value (t or Wald z), the Benjamini–Hochberg adjusted
+p-value (q) and the Bonferroni adjusted p-value. A protein is called significant when q is below
+the false discovery rate (default 5%). The result also carries volcano-plot data (estimate
+against −log10 p), Manhattan-plot data (proteins by panel), the Bonferroni line, and the genomic
+inflation factor λ (median Wald χ² / 0.455), which is near 1 when most proteins are null.
+
+**Why.** Thousands of tests at p < 0.05 would give dozens of false positives by chance. The
+Benjamini–Hochberg procedure keeps the expected share of false discoveries among the proteins
+called significant at or below the chosen rate; Bonferroni is stricter (no false positive with
+95% probability) and is shown for comparison.
+
+**Assumptions.** Each model's usual assumptions (linearity on the log scale, independent
+observations, for linear models roughly constant variance). BH assumes independence or positive
+dependence between tests; correlated proteins are common, which usually makes BH conservative.
+
+**Pitfalls.**
+* *Association is not causation.* A protein can be a consequence of early disease, a marker of
+  a confounder you did not adjust for (BMI is a strong one in pregnancy), or a plate artefact if
+  cases and controls were not spread across plates.
+* *Separation.* When a protein (nearly) perfectly predicts a binary outcome, logistic estimates
+  run off to infinity. Proteins whose fitted probabilities come within 1e-8 of 0 or 1 carry a
+  note and a GlassBox warning; their estimates and p-values are unreliable. Penalised
+  (Firth) regression is planned.
+* *Complete cases* differ by protein, so n varies; heavy missingness in one protein makes its
+  sample different from the others'.
+* *Small events per variable* (fewer than about 10 events per coefficient) gives unstable
+  logistic estimates.
+
+**Validation.** On the fixture (120 samples × 40 proteins), estimates, standard errors,
+confidence intervals, p-values, BH q-values and Bonferroni p-values agree with R `glm` (logistic,
+to 1e-5 relative) and `lm` (linear and reverse, to 1e-9 relative) with `p.adjust`. On synthetic
+data, planted proteins are recovered at FDR 5% with at most two false discoveries, and on the
+null variant p-values are uniform (Kolmogorov–Smirnov test) with λ near 1.
+
 ## References
 
 * Olink. *Data normalization and standardization* (white paper), and the OlinkAnalyze R package
   documentation.
 * OlinkAnalyze R package: `olink_qc_plot` (median/IQR outliers) and `olink_pca_plot`
   (outliers more than 4 SDs from the mean on PC1 or PC2).
+* Benjamini Y, Hochberg Y. Controlling the false discovery rate: a practical and powerful
+  approach to multiple testing. *J R Stat Soc B* 1995;57:289–300.
+* Devlin B, Roeder K. Genomic control for association studies. *Biometrics* 1999;55:997–1004
+  (inflation factor λ).
 * Troyanskaya O, et al. Missing value estimation methods for DNA microarrays.
   *Bioinformatics* 2001;17:520–5 (kNN imputation).
 * Johnson WE, Li C, Rabinovic A. Adjusting batch effects in microarray expression data using

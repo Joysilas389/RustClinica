@@ -604,6 +604,89 @@ fn fit(x: &[f64], p: usize, y: &[f64], offset: &[f64], family: Family) -> Res<Fi
     })
 }
 
+/// A model fitted directly on a design matrix, without the diagnostics of [`regression`]: for
+/// fitting the same model many times (for example once per protein).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MatrixFit {
+    pub beta: Vec<f64>,
+    /// Standard errors: σ²(X'X)⁻¹ for linear, (X'WX)⁻¹ for logistic and Poisson.
+    pub std_error: Vec<f64>,
+    pub residual_df: usize,
+    /// Residual standard error (linear).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sigma: Option<f64>,
+    pub deviance: f64,
+    pub converged: bool,
+    pub iterations: usize,
+    /// Logistic: some fitted probabilities are within 1e-8 of 0 or 1 (compare R's glm warning
+    /// "fitted probabilities numerically 0 or 1 occurred"), a sign of complete or quasi-complete
+    /// separation; estimates and standard errors are unreliable.
+    pub separation: bool,
+}
+
+impl MatrixFit {
+    /// Two-sided p-value of coefficient `k`: t on the residual df (linear) or Wald z.
+    pub fn p_value(&self, k: usize, family: Family) -> f64 {
+        let stat = self.beta[k] / self.std_error[k];
+        match family {
+            Family::Linear => crate::dist::t_two_sided(stat, self.residual_df as f64),
+            _ => 2.0 * (1.0 - crate::dist::normal_cdf(stat.abs())),
+        }
+    }
+    /// Two-sided `level` confidence interval of coefficient `k` (t or normal quantile).
+    pub fn ci(&self, k: usize, family: Family, level: f64) -> (f64, f64) {
+        let q = match family {
+            Family::Linear => crate::dist::t_quantile(0.5 + level / 2.0, self.residual_df as f64),
+            _ => crate::dist::normal_quantile(0.5 + level / 2.0),
+        };
+        (
+            self.beta[k] - q * self.std_error[k],
+            self.beta[k] + q * self.std_error[k],
+        )
+    }
+}
+
+/// Fit a linear, logistic or Poisson model (no offset) on a row-major `n × p` design matrix
+/// that already holds an intercept column. Same algorithm as [`regression`] (least squares;
+/// IRLS from statsmodels' starting values, converging on relative deviance change 1e-10).
+pub fn fit_matrix(x: &[f64], p: usize, y: &[f64], family: Family) -> Res<MatrixFit> {
+    let n = y.len();
+    if x.len() != n * p {
+        return Err(format!(
+            "the design has {} values for {n} rows × {p} columns",
+            x.len()
+        ));
+    }
+    if n <= p {
+        return Err(format!("{n} rows are too few for {p} coefficients"));
+    }
+    let f = fit(x, p, y, &vec![0.0; n], family)?;
+    let residual_df = n - p;
+    let (scale, sigma) = if family == Family::Linear {
+        let s2 = f.deviance / residual_df as f64;
+        (s2, Some(s2.sqrt()))
+    } else {
+        (1.0, None)
+    };
+    let std_error = (0..p)
+        .map(|k| (scale * f.cov[k * p + k]).max(0.0).sqrt())
+        .collect();
+    // IRLS stops on the deviance, before fitted probabilities reach machine precision, so the
+    // check uses 1e-8 rather than R's 10 × machine epsilon.
+    let separation =
+        family == Family::Logistic && f.mu.iter().any(|&m| !(1e-8..=1.0 - 1e-8).contains(&m));
+    Ok(MatrixFit {
+        beta: f.beta,
+        std_error,
+        residual_df,
+        sigma,
+        deviance: f.deviance,
+        converged: f.converged,
+        iterations: f.iterations,
+        separation,
+    })
+}
+
 fn loglik(y: &[f64], mu: &[f64], family: Family) -> f64 {
     y.iter()
         .zip(mu)
