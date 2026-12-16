@@ -371,13 +371,12 @@ pub fn import_olink_long(d: &Dataset, cols: &OlinkColumns) -> Res<(OmicsDataset,
     let mut controls = 0usize;
     for r in 0..d.n_rows() {
         let row = d.row_ids()[r];
-        let sid =
-            text(sc, r).ok_or_else(|| format!("row {} has no {}", row + 1, cols.sample_id))?;
+        let sid = text(sc, r).ok_or_else(|| format!("row {} has no {}", row, cols.sample_id))?;
         if cols.drop_controls && sid.to_ascii_uppercase().starts_with("CONTROL") {
             controls += 1;
             continue;
         }
-        let fid = text(oc, r).ok_or_else(|| format!("row {} has no {}", row + 1, cols.olink_id))?;
+        let fid = text(oc, r).ok_or_else(|| format!("row {} has no {}", row, cols.olink_id))?;
         let npx = number(nc, r, row, &cols.npx)?;
         let plate = plc.and_then(|c| text(c, r));
         let i = match b.sample_index.get(&sid) {
@@ -551,8 +550,7 @@ fn import_wide_inner(
     }
     for r in 0..d.n_rows() {
         let row = d.row_ids()[r];
-        let sid =
-            text(sc, r).ok_or_else(|| format!("row {} has no {}", row + 1, cols.sample_id))?;
+        let sid = text(sc, r).ok_or_else(|| format!("row {} has no {}", row, cols.sample_id))?;
         if b.sample_index
             .insert(sid.clone(), b.samples.len())
             .is_some()
