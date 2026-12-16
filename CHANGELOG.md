@@ -2,6 +2,23 @@
 
 All notable changes are documented here. The format follows Keep a Changelog; versions follow SemVer.
 
+## [0.2.0] - Unreleased
+
+### Added
+* Proteomics and omics module (`rustclinica-omics`, ADR 0023): import, clinical linking, QC,
+  normalisation, association testing, protein risk scores by nested cross-validation, engine
+  report, workflow nodes, CLI, REST, WebAssembly, facade and the Proteomics & Omics workspace.
+  Full notes in [docs/omics/CHANGELOG_v0.2.md](docs/omics/CHANGELOG_v0.2.md).
+* Tutorial 25: predicting a pregnancy complication from plasma proteomics.
+
+### Changed
+* `rustclinica-stats::regression::fit_matrix` for design-matrix fits, used by the association
+  scans; separation is flagged when fitted probabilities reach 1e-8 of 0 or 1.
+* `rustclinica-ml::elastic_net::fit_path`: warm-started penalty paths with penalty factors,
+  strong rules and KKT checks (matches R glmnet to 1e-6).
+* Engine version 0.2.0. Results hashes include the engine version, so they differ from 0.1.0
+  for identical inputs.
+
 ## [0.1.0] - Unreleased
 
 ### Added (after initial merge)

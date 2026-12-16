@@ -791,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-bias",
  "rustclinica-core",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-bias"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-glassbox",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "rustclinica-data",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libm",
  "serde",
@@ -869,7 +869,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-data"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "csv",
@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "rustclinica-bias",
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-explainability"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-glassbox",
@@ -914,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-features"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-data",
@@ -925,7 +925,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-glassbox"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "serde",
@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-imaging"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-data",
@@ -947,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-longitudinal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-data",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-ml"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-glassbox",
@@ -970,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-omics"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-data",
@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-quality"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-core",
  "rustclinica-data",
@@ -995,7 +995,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-stats"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libm",
  "rustclinica-core",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-data",
  "rustclinica-engine",
@@ -1019,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "rustclinica-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustclinica-data",
  "rustclinica-engine",
