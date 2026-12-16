@@ -7,8 +7,8 @@ import logo from '../components/logo.svg';
 
 type Status = 'available' | 'foundation' | 'planned';
 const STATUS: Record<Status, { label: string; cls: string }> = {
-  available: { label: 'Working in v0.1', cls: 'text-bg-success' },
-  foundation: { label: 'Foundations in v0.1', cls: 'text-bg-primary' },
+  available: { label: 'Working in v0.2', cls: 'text-bg-success' },
+  foundation: { label: 'Foundations in v0.2', cls: 'text-bg-primary' },
   planned: { label: 'Planned', cls: 'text-bg-secondary' },
 };
 
@@ -25,6 +25,7 @@ const CAPABILITIES: { icon: string; title: string; text: string; status: Status;
   { icon: 'bi-stars', title: 'Clinical AutoML', text: 'Leakage-safe multi-family model search with calibration- and fairness-aware ranking and strictly advisory governance (ADR 0019).', status: 'available' },
   { icon: 'bi-activity', title: 'Longitudinal and Signal Intelligence', text: 'NEWS2 and qSOFA at every set of observations, vital-sign trajectories, a monitoring audit, window-by-window signal quality and waveform features, leakage-safe landmark datasets, mixed-effects models and a single-patient clinical timeline workspace.', status: 'foundation', phase: 'Phase 3' },
   { icon: 'bi-image', title: 'Clinical Imaging', text: 'Image quality control (SNR, CNR, clipping, sharpness) and IBSI-inspired first-order & GLCM radiomics feature extraction ready for downstream prediction models (ADR 0020).', status: 'available' },
+  { icon: 'bi-diagram-2', title: 'Proteomics & Omics', text: 'Olink, SomaScan and wide import, sample and protein QC, plate normalisation and imputation, protein association with FDR control, and clinical, protein and combined elastic-net risk scores compared under nested cross-validation, validated against R (ADR 0023).', status: 'available' },
   { icon: 'bi-people', title: 'Bias Intelligence', text: 'Marginal and pairwise intersectional subgroup bias audits with worst-group AUROC, equalized odds gap, disparate impact ratio, and stratum calibration O:E (ADR 0022).', status: 'available' },
   { icon: 'bi-broadcast', title: 'Sentinel & Model Registry', text: 'Advisory post-deployment drift monitoring (PSI, KS, SMD, calibration O:E) paired with a governed Model Registry requiring human approval for approved and deployed stages (ADR 0022).', status: 'available' },
   { icon: 'bi-clipboard2-pulse', title: 'Clinical Trials', text: 'Design, power, randomisation and analysis planning aligned with CONSORT and ICH E9(R1).', status: 'planned', phase: 'Phase 5' },
@@ -78,7 +79,7 @@ export default function Landing() {
         <div className="container position-relative">
           <div className="row align-items-center g-4">
             <div className="col-lg-6 hero-copy">
-              <span className="badge rounded-pill hero-pill mb-3"><i className="bi bi-gear-wide-connected me-1" aria-hidden="true" />Rust-native · open source · v0.1 preview</span>
+              <span className="badge rounded-pill hero-pill mb-3"><i className="bi bi-gear-wide-connected me-1" aria-hidden="true" />Rust-native · open source · v0.2 preview</span>
               <h1 className="display-5 fw-bold lh-sm hero-title">The <span className="text-gradient">Clinical Intelligence</span> Computing Framework</h1>
               <p className="lead hero-lead mt-3">
                 RustClinica is a Rust-native ecosystem for clinical machine learning, statistics and research, built so that you can see

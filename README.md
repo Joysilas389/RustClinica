@@ -46,6 +46,13 @@ A complete, tested clinical ML workflow, executed by Rust:
     calibration `O:E` and slope, never auto-retraining/recalibrating/redeploying), single-axis and
     pairwise intersectional subgroup bias audits, and a versioned Model Registry enforcing
     mandatory human governance approval for `Approved` and `Deployed` stages
+17. **Analyse proteomics (v0.2)**: Olink, SomaScan and wide import linked to clinical data,
+    sample and protein QC with every exclusion logged, plate normalisation and imputation fitted
+    on training folds only, protein-by-protein association with FDR control, and clinical,
+    protein and combined elastic-net risk scores compared under nested cross-validation, all
+    validated against R (`glm`, `glmnet`, `pROC`, `prcomp`) and scikit-learn. See the
+    [tutorial](docs/book/src/tutorials/25-omics-proteomics.md) and
+    [docs/omics](docs/omics/README.md)
 
 **GlassBox** shows, for every step, why it ran, the mathematics, parameters, fitted values, warnings,
 limitations, timings, each changed value and excluded row traced back to its original row, and the
@@ -163,7 +170,7 @@ docs/                         Documentation book (docs/book), architecture repor
 ## Roadmap
 
 Phase 2 Visual Workflow Studio (declarative clinical analysis DAGs, deterministic Kahn topological validation, leakage-safe downstream propagation, GlassBox provenance, visual canvas, and CLI/REST/WASM parity done; ADR 0021) · Phase 3 Statistical Studio (all six parts done: descriptives, tests, regression, survival, diagnostic accuracy and agreement, sample size and power, statistical signal processing), Longitudinal and Signal Intelligence (all four parts done: early-warning
-scores and trajectories, signal quality and waveform features, landmark datasets and mixed models, single-patient clinical timelines), Clinical Deep Learning (tabular MLP with AdamW, early stopping and Integrated Gradients done; ADR 0018), Clinical AutoML (leakage-safe multi-family search, clinical composite objective, subgroup fairness screening and advisory-only governance done; ADR 0019), and Clinical Imaging (2D image QC, IBSI-inspired first-order and 4-orientation GLCM radiomics, synthetic phantoms, and radiomics CSV bridge done; ADR 0020) · Phase 4 Governance, Bias Intelligence, Sentinel Monitoring, and Model Registry (pairwise intersectional subgroup bias audit, strictly advisory Sentinel covariate/prediction/calibration drift monitoring, versioned Model Registry with mandatory human governance approval for `Approved` and `Deployed`, and CLI/REST/WASM/web parity done; ADR 0022) · Phase 5 Trials Studio and
+scores and trajectories, signal quality and waveform features, landmark datasets and mixed models, single-patient clinical timelines), Clinical Deep Learning (tabular MLP with AdamW, early stopping and Integrated Gradients done; ADR 0018), Clinical AutoML (leakage-safe multi-family search, clinical composite objective, subgroup fairness screening and advisory-only governance done; ADR 0019), and Clinical Imaging (2D image QC, IBSI-inspired first-order and 4-orientation GLCM radiomics, synthetic phantoms, and radiomics CSV bridge done; ADR 0020) · Phase 4 Governance, Bias Intelligence, Sentinel Monitoring, and Model Registry (pairwise intersectional subgroup bias audit, strictly advisory Sentinel covariate/prediction/calibration drift monitoring, versioned Model Registry with mandatory human governance approval for `Approved` and `Deployed`, and CLI/REST/WASM/web parity done; ADR 0022) · v0.2 Proteomics and omics (import, QC, normalisation, association, risk scores by nested cross-validation, CLI/REST/WASM/web parity; ADR 0023; Mendelian randomisation, mediation, longitudinal proteomics, multi-omics, pathway enrichment and ADAT/ANML import planned) · Phase 5 Trials Studio and
 a Rust-native agentic AI runtime · Phase 6 production maturity. See the architecture report.
 
 ## Licence

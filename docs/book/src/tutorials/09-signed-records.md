@@ -45,7 +45,7 @@ In Rust, load it from the file named by `RUSTCLINICA_SIGNING_KEY_FILE`:
     "experiment_id": "c9a16f6acd823cc01682d3560e644476232f2a6d2c13c0f5bd3a2e6654848c5d",
     "results_sha256": "40b7b89d576b18fb354ba699eb4832e95a930e1af3c6c3185994438519b34f0b",
     "dataset_sha256": "2813cd033d24f4c105a3410a9d02bf44ec1fc49c5f189f9caebd7d3a6ff8db04",
-    "engine_version": "0.1.0",
+    "engine_version": "0.2.0",
     "signer": "Tutorial reader",
     "signed_at": "2026-12-12T09:00:00Z"
   },

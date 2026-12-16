@@ -12,7 +12,7 @@ cargo run --release -p rustclinica-api --bin rustclinica-server
 # experiment store: .rustclinica/experiments
 # audit log:        .rustclinica/audit.jsonl
 # authentication:   OFF (loopback only)
-# rustclinica-server 0.1.0 listening on http://127.0.0.1:8080/api/v1
+# rustclinica-server 0.2.0 listening on http://127.0.0.1:8080/api/v1
 ```
 
 Configuration comes only from environment variables, so nothing secret is ever committed:

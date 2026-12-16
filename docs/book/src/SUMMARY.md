@@ -44,6 +44,7 @@
 - [22. Clinical imaging and radiomics](tutorials/22-imaging.md)
 - [23. Visual workflow studio](tutorials/23-workflow.md)
 - [24. Sentinel monitoring, intersectional bias, and model registry](tutorials/24-sentinel-registry.md)
+- [25. Proteomics: predicting a pregnancy complication](tutorials/25-omics-proteomics.md)
 
 # Guides
 
